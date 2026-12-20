@@ -1,0 +1,40 @@
+# dependencies
+node_modules/
+.pnpm-store/
+.pnpm-cache/
+
+# build outputs
+dist/
+build/
+.turbo/
+.umi/
+.umi-production/
+coverage/
+*.tsbuildinfo
+
+# environment & secrets
+.env
+.env.local
+.env.*.local
+deploy/.env
+
+# logs & runtime
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.artifacts/
+
+# editors / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# local verification outputs
+examples/golden/eval-report.json
+test-results/
+playwright-report/
+
+# local agent workspace memory
+.workbuddy/

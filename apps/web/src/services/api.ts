@@ -1,0 +1,1521 @@
+import { apiDownload, apiRequest, type SessionTokens, type SessionUser } from './http';
+
+export type { SessionTokens, SessionUser };
+
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  status: 'active' | 'archived';
+  role?: 'owner' | 'admin' | 'member' | 'viewer';
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectOverview {
+  project: Project;
+  role?: string;
+  counts: {
+    members: number;
+    environments: number;
+    secrets: number;
+    iterations: number;
+    requirements: number;
+    modelConfigs: number;
+    defects: number;
+    openDefects: number;
+  };
+}
+
+export interface Member {
+  id: string;
+  userId: string;
+  email: string;
+  name: string;
+  role: 'owner' | 'admin' | 'member' | 'viewer';
+  createdAt: string;
+}
+
+export interface Environment {
+  id: string;
+  projectId: string;
+  name: string;
+  baseUrl: string;
+  variables: Record<string, string>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SecretItem {
+  id: string;
+  projectId: string;
+  environmentId: string | null;
+  key: string;
+  description: string;
+  valueMasked: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ModelConfig {
+  id: string;
+  projectId: string;
+  name: string;
+  provider: 'openai-compatible' | 'anthropic' | 'deepseek' | 'qwen';
+  baseUrl: string;
+  model: string;
+  apiKeyMasked: string;
+  isDefault: boolean;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Iteration {
+  id: string;
+  projectId: string;
+  name: string;
+  goal: string;
+  status: 'planned' | 'active' | 'completed';
+  startAt: string | null;
+  endAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Requirement {
+  id: string;
+  projectId: string;
+  iterationId: string | null;
+  title: string;
+  description: string;
+  priority: 'low' | 'medium' | 'high' | 'urgent';
+  status: 'open' | 'in_progress' | 'done' | 'cancelled';
+  linkedCaseIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuditLog {
+  id: string;
+  projectId: string | null;
+  actorId: string | null;
+  actorEmail: string | null;
+  action: string;
+  resourceType: string | null;
+  resourceId: string | null;
+  detail: Record<string, unknown>;
+  requestId: string | null;
+  ip: string | null;
+  createdAt: string;
+}
+
+export const authApi = {
+  setupStatus: () =>
+    apiRequest<{ setupRequired: boolean }>('/auth/setup-status', { skipAuth: true }),
+  setup: (body: { email: string; password: string; name: string }) =>
+    apiRequest<SessionTokens>('/auth/setup', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      skipAuth: true,
+    }),
+  login: (body: { email: string; password: string }) =>
+    apiRequest<SessionTokens>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      skipAuth: true,
+    }),
+  logout: (refreshToken: string) =>
+    apiRequest<{ ok: boolean }>('/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken }),
+      skipAuth: true,
+    }),
+  me: () => apiRequest<SessionUser>('/auth/me'),
+};
+
+export const projectsApi = {
+  list: (params: { page?: number; pageSize?: number } = {}) =>
+    apiRequest<Paginated<Project>>(
+      `/projects?page=${params.page ?? 1}&pageSize=${params.pageSize ?? 100}`,
+    ),
+  create: (body: { name: string; description?: string }) =>
+    apiRequest<Project>('/projects', { method: 'POST', body: JSON.stringify(body) }),
+  get: (projectId: string) => apiRequest<Project>(`/projects/${projectId}`),
+  overview: (projectId: string) => apiRequest<ProjectOverview>(`/projects/${projectId}/overview`),
+  update: (projectId: string, body: { name?: string; description?: string }) =>
+    apiRequest<Project>(`/projects/${projectId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  archive: (projectId: string) =>
+    apiRequest<Project>(`/projects/${projectId}/archive`, { method: 'POST' }),
+  restore: (projectId: string) =>
+    apiRequest<Project>(`/projects/${projectId}/restore`, { method: 'POST' }),
+};
+
+export const membersApi = {
+  list: (projectId: string) => apiRequest<{ items: Member[] }>(`/projects/${projectId}/members`),
+  add: (projectId: string, body: { email: string; role: Member['role'] }) =>
+    apiRequest<Member>(`/projects/${projectId}/members`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateRole: (projectId: string, memberId: string, role: Member['role']) =>
+    apiRequest<Member>(`/projects/${projectId}/members/${memberId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    }),
+  remove: (projectId: string, memberId: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/members/${memberId}`, {
+      method: 'DELETE',
+    }),
+};
+
+export const environmentsApi = {
+  list: (projectId: string) =>
+    apiRequest<{ items: Environment[] }>(`/projects/${projectId}/environments`),
+  create: (
+    projectId: string,
+    body: { name: string; baseUrl?: string; variables?: Record<string, string> },
+  ) =>
+    apiRequest<Environment>(`/projects/${projectId}/environments`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  update: (
+    projectId: string,
+    id: string,
+    body: { name?: string; baseUrl?: string; variables?: Record<string, string> },
+  ) =>
+    apiRequest<Environment>(`/projects/${projectId}/environments/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  remove: (projectId: string, id: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/environments/${id}`, {
+      method: 'DELETE',
+    }),
+};
+
+export const secretsApi = {
+  list: (projectId: string) =>
+    apiRequest<{ items: SecretItem[] }>(`/projects/${projectId}/secrets`),
+  create: (
+    projectId: string,
+    body: { key: string; value: string; description?: string; environmentId?: string | null },
+  ) =>
+    apiRequest<SecretItem>(`/projects/${projectId}/secrets`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  update: (
+    projectId: string,
+    id: string,
+    body: { value?: string; description?: string; environmentId?: string | null },
+  ) =>
+    apiRequest<SecretItem>(`/projects/${projectId}/secrets/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  remove: (projectId: string, id: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/secrets/${id}`, { method: 'DELETE' }),
+};
+
+export const modelsApi = {
+  list: (projectId: string) =>
+    apiRequest<{ items: ModelConfig[] }>(`/projects/${projectId}/model-configs`),
+  create: (
+    projectId: string,
+    body: {
+      name: string;
+      provider: ModelConfig['provider'];
+      baseUrl: string;
+      model: string;
+      apiKey: string;
+      isDefault?: boolean;
+      enabled?: boolean;
+    },
+  ) =>
+    apiRequest<ModelConfig>(`/projects/${projectId}/model-configs`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  update: (
+    projectId: string,
+    id: string,
+    body: Partial<{
+      name: string;
+      provider: ModelConfig['provider'];
+      baseUrl: string;
+      model: string;
+      apiKey: string;
+      isDefault: boolean;
+      enabled: boolean;
+    }>,
+  ) =>
+    apiRequest<ModelConfig>(`/projects/${projectId}/model-configs/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  remove: (projectId: string, id: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/model-configs/${id}`, {
+      method: 'DELETE',
+    }),
+};
+
+export const planningApi = {
+  listIterations: (projectId: string) =>
+    apiRequest<{ items: Iteration[] }>(`/projects/${projectId}/iterations`),
+  createIteration: (
+    projectId: string,
+    body: {
+      name: string;
+      goal?: string;
+      status?: Iteration['status'];
+      startAt?: string | null;
+      endAt?: string | null;
+    },
+  ) =>
+    apiRequest<Iteration>(`/projects/${projectId}/iterations`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateIteration: (
+    projectId: string,
+    id: string,
+    body: Partial<{
+      name: string;
+      goal: string;
+      status: Iteration['status'];
+      startAt: string | null;
+      endAt: string | null;
+    }>,
+  ) =>
+    apiRequest<Iteration>(`/projects/${projectId}/iterations/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  removeIteration: (projectId: string, id: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/iterations/${id}`, { method: 'DELETE' }),
+  listRequirements: (
+    projectId: string,
+    filters: { status?: string; priority?: string; iterationId?: string } = {},
+  ) => {
+    const params = new URLSearchParams({ page: '1', pageSize: '100' });
+    if (filters.status) params.set('status', filters.status);
+    if (filters.priority) params.set('priority', filters.priority);
+    if (filters.iterationId) params.set('iterationId', filters.iterationId);
+    return apiRequest<Paginated<Requirement>>(
+      `/projects/${projectId}/requirements?${params.toString()}`,
+    );
+  },
+  createRequirement: (
+    projectId: string,
+    body: {
+      title: string;
+      description?: string;
+      priority?: Requirement['priority'];
+      status?: Requirement['status'];
+      iterationId?: string | null;
+      linkedCaseIds?: string[];
+    },
+  ) =>
+    apiRequest<Requirement>(`/projects/${projectId}/requirements`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateRequirement: (
+    projectId: string,
+    id: string,
+    body: Partial<{
+      title: string;
+      description: string;
+      priority: Requirement['priority'];
+      status: Requirement['status'];
+      iterationId: string | null;
+      linkedCaseIds: string[];
+    }>,
+  ) =>
+    apiRequest<Requirement>(`/projects/${projectId}/requirements/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  removeRequirement: (projectId: string, id: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/requirements/${id}`, {
+      method: 'DELETE',
+    }),
+};
+
+export const auditApi = {
+  list: (projectId: string) =>
+    apiRequest<Paginated<AuditLog>>(`/projects/${projectId}/audit-logs?page=1&pageSize=100`),
+};
+
+export interface SystemEndpoint {
+  id: string;
+  modelId: string;
+  method: string;
+  path: string;
+  operationId: string | null;
+  summary: string | null;
+  tags: string[];
+  parameters: unknown[];
+  requestSchema: unknown;
+  responseSchema: unknown;
+  successCode: number;
+  requiresAuth: boolean;
+  riskLevel: 'high' | 'medium' | 'low';
+  source: string;
+}
+
+export interface SystemFlow {
+  id: string;
+  modelId: string;
+  name: string;
+  description: string;
+  endpointRefs: string[];
+  riskLevel: 'high' | 'medium' | 'low';
+}
+
+export interface SystemModel {
+  id: string;
+  projectId: string;
+  version: number;
+  sourceType: string;
+  sourceRef: string;
+  title: string;
+  apiVersion: string;
+  summary: string;
+  riskProfile: { high: number; medium: number; low: number };
+  schemas: Record<string, unknown>;
+  createdAt: string;
+  endpoints: SystemEndpoint[];
+  flows: SystemFlow[];
+}
+
+export interface TestPlan {
+  id: string;
+  projectId: string;
+  modelId: string | null;
+  name: string;
+  scope: { endpoints: string[]; excluded: string[] };
+  riskLevel: 'high' | 'medium' | 'low';
+  strategy: { approach: string; scenarios: string[]; notes?: string[] };
+  passCriteria: { minPassRate: number; minCoverage: number; maxHighRiskFailures: number };
+  summary: string;
+  status: 'draft' | 'approved' | 'archived';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TestCase {
+  id: string;
+  projectId: string;
+  planId: string | null;
+  modelId: string | null;
+  type: string;
+  name: string;
+  description: string;
+  method: string;
+  path: string;
+  scenario: string;
+  request: Record<string, unknown>;
+  assertions: Array<Record<string, unknown>>;
+  variables: Array<Record<string, unknown>>;
+  source: string;
+  confidence: number;
+  assertionStrength: number;
+  validationReport: Record<string, unknown>;
+  status: 'draft' | 'approved' | 'rejected' | 'archived';
+  taskId: string | null;
+  version: number;
+  tags: string[];
+  scripts: { pre?: string; post?: string };
+  extractions: Array<Record<string, unknown>>;
+  lastVerifiedAt: string | null;
+  lastRunStatus: string | null;
+  runCount: number;
+  passCount: number;
+  avgDurationMs: number;
+  stabilityScore: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CaseVersionSummary {
+  id: string;
+  version: number;
+  changeSummary: string;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+export interface CaseVersion extends CaseVersionSummary {
+  caseId: string;
+  projectId: string;
+  snapshot: Record<string, unknown>;
+}
+
+export interface CaseDiffEntry {
+  path: string;
+  kind: 'added' | 'removed' | 'changed';
+  before?: unknown;
+  after?: unknown;
+}
+
+export interface CaseRecentResult {
+  id: string;
+  runId: string;
+  status: string;
+  durationMs: number;
+  iteration: number;
+  error: string | null;
+  assertionResults: Array<Record<string, unknown>>;
+  executedAt: string;
+  runName: string | null;
+  runTrigger: string | null;
+}
+
+export interface TestCaseDetail extends TestCase {
+  versions: CaseVersionSummary[];
+  recentResults: CaseRecentResult[];
+}
+
+export interface TestSuite {
+  id: string;
+  projectId: string;
+  name: string;
+  description: string;
+  type: 'smoke' | 'regression' | 'custom' | string;
+  caseIds: string[];
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TestDataSet {
+  id: string;
+  projectId: string;
+  name: string;
+  description: string;
+  rows: Array<Record<string, unknown>>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RunStats {
+  total?: number;
+  completed?: number;
+  passed?: number;
+  failed?: number;
+  errors?: number;
+  passRate?: number;
+  progress?: number;
+  durationMs?: number;
+  iterations?: number;
+  cases?: number;
+  endpointCoverage?: { covered: number; total: number; ratio: number; uncovered?: string[] };
+  failureReasons?: Array<{ reason: string; count: number }>;
+  options?: { timeoutMs?: number; retries?: number };
+}
+
+export interface TestRun {
+  id: string;
+  projectId: string;
+  suiteId: string | null;
+  suiteName?: string | null;
+  environmentId: string | null;
+  environmentName?: string | null;
+  dataSetId: string | null;
+  dataSetName?: string | null;
+  caseIds: string[];
+  name: string;
+  type: string;
+  trigger: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  stats: RunStats;
+  shareToken: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  error: string | null;
+}
+
+export interface AssertionResultView {
+  type: string;
+  passed: boolean;
+  expected?: unknown;
+  actual?: unknown;
+  message?: string;
+}
+
+export interface RunResult {
+  id: string;
+  caseId: string | null;
+  caseName: string;
+  method: string;
+  path: string;
+  scenario: string;
+  tags: string[];
+  caseVersion: number;
+  iteration: number;
+  status: 'passed' | 'failed' | 'error';
+  durationMs: number;
+  error: string | null;
+  assertions: AssertionResultView[];
+  failedAssertions: AssertionResultView[];
+  request: Record<string, unknown>;
+  response: Record<string, unknown>;
+  artifacts: Record<string, unknown>;
+  executedAt: string;
+}
+
+export interface RunReportSummary {
+  status: string;
+  passRate: number;
+  total: number;
+  completed: number;
+  passed: number;
+  failed: number;
+  errors: number;
+  durationMs: number;
+  iterations: number;
+  cases: number;
+  endpointCoverage: { covered: number; total: number; ratio: number; uncovered?: string[] };
+  failureReasons: Array<{ reason: string; count: number }>;
+  defects: { total: number; open: number; closed: number };
+}
+
+export interface DefectReportItem {
+  id: string;
+  code: string;
+  title: string;
+  status: DefectStatus;
+  severity: DefectSeverity;
+  priority: DefectPriority;
+  assigneeId: string | null;
+  caseId: string | null;
+  caseVersion: number | null;
+  createdAt: string;
+  closedAt: string | null;
+}
+
+export interface DefectReportSummary {
+  total: number;
+  open: number;
+  closed: number;
+  byStatus: Record<string, number>;
+  bySeverity: Record<string, number>;
+  items: DefectReportItem[];
+}
+
+export interface RunReport {
+  generatedAt: string;
+  run: {
+    id: string;
+    projectId: string;
+    name: string;
+    type: string;
+    trigger: string;
+    status: string;
+    suiteId: string | null;
+    suiteName: string | null;
+    environmentId: string | null;
+    environmentName: string | null;
+    environmentBaseUrl: string | null;
+    dataSetId: string | null;
+    dataSetName: string | null;
+    caseIds: string[];
+    stats: RunStats;
+    shareToken: string | null;
+    createdAt: string;
+    startedAt: string | null;
+    finishedAt: string | null;
+    error: string | null;
+  };
+  summary: RunReportSummary;
+  defects: DefectReportSummary;
+  results: RunResult[];
+}
+
+export type DefectStatus =
+  'new' | 'in_progress' | 'fixed' | 'verified' | 'closed' | 'rejected' | 'reopened';
+
+export type DefectSeverity = 'blocker' | 'critical' | 'major' | 'minor' | 'trivial';
+export type DefectPriority = 'low' | 'medium' | 'high' | 'urgent';
+
+export interface DefectItem {
+  id: string;
+  projectId: string;
+  number: number;
+  code: string;
+  title: string;
+  description: string;
+  status: DefectStatus;
+  severity: DefectSeverity;
+  priority: DefectPriority;
+  assigneeId: string | null;
+  reporterId: string | null;
+  environmentId: string | null;
+  foundVersion: string;
+  fixedVersion: string;
+  caseId: string | null;
+  caseVersion: number | null;
+  runId: string | null;
+  resultId: string | null;
+  evidence: Record<string, unknown>;
+  tags: string[];
+  regressionRunId: string | null;
+  lastRegressionRunId: string | null;
+  lastRegressionResultId: string | null;
+  lastRegressionStatus: string | null;
+  lastRegressionAt: string | null;
+  reopenCount: number;
+  createdAt: string;
+  updatedAt: string;
+  closedAt: string | null;
+  assigneeName?: string | null;
+  assigneeEmail?: string | null;
+  reporterName?: string | null;
+  reporterEmail?: string | null;
+  environmentName?: string | null;
+  caseName?: string | null;
+  caseMethod?: string | null;
+  casePath?: string | null;
+  caseCurrentVersion?: number | null;
+}
+
+export interface DefectActivity {
+  id: string;
+  defectId: string;
+  projectId: string;
+  type: string;
+  actorId: string | null;
+  actorName: string | null;
+  actorEmail: string | null;
+  content: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface DefectLink {
+  id: string;
+  defectId: string;
+  projectId: string;
+  targetType: 'case' | 'run' | 'result' | 'artifact';
+  targetId: string;
+  label: string;
+  metadata: Record<string, unknown>;
+  createdBy: string | null;
+  createdAt: string;
+  target?: Record<string, unknown> | null;
+}
+
+export interface DefectLatestResult {
+  id: string;
+  runId: string;
+  runName: string | null;
+  runTrigger: string | null;
+  status: string;
+  durationMs: number;
+  caseVersion: number;
+  iteration: number;
+  error: string | null;
+  assertionResults: Array<Record<string, unknown>>;
+  executedAt: string;
+}
+
+export interface DefectRelatedCase {
+  caseId: string;
+  exists: boolean;
+  name: string | null;
+  method: string | null;
+  path: string | null;
+  scenario: string | null;
+  currentVersion: number | null;
+  status: string | null;
+  lastRunStatus: string | null;
+  lastVerifiedAt: string | null;
+  stabilityScore: number | null;
+  runCount: number | null;
+  passCount: number | null;
+  defectCaseVersion: number | null;
+  versionChanged: boolean;
+  latestResult: DefectLatestResult | null;
+  recentResults: DefectLatestResult[];
+}
+
+export interface DefectRelatedRun {
+  id: string;
+  name: string;
+  status: string;
+  trigger: string;
+  createdAt: string;
+  finishedAt: string | null;
+  stats: RunStats;
+  isRegression: boolean;
+}
+
+export interface DefectDetail extends DefectItem {
+  assigneeName: string | null;
+  assigneeEmail: string | null;
+  reporterName: string | null;
+  reporterEmail: string | null;
+  environmentName: string | null;
+  case: {
+    id: string;
+    name: string;
+    method: string;
+    path: string;
+    scenario: string;
+    version: number;
+    status: string;
+  } | null;
+  run: DefectRelatedRun | null;
+  regressionRun: DefectRelatedRun | null;
+  links: DefectLink[];
+  relatedCases: DefectRelatedCase[];
+  relatedRuns: DefectRelatedRun[];
+  activities: DefectActivity[];
+  regressionHint: string | null;
+  canClose: boolean;
+  allowedTransitions: DefectStatus[];
+}
+
+export interface DefectStats {
+  total: number;
+  open: number;
+  closed: number;
+  rejected: number;
+  unassigned: number;
+  reopened: number;
+  byStatus: Record<string, number>;
+  bySeverity: Record<string, number>;
+  byPriority: Record<string, number>;
+}
+
+export interface DefectRegressionResult {
+  run: TestRun;
+  outcome: string;
+  hint: string | null;
+  defect: DefectDetail;
+}
+
+export interface GenerationTask {
+  id: string;
+  projectId: string;
+  type: 'test_plan' | 'api_cases';
+  status: 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  progress: number;
+  stage: string;
+  input: Record<string, unknown>;
+  result: Record<string, unknown>;
+  error: string | null;
+  provider: string | null;
+  model: string | null;
+  promptVersion: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export const systemModelApi = {
+  getLatest: (projectId: string) =>
+    apiRequest<{ model: SystemModel | null }>(`/projects/${projectId}/system-model`),
+  importOpenApi: (
+    projectId: string,
+    body: {
+      sourceType: 'paste' | 'url' | 'file';
+      url?: string;
+      content?: string;
+      filename?: string;
+    },
+  ) =>
+    apiRequest<SystemModel>(`/projects/${projectId}/system-model/import-openapi`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  connectGit: (projectId: string, body: { repoUrl: string; branch?: string }) =>
+    apiRequest<SystemModel>(`/projects/${projectId}/system-model/connect-git`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+};
+
+export const generationApi = {
+  listTasks: (projectId: string) =>
+    apiRequest<{ items: GenerationTask[] }>(`/projects/${projectId}/generation-tasks`),
+  createTask: (projectId: string, body: { type: 'test_plan' | 'api_cases'; planId?: string }) =>
+    apiRequest<GenerationTask>(`/projects/${projectId}/generation-tasks`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  cancelTask: (projectId: string, taskId: string) =>
+    apiRequest<GenerationTask>(`/projects/${projectId}/generation-tasks/${taskId}/cancel`, {
+      method: 'POST',
+    }),
+  retryTask: (projectId: string, taskId: string) =>
+    apiRequest<GenerationTask>(`/projects/${projectId}/generation-tasks/${taskId}/retry`, {
+      method: 'POST',
+    }),
+};
+
+export const testPlansApi = {
+  list: (projectId: string) =>
+    apiRequest<{ items: TestPlan[] }>(`/projects/${projectId}/test-plans`),
+  update: (
+    projectId: string,
+    planId: string,
+    body: Partial<{
+      name: string;
+      summary: string;
+      riskLevel: TestPlan['riskLevel'];
+      scope: TestPlan['scope'];
+      strategy: TestPlan['strategy'];
+      passCriteria: TestPlan['passCriteria'];
+    }>,
+  ) =>
+    apiRequest<TestPlan>(`/projects/${projectId}/test-plans/${planId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  approve: (projectId: string, planId: string) =>
+    apiRequest<TestPlan>(`/projects/${projectId}/test-plans/${planId}/approve`, {
+      method: 'POST',
+    }),
+  archive: (projectId: string, planId: string) =>
+    apiRequest<TestPlan>(`/projects/${projectId}/test-plans/${planId}/archive`, {
+      method: 'POST',
+    }),
+};
+
+export const testCasesApi = {
+  list: (
+    projectId: string,
+    filters: {
+      status?: string;
+      scenario?: string;
+      q?: string;
+      tag?: string;
+      source?: string;
+      method?: string;
+      page?: number;
+      pageSize?: number;
+    } = {},
+  ) => {
+    const params = new URLSearchParams({
+      page: String(filters.page ?? 1),
+      pageSize: String(filters.pageSize ?? 100),
+    });
+    if (filters.status) params.set('status', filters.status);
+    if (filters.scenario) params.set('scenario', filters.scenario);
+    if (filters.q) params.set('q', filters.q);
+    if (filters.tag) params.set('tag', filters.tag);
+    if (filters.source) params.set('source', filters.source);
+    if (filters.method) params.set('method', filters.method);
+    return apiRequest<Paginated<TestCase>>(
+      `/projects/${projectId}/test-cases?${params.toString()}`,
+    );
+  },
+  get: (projectId: string, caseId: string) =>
+    apiRequest<TestCaseDetail>(`/projects/${projectId}/test-cases/${caseId}`),
+  update: (
+    projectId: string,
+    caseId: string,
+    body: Partial<{
+      name: string;
+      description: string;
+      method: string;
+      path: string;
+      request: Record<string, unknown>;
+      assertions: Array<Record<string, unknown>>;
+      variables: Array<Record<string, unknown>>;
+      scenario: string;
+      confidence: number;
+      tags: string[];
+      scripts: { pre?: string; post?: string };
+      extractions: Array<Record<string, unknown>>;
+      changeSummary: string;
+    }>,
+  ) =>
+    apiRequest<TestCase>(`/projects/${projectId}/test-cases/${caseId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  approve: (projectId: string, caseId: string) =>
+    apiRequest<TestCase>(`/projects/${projectId}/test-cases/${caseId}/approve`, {
+      method: 'POST',
+    }),
+  reject: (projectId: string, caseId: string) =>
+    apiRequest<TestCase>(`/projects/${projectId}/test-cases/${caseId}/reject`, {
+      method: 'POST',
+    }),
+  archive: (projectId: string, caseId: string) =>
+    apiRequest<TestCase>(`/projects/${projectId}/test-cases/${caseId}/archive`, {
+      method: 'POST',
+    }),
+  restore: (projectId: string, caseId: string) =>
+    apiRequest<TestCase>(`/projects/${projectId}/test-cases/${caseId}/restore`, {
+      method: 'POST',
+    }),
+  versions: (projectId: string, caseId: string) =>
+    apiRequest<{ items: CaseVersion[] }>(`/projects/${projectId}/test-cases/${caseId}/versions`),
+  version: (projectId: string, caseId: string, version: number) =>
+    apiRequest<CaseVersion>(`/projects/${projectId}/test-cases/${caseId}/versions/${version}`),
+  diff: (projectId: string, caseId: string, from: number, to: number) =>
+    apiRequest<{
+      caseId: string;
+      from: number;
+      to: number;
+      changes: CaseDiffEntry[];
+      summary: string;
+    }>(`/projects/${projectId}/test-cases/${caseId}/diff?from=${from}&to=${to}`),
+  rollback: (projectId: string, caseId: string, version: number) =>
+    apiRequest<TestCase>(`/projects/${projectId}/test-cases/${caseId}/rollback`, {
+      method: 'POST',
+      body: JSON.stringify({ version }),
+    }),
+  bulkApprove: (projectId: string, caseIds?: string[]) =>
+    apiRequest<{ approved: number; ids: string[] }>(
+      `/projects/${projectId}/test-cases/bulk-approve`,
+      { method: 'POST', body: JSON.stringify({ caseIds }) },
+    ),
+  remove: (projectId: string, caseId: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/test-cases/${caseId}`, {
+      method: 'DELETE',
+    }),
+};
+
+export async function listAllTestCases(
+  projectId: string,
+  filters: { status?: string } = {},
+): Promise<TestCase[]> {
+  const items: TestCase[] = [];
+  for (let page = 1; page <= 20; page += 1) {
+    const result = await testCasesApi.list(projectId, { ...filters, page, pageSize: 100 });
+    items.push(...result.items);
+    if (items.length >= result.total || result.items.length < 100) break;
+  }
+  return items;
+}
+
+export const suitesApi = {
+  list: (projectId: string) => apiRequest<{ items: TestSuite[] }>(`/projects/${projectId}/suites`),
+  create: (
+    projectId: string,
+    body: { name: string; description?: string; type?: string; caseIds?: string[] },
+  ) =>
+    apiRequest<TestSuite>(`/projects/${projectId}/suites`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  update: (
+    projectId: string,
+    suiteId: string,
+    body: Partial<{ name: string; description: string; type: string; caseIds: string[] }>,
+  ) =>
+    apiRequest<TestSuite>(`/projects/${projectId}/suites/${suiteId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  remove: (projectId: string, suiteId: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/suites/${suiteId}`, { method: 'DELETE' }),
+  run: (
+    projectId: string,
+    suiteId: string,
+    body: { environmentId?: string; dataSetId?: string; name?: string } = {},
+  ) =>
+    apiRequest<TestRun>(`/projects/${projectId}/suites/${suiteId}/run`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+};
+
+export const dataSetsApi = {
+  list: (projectId: string) =>
+    apiRequest<{ items: TestDataSet[] }>(`/projects/${projectId}/data-sets`),
+  create: (
+    projectId: string,
+    body: { name: string; description?: string; rows?: Array<Record<string, unknown>> },
+  ) =>
+    apiRequest<TestDataSet>(`/projects/${projectId}/data-sets`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  update: (
+    projectId: string,
+    dataSetId: string,
+    body: Partial<{ name: string; description: string; rows: Array<Record<string, unknown>> }>,
+  ) =>
+    apiRequest<TestDataSet>(`/projects/${projectId}/data-sets/${dataSetId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  remove: (projectId: string, dataSetId: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/data-sets/${dataSetId}`, {
+      method: 'DELETE',
+    }),
+};
+
+export const runsApi = {
+  list: (
+    projectId: string,
+    filters: { status?: string; suiteId?: string; page?: number; pageSize?: number } = {},
+  ) => {
+    const params = new URLSearchParams({
+      page: String(filters.page ?? 1),
+      pageSize: String(filters.pageSize ?? 50),
+    });
+    if (filters.status) params.set('status', filters.status);
+    if (filters.suiteId) params.set('suiteId', filters.suiteId);
+    return apiRequest<Paginated<TestRun>>(`/projects/${projectId}/runs?${params.toString()}`);
+  },
+  create: (
+    projectId: string,
+    body: {
+      suiteId?: string;
+      caseIds?: string[];
+      environmentId?: string;
+      dataSetId?: string;
+      name?: string;
+      timeoutMs?: number;
+      retries?: number;
+    },
+  ) =>
+    apiRequest<TestRun>(`/projects/${projectId}/runs`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  get: (projectId: string, runId: string) =>
+    apiRequest<TestRun>(`/projects/${projectId}/runs/${runId}`),
+  report: (projectId: string, runId: string) =>
+    apiRequest<RunReport>(`/projects/${projectId}/runs/${runId}/report`),
+  cancel: (projectId: string, runId: string) =>
+    apiRequest<TestRun>(`/projects/${projectId}/runs/${runId}/cancel`, { method: 'POST' }),
+  retry: (projectId: string, runId: string) =>
+    apiRequest<TestRun>(`/projects/${projectId}/runs/${runId}/retry`, { method: 'POST' }),
+  share: (projectId: string, runId: string) =>
+    apiRequest<{ shareToken: string; path: string }>(`/projects/${projectId}/runs/${runId}/share`, {
+      method: 'POST',
+    }),
+  revokeShare: (projectId: string, runId: string) =>
+    apiRequest<{ shareToken: null }>(`/projects/${projectId}/runs/${runId}/share`, {
+      method: 'DELETE',
+    }),
+  artifact: (projectId: string, runId: string, resultId: string) =>
+    apiRequest<{ key: string; content: unknown }>(
+      `/projects/${projectId}/runs/${runId}/results/${resultId}/artifact`,
+    ),
+};
+
+export const assetsApi = {
+  export: (
+    projectId: string,
+    options: { format: 'json' | 'yaml'; status?: string; tag?: string; includeVersions?: boolean },
+  ) => {
+    const params = new URLSearchParams({ format: options.format });
+    if (options.status) params.set('status', options.status);
+    if (options.tag) params.set('tag', options.tag);
+    if (options.includeVersions) params.set('includeVersions', 'true');
+    return apiDownload(`/projects/${projectId}/assets/export?${params.toString()}`);
+  },
+};
+
+export interface ChangeEventChange {
+  id: string;
+  kind: string;
+  severity: string;
+  breaking: boolean;
+  location: string;
+  method?: string;
+  path?: string;
+  field?: string;
+  parameter?: string;
+  parameterIn?: string;
+  before?: unknown;
+  after?: unknown;
+  description: string;
+}
+
+export interface ChangeEventDiff {
+  engine?: string;
+  degraded?: boolean;
+  degradedReason?: string;
+  fallbackReason?: string;
+  confidence?: number;
+  changes: ChangeEventChange[];
+  summary: { total: number; breaking: number; nonBreaking: number; info: number };
+  endpoints?: { added: string[]; removed: string[]; changed: string[] };
+  files?: Array<{ path: string; status: string }>;
+  aiAnalysis?: {
+    summary: string;
+    suspectedEndpoints: string[];
+    provider: string;
+    model: string;
+    promptVersion: string;
+  };
+  parsed?: { title: string; version: string; endpointCount: number };
+}
+
+export interface ImpactItemView {
+  caseId: string | null;
+  caseName: string;
+  method: string;
+  path: string;
+  scenario: string;
+  caseVersion: number | null;
+  category: 'will_fail' | 'assertion_update' | 'coverage_gap' | 'needs_review' | string;
+  confidence: number;
+  reasons: string[];
+  changeIds: string[];
+  needsReview: boolean;
+  flows: string[];
+  requirements: Array<{ id: string; title: string }>;
+}
+
+export interface ImpactAnalysisView {
+  analyzedAt?: string;
+  degraded?: boolean;
+  confidence?: number;
+  summary: {
+    totalCases: number;
+    affectedCases: number;
+    willFail: number;
+    assertionUpdate: number;
+    coverageGap: number;
+    needsReview: number;
+    unaffected: number;
+    flowsAffected: string[];
+    requirementsAffected: Array<{ id: string; title: string }>;
+  };
+  items: ImpactItemView[];
+}
+
+export interface UpdateProposal {
+  id: string;
+  projectId: string;
+  changeEventId: string;
+  caseId: string | null;
+  type: 'update_case' | 'new_case' | string;
+  status: 'pending' | 'accepted' | 'rejected' | string;
+  title: string;
+  rationale: string;
+  confidence: number;
+  category: string;
+  currentVersion: number | null;
+  proposedCase: Record<string, unknown>;
+  diff: Array<{ path: string; kind: string; before?: unknown; after?: unknown }>;
+  provider: string;
+  model: string;
+  promptVersion: string;
+  appliedCaseId: string | null;
+  appliedVersion: number | null;
+  createdBy: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  reviewNote: string;
+  createdAt: string;
+  updatedAt: string;
+  caseName?: string | null;
+  caseMethod?: string | null;
+  casePath?: string | null;
+  caseScenario?: string | null;
+  caseCurrentVersion?: number | null;
+  case?: Record<string, unknown> | null;
+  currentSnapshot?: Record<string, unknown> | null;
+}
+
+export interface ChangeEvent {
+  id: string;
+  projectId: string;
+  source: 'openapi' | 'git' | string;
+  provider: string;
+  eventType: string;
+  title: string;
+  summary: string;
+  status: 'received' | 'analyzing' | 'analyzed' | 'failed' | 'applied' | string;
+  dedupeKey: string | null;
+  deliveryId: string | null;
+  repository: string;
+  branch: string;
+  baseRef: string;
+  headRef: string;
+  baseCommit: string;
+  headCommit: string;
+  sourceRef: string;
+  payload: Record<string, unknown>;
+  incoming?: Record<string, unknown>;
+  diff: ChangeEventDiff;
+  impact: ImpactAnalysisView;
+  error: string | null;
+  baselineModelId: string | null;
+  appliedModelId: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  analyzedAt: string | null;
+  proposals?: UpdateProposal[];
+}
+
+export interface AffectedRunResult {
+  eventId: string;
+  affectedCaseIds: string[];
+  suites: Array<{ id: string; name: string }>;
+  runs: Array<{
+    suiteId: string;
+    suiteName: string;
+    run?: TestRun;
+    error?: string;
+  }>;
+}
+
+export const changesApi = {
+  listEvents: (
+    projectId: string,
+    filters: { status?: string; source?: string; page?: number; pageSize?: number } = {},
+  ) => {
+    const params = new URLSearchParams({
+      page: String(filters.page ?? 1),
+      pageSize: String(filters.pageSize ?? 50),
+    });
+    if (filters.status) params.set('status', filters.status);
+    if (filters.source) params.set('source', filters.source);
+    return apiRequest<Paginated<ChangeEvent>>(
+      `/projects/${projectId}/change-events?${params.toString()}`,
+    );
+  },
+  getEvent: (projectId: string, eventId: string) =>
+    apiRequest<ChangeEvent>(`/projects/${projectId}/change-events/${eventId}`),
+  syncOpenApi: (
+    projectId: string,
+    body: { content?: string; url?: string; filename?: string; apply?: boolean },
+  ) =>
+    apiRequest<ChangeEvent>(`/projects/${projectId}/change-events/openapi`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  syncGit: (
+    projectId: string,
+    body: { repoUrl: string; baseCommit: string; headCommit: string; branch?: string },
+  ) =>
+    apiRequest<ChangeEvent>(`/projects/${projectId}/change-events/git`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  rotateWebhookSecret: (projectId: string) =>
+    apiRequest<{ secret: string; webhookPath: string; providers: string[] }>(
+      `/projects/${projectId}/change-events/webhook-secret`,
+      { method: 'POST' },
+    ),
+  reanalyze: (projectId: string, eventId: string) =>
+    apiRequest<ChangeEvent>(`/projects/${projectId}/change-events/${eventId}/analyze`, {
+      method: 'POST',
+    }),
+  apply: (projectId: string, eventId: string) =>
+    apiRequest<{ event: ChangeEvent; model: SystemModel; alreadyApplied: boolean }>(
+      `/projects/${projectId}/change-events/${eventId}/apply`,
+      { method: 'POST' },
+    ),
+  runAffected: (
+    projectId: string,
+    eventId: string,
+    body: { environmentId?: string; dataSetId?: string } = {},
+  ) =>
+    apiRequest<AffectedRunResult>(`/projects/${projectId}/change-events/${eventId}/run-affected`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  listProposals: (
+    projectId: string,
+    filters: {
+      status?: string;
+      changeEventId?: string;
+      caseId?: string;
+      page?: number;
+      pageSize?: number;
+    } = {},
+  ) => {
+    const params = new URLSearchParams({
+      page: String(filters.page ?? 1),
+      pageSize: String(filters.pageSize ?? 100),
+    });
+    if (filters.status) params.set('status', filters.status);
+    if (filters.changeEventId) params.set('changeEventId', filters.changeEventId);
+    if (filters.caseId) params.set('caseId', filters.caseId);
+    return apiRequest<Paginated<UpdateProposal>>(
+      `/projects/${projectId}/update-proposals?${params.toString()}`,
+    );
+  },
+  getProposal: (projectId: string, proposalId: string) =>
+    apiRequest<UpdateProposal>(`/projects/${projectId}/update-proposals/${proposalId}`),
+  acceptProposal: (
+    projectId: string,
+    proposalId: string,
+    body: {
+      runAffectedSuites?: boolean;
+      environmentId?: string;
+      dataSetId?: string;
+      comment?: string;
+    } = {},
+  ) =>
+    apiRequest<{
+      proposal: UpdateProposal;
+      case: TestCase;
+      affectedRuns?: AffectedRunResult;
+    }>(`/projects/${projectId}/update-proposals/${proposalId}/accept`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  rejectProposal: (projectId: string, proposalId: string, note?: string) =>
+    apiRequest<UpdateProposal>(`/projects/${projectId}/update-proposals/${proposalId}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ ...(note ? { note } : {}) }),
+    }),
+};
+
+export const defectsApi = {
+  list: (
+    projectId: string,
+    filters: {
+      status?: string;
+      severity?: string;
+      priority?: string;
+      assigneeId?: string;
+      environmentId?: string;
+      q?: string;
+      caseId?: string;
+      runId?: string;
+      page?: number;
+      pageSize?: number;
+    } = {},
+  ) => {
+    const params = new URLSearchParams({
+      page: String(filters.page ?? 1),
+      pageSize: String(filters.pageSize ?? 100),
+    });
+    if (filters.status) params.set('status', filters.status);
+    if (filters.severity) params.set('severity', filters.severity);
+    if (filters.priority) params.set('priority', filters.priority);
+    if (filters.assigneeId) params.set('assigneeId', filters.assigneeId);
+    if (filters.environmentId) params.set('environmentId', filters.environmentId);
+    if (filters.q) params.set('q', filters.q);
+    if (filters.caseId) params.set('caseId', filters.caseId);
+    if (filters.runId) params.set('runId', filters.runId);
+    return apiRequest<Paginated<DefectItem>>(`/projects/${projectId}/defects?${params.toString()}`);
+  },
+  stats: (projectId: string) => apiRequest<DefectStats>(`/projects/${projectId}/defects/stats`),
+  get: (projectId: string, defectId: string) =>
+    apiRequest<DefectDetail>(`/projects/${projectId}/defects/${defectId}`),
+  create: (
+    projectId: string,
+    body: {
+      title: string;
+      description?: string;
+      severity?: DefectSeverity;
+      priority?: DefectPriority;
+      assigneeId?: string | null;
+      environmentId?: string | null;
+      foundVersion?: string;
+      fixedVersion?: string;
+      caseId?: string | null;
+      runId?: string | null;
+      resultId?: string | null;
+      tags?: string[];
+    },
+  ) =>
+    apiRequest<DefectItem>(`/projects/${projectId}/defects`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  fromResult: (
+    projectId: string,
+    body: {
+      resultId: string;
+      title?: string;
+      description?: string;
+      severity?: DefectSeverity;
+      priority?: DefectPriority;
+      assigneeId?: string | null;
+      environmentId?: string | null;
+      foundVersion?: string;
+      fixedVersion?: string;
+      tags?: string[];
+    },
+  ) =>
+    apiRequest<DefectItem>(`/projects/${projectId}/defects/from-result`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  update: (
+    projectId: string,
+    defectId: string,
+    body: Partial<{
+      title: string;
+      description: string;
+      severity: DefectSeverity;
+      priority: DefectPriority;
+      assigneeId: string | null;
+      environmentId: string | null;
+      foundVersion: string;
+      fixedVersion: string;
+      tags: string[];
+    }>,
+  ) =>
+    apiRequest<DefectItem>(`/projects/${projectId}/defects/${defectId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  remove: (projectId: string, defectId: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/defects/${defectId}`, {
+      method: 'DELETE',
+    }),
+  transition: (
+    projectId: string,
+    defectId: string,
+    body: { status: DefectStatus; comment?: string; fixedVersion?: string },
+  ) =>
+    apiRequest<DefectItem>(`/projects/${projectId}/defects/${defectId}/transition`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  comment: (projectId: string, defectId: string, content: string) =>
+    apiRequest<DefectActivity>(`/projects/${projectId}/defects/${defectId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    }),
+  activities: (projectId: string, defectId: string) =>
+    apiRequest<{ items: DefectActivity[] }>(
+      `/projects/${projectId}/defects/${defectId}/activities`,
+    ),
+  addLink: (
+    projectId: string,
+    defectId: string,
+    body: { targetType: 'case' | 'run' | 'result' | 'artifact'; targetId: string; label?: string },
+  ) =>
+    apiRequest<DefectLink>(`/projects/${projectId}/defects/${defectId}/links`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  removeLink: (projectId: string, defectId: string, linkId: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/defects/${defectId}/links/${linkId}`, {
+      method: 'DELETE',
+    }),
+  regression: (
+    projectId: string,
+    defectId: string,
+    body: { environmentId?: string; dataSetId?: string; timeoutMs?: number } = {},
+  ) =>
+    apiRequest<DefectRegressionResult>(`/projects/${projectId}/defects/${defectId}/regression`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+};

@@ -1,0 +1,1106 @@
+import { Injectable } from '@nestjs/common';
+import {
+  buildApiCasesMessages,
+  buildSystemContext,
+  buildTestPlanMessages,
+  generateFixtureApiCases,
+  generateFixtureTestPlan,
+  PROMPT_VERSIONS,
+  type SystemModelLike,
+  type TestPlanDraft,
+} from '@testmind/ai';
+import {
+  type ApiAssertion,
+  assertionStrength,
+  caseSignature,
+  computeCoverage,
+  dedupeGeneratedCases,
+  type GeneratedApiCase,
+  type NormalizedEndpoint,
+  validateApiCase,
+} from '@testmind/core';
+import { uuidv7 } from '@testmind/shared';
+import { and, count, desc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { stringify as stringifyYaml } from 'yaml';
+import { AppError, conflict, notFound } from '../../common/errors';
+import { DbService } from '../../db/db.service';
+import {
+  generationTasks,
+  projects,
+  testCases,
+  testCaseVersions,
+  testDataSets,
+  testPlans,
+  testResults,
+  testRuns,
+  testSuites,
+} from '../../db/schema';
+import { logger } from '../../logger';
+import { AiService } from '../ai/ai.service';
+import {
+  type SystemModelDetail,
+  SystemModelService,
+  toSystemModelLike,
+} from '../system-model/system-model.service';
+import {
+  buildCaseSnapshot,
+  diffSnapshots,
+  type SnapshotDiffEntry,
+  summarizeChanges,
+} from './case-versions';
+import { runCasesInSandbox } from './sandbox-runner';
+
+type TaskRow = typeof generationTasks.$inferSelect;
+type PlanRow = typeof testPlans.$inferSelect;
+type CaseRow = typeof testCases.$inferSelect;
+
+export interface CaseUpdateInput {
+  name?: string;
+  description?: string;
+  method?: string;
+  path?: string;
+  request?: Record<string, unknown>;
+  assertions?: Array<Record<string, unknown>>;
+  variables?: unknown[];
+  scenario?: string;
+  confidence?: number;
+  tags?: string[];
+  scripts?: { pre?: string; post?: string };
+  extractions?: Array<Record<string, unknown>>;
+  changeSummary?: string;
+}
+
+export interface CaseFilters {
+  status?: string;
+  planId?: string;
+  scenario?: string;
+  q?: string;
+  tag?: string;
+  source?: string;
+  method?: string;
+  type?: string;
+}
+
+const CHUNK_SIZE = 8;
+
+function normalizeRawCase(raw: unknown, index: number): GeneratedApiCase {
+  const record = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const request = (
+    record.request && typeof record.request === 'object' ? record.request : {}
+  ) as Record<string, unknown>;
+  return {
+    method: String(record.method ?? '').toUpperCase(),
+    path: String(record.path ?? ''),
+    scenario: String(record.scenario ?? 'positive'),
+    title: String(record.title ?? record.name ?? `case-${index + 1}`),
+    description: typeof record.description === 'string' ? record.description : undefined,
+    request: {
+      pathParams: (request.pathParams as Record<string, string> | undefined) ?? {},
+      query: (request.query as Record<string, string> | undefined) ?? {},
+      headers: (request.headers as Record<string, string> | undefined) ?? {},
+      body: request.body,
+      auth: request.auth === undefined ? true : Boolean(request.auth),
+    },
+    assertions: Array.isArray(record.assertions) ? (record.assertions as ApiAssertion[]) : [],
+    variables: Array.isArray(record.variables)
+      ? (record.variables as GeneratedApiCase['variables'])
+      : [],
+    confidence: typeof record.confidence === 'number' ? record.confidence : 0.75,
+    rationale: typeof record.rationale === 'string' ? record.rationale : undefined,
+  };
+}
+
+function normalizePlanDraft(raw: unknown, fallbackName: string): TestPlanDraft {
+  const record = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const scope = (record.scope ?? {}) as Record<string, unknown>;
+  const strategy = (record.strategy ?? {}) as Record<string, unknown>;
+  const passCriteria = (record.passCriteria ?? {}) as Record<string, unknown>;
+  return {
+    name: typeof record.name === 'string' && record.name ? record.name : fallbackName,
+    scope: {
+      endpoints: Array.isArray(scope.endpoints) ? scope.endpoints.map(String) : [],
+      excluded: Array.isArray(scope.excluded) ? scope.excluded.map(String) : [],
+    },
+    riskLevel:
+      record.riskLevel === 'high' || record.riskLevel === 'medium' || record.riskLevel === 'low'
+        ? record.riskLevel
+        : 'medium',
+    strategy: {
+      approach: typeof strategy.approach === 'string' ? strategy.approach : '风险优先',
+      scenarios: Array.isArray(strategy.scenarios) ? strategy.scenarios.map(String) : [],
+      notes: Array.isArray(strategy.notes) ? strategy.notes.map(String) : [],
+    },
+    passCriteria: {
+      minPassRate: typeof passCriteria.minPassRate === 'number' ? passCriteria.minPassRate : 1,
+      minCoverage: typeof passCriteria.minCoverage === 'number' ? passCriteria.minCoverage : 0.9,
+      maxHighRiskFailures:
+        typeof passCriteria.maxHighRiskFailures === 'number' ? passCriteria.maxHighRiskFailures : 0,
+    },
+    summary: typeof record.summary === 'string' ? record.summary : '',
+  };
+}
+
+@Injectable()
+export class GenerationService {
+  constructor(
+    private readonly db: DbService,
+    private readonly systemModel: SystemModelService,
+    private readonly ai: AiService,
+  ) {}
+
+  // ---------- Generation tasks ----------
+
+  async createTask(
+    projectId: string,
+    userId: string,
+    input: { type: 'test_plan' | 'api_cases'; planId?: string; modelId?: string },
+  ) {
+    if (input.type !== 'test_plan' && input.type !== 'api_cases') {
+      throw new AppError('VALIDATION_ERROR', 'Unsupported task type', 400);
+    }
+    if (input.planId) {
+      await this.getPlan(projectId, input.planId);
+    }
+    const [task] = await this.db.db
+      .insert(generationTasks)
+      .values({
+        id: uuidv7(),
+        projectId,
+        type: input.type,
+        status: 'pending',
+        progress: 0,
+        stage: 'queued',
+        input: {
+          ...(input.planId ? { planId: input.planId } : {}),
+          ...(input.modelId ? { modelId: input.modelId } : {}),
+        },
+        createdBy: userId,
+      })
+      .returning();
+    setImmediate(() => {
+      void this.runTask(task.id).catch((error) => {
+        logger.error({ err: error, taskId: task.id }, 'generation task crashed');
+      });
+    });
+    return task;
+  }
+
+  async getTask(projectId: string, taskId: string): Promise<TaskRow> {
+    const [task] = await this.db.db
+      .select()
+      .from(generationTasks)
+      .where(and(eq(generationTasks.id, taskId), eq(generationTasks.projectId, projectId)))
+      .limit(1);
+    if (!task) {
+      throw notFound('Generation task not found');
+    }
+    return task;
+  }
+
+  async listTasks(projectId: string) {
+    return this.db.db
+      .select()
+      .from(generationTasks)
+      .where(eq(generationTasks.projectId, projectId))
+      .orderBy(desc(generationTasks.createdAt))
+      .limit(50);
+  }
+
+  async cancelTask(projectId: string, taskId: string) {
+    const task = await this.getTask(projectId, taskId);
+    if (['succeeded', 'failed'].includes(task.status)) {
+      throw conflict('Task has already finished');
+    }
+    if (task.status === 'cancelled') return task;
+    const [updated] = await this.db.db
+      .update(generationTasks)
+      .set({
+        status: 'cancelled',
+        stage: 'cancelled',
+        finishedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(generationTasks.id, taskId))
+      .returning();
+    return updated;
+  }
+
+  async retryTask(projectId: string, taskId: string) {
+    const task = await this.getTask(projectId, taskId);
+    if (!['failed', 'cancelled'].includes(task.status)) {
+      throw conflict('Only failed or cancelled tasks can be retried');
+    }
+    const [updated] = await this.db.db
+      .update(generationTasks)
+      .set({
+        status: 'pending',
+        progress: 0,
+        stage: 'queued',
+        error: null,
+        result: {},
+        startedAt: null,
+        finishedAt: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(generationTasks.id, taskId))
+      .returning();
+    setImmediate(() => {
+      void this.runTask(taskId).catch((error) => {
+        logger.error({ err: error, taskId }, 'generation retry crashed');
+      });
+    });
+    return updated;
+  }
+
+  private async patchTask(taskId: string, patch: Partial<typeof generationTasks.$inferInsert>) {
+    await this.db.db
+      .update(generationTasks)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(generationTasks.id, taskId));
+  }
+
+  private async isCancelled(taskId: string): Promise<boolean> {
+    const [row] = await this.db.db
+      .select({ status: generationTasks.status })
+      .from(generationTasks)
+      .where(eq(generationTasks.id, taskId))
+      .limit(1);
+    return row?.status === 'cancelled';
+  }
+
+  private async runTask(taskId: string): Promise<void> {
+    const [task] = await this.db.db
+      .select()
+      .from(generationTasks)
+      .where(eq(generationTasks.id, taskId))
+      .limit(1);
+    if (!task || task.status !== 'pending') return;
+
+    await this.patchTask(taskId, {
+      status: 'running',
+      stage: 'loading_system_model',
+      progress: 5,
+      startedAt: new Date(),
+    });
+
+    try {
+      const modelDetail = await this.systemModel.getLatest(task.projectId);
+      if (!modelDetail) {
+        throw new Error(
+          'No system model found. Import an OpenAPI document or connect a Git repository first.',
+        );
+      }
+      if (await this.isCancelled(taskId)) return;
+
+      if (task.type === 'test_plan') {
+        await this.runTestPlanTask(task, modelDetail);
+      } else if (task.type === 'api_cases') {
+        await this.runApiCasesTask(task, modelDetail);
+      } else {
+        throw new Error(`Unsupported task type: ${task.type}`);
+      }
+    } catch (error) {
+      logger.warn({ err: error, taskId }, 'generation task failed');
+      await this.patchTask(taskId, {
+        status: 'failed',
+        stage: 'failed',
+        error: error instanceof Error ? error.message : String(error),
+        finishedAt: new Date(),
+      });
+    }
+  }
+
+  private async runTestPlanTask(task: TaskRow, modelDetail: SystemModelDetail) {
+    const modelLike = toSystemModelLike(modelDetail);
+    const ai = await this.ai.createGateway(task.projectId, task.id);
+    await this.patchTask(task.id, { stage: 'generating_test_plan', progress: 25 });
+
+    let plan: TestPlanDraft;
+    let promptVersion: string;
+    if (ai.isFixture || !ai.gateway) {
+      plan = generateFixtureTestPlan(modelLike);
+      promptVersion = 'fixture-v1';
+    } else {
+      const messages = buildTestPlanMessages(buildSystemContext(modelLike));
+      const result = await ai.gateway.completeJson<TestPlanDraft>({
+        messages,
+        purpose: 'test_plan',
+        temperature: 0.2,
+      });
+      plan = normalizePlanDraft(result.data, `${modelDetail.title} 测试计划`);
+      promptVersion = PROMPT_VERSIONS.testPlan;
+    }
+
+    if (await this.isCancelled(task.id)) return;
+    await this.patchTask(task.id, { stage: 'saving_test_plan', progress: 80 });
+
+    const [created] = await this.db.db
+      .insert(testPlans)
+      .values({
+        id: uuidv7(),
+        projectId: task.projectId,
+        modelId: modelDetail.id,
+        name: plan.name,
+        scope: plan.scope,
+        riskLevel: plan.riskLevel,
+        strategy: plan.strategy,
+        passCriteria: plan.passCriteria,
+        summary: plan.summary ?? '',
+        status: 'draft',
+        createdBy: task.createdBy,
+      })
+      .returning();
+
+    await this.patchTask(task.id, {
+      status: 'succeeded',
+      stage: 'completed',
+      progress: 100,
+      provider: ai.provider,
+      model: ai.model,
+      promptVersion,
+      result: {
+        planId: created.id,
+        name: created.name,
+        riskLevel: created.riskLevel,
+        endpointCount: modelDetail.endpoints.length,
+        provider: ai.provider,
+        model: ai.model,
+        promptVersion,
+      },
+      finishedAt: new Date(),
+    });
+  }
+
+  private async runApiCasesTask(task: TaskRow, modelDetail: SystemModelDetail) {
+    const modelLike = toSystemModelLike(modelDetail);
+    const plan = task.input.planId
+      ? await this.getPlan(task.projectId, String(task.input.planId))
+      : null;
+    const existingCases = await this.db.db
+      .select({ method: testCases.method, path: testCases.path, scenario: testCases.scenario })
+      .from(testCases)
+      .where(and(eq(testCases.projectId, task.projectId), ne(testCases.status, 'rejected')));
+    const existingSignatures = new Set(
+      existingCases.map((item) => `${item.method.toUpperCase()} ${item.path}::${item.scenario}`),
+    );
+
+    const ai = await this.ai.createGateway(task.projectId, task.id);
+    await this.patchTask(task.id, { stage: 'generating_api_cases', progress: 15 });
+
+    let rawCases: GeneratedApiCase[] = [];
+    let promptVersion: string;
+
+    if (ai.isFixture || !ai.gateway) {
+      rawCases = generateFixtureApiCases(modelLike, {
+        endpointRefs: plan?.scope?.endpoints,
+      }) as unknown as GeneratedApiCase[];
+      promptVersion = 'fixture-v1';
+      await this.patchTask(task.id, { stage: 'validating_cases', progress: 55 });
+    } else {
+      promptVersion = PROMPT_VERSIONS.apiCases;
+      const context = buildSystemContext(modelLike);
+      const endpoints = context.endpoints;
+      for (let index = 0; index < endpoints.length; index += CHUNK_SIZE) {
+        if (await this.isCancelled(task.id)) return;
+        const chunk = endpoints.slice(index, index + CHUNK_SIZE);
+        const chunkRefs = chunk.map((endpoint) => `${endpoint.method} ${endpoint.path}`);
+        const chunkContext = buildSystemContext(modelLike, {
+          endpointRefs: chunkRefs,
+          maxEndpoints: chunk.length,
+        });
+        const messages = buildApiCasesMessages(chunkContext, {
+          plan,
+          existingSignatures: [...existingSignatures],
+          endpointRefs: chunkRefs,
+        });
+        const response = await ai.gateway.completeJson<{ cases?: unknown[] }>({
+          messages,
+          purpose: 'api_cases',
+          temperature: 0.2,
+        });
+        const chunkCases = Array.isArray(response.data?.cases) ? response.data.cases : [];
+        rawCases.push(
+          ...chunkCases.map((item, caseIndex) => normalizeRawCase(item, index + caseIndex)),
+        );
+        const progress =
+          15 + Math.round((Math.min(index + CHUNK_SIZE, endpoints.length) / endpoints.length) * 40);
+        await this.patchTask(task.id, {
+          progress,
+          stage: `generated ${Math.min(index + CHUNK_SIZE, endpoints.length)}/${endpoints.length} endpoints`,
+        });
+      }
+      await this.patchTask(task.id, { stage: 'validating_cases', progress: 60 });
+    }
+
+    if (await this.isCancelled(task.id)) return;
+
+    const endpoints = modelDetail.endpoints.map((endpoint) => ({
+      method: endpoint.method,
+      path: endpoint.path,
+      operationId: endpoint.operationId ?? undefined,
+      summary: endpoint.summary ?? undefined,
+      tags: endpoint.tags,
+      parameters: endpoint.parameters,
+      requestSchema: endpoint.requestSchema ?? undefined,
+      responseSchema: endpoint.responseSchema ?? undefined,
+      successCode: endpoint.successCode,
+      requiresAuth: endpoint.requiresAuth,
+      source: endpoint.source as 'openapi' | 'git',
+      riskLevel: endpoint.riskLevel as 'high' | 'medium' | 'low',
+    })) as unknown as NormalizedEndpoint[];
+
+    const rejected: Array<{ title: string; errors: string[] }> = [];
+    const validCandidates: GeneratedApiCase[] = [];
+    for (const testCase of rawCases) {
+      const validation = validateApiCase(testCase, endpoints);
+      if (!validation.valid) {
+        rejected.push({ title: testCase.title, errors: validation.errors });
+      } else {
+        validCandidates.push(testCase);
+      }
+    }
+
+    const { unique, duplicates } = dedupeGeneratedCases(validCandidates);
+    const duplicateCount = duplicates.length;
+    const freshCandidates: GeneratedApiCase[] = [];
+    for (const testCase of unique) {
+      if (existingSignatures.has(caseSignature(testCase))) {
+        rejected.push({ title: testCase.title, errors: ['duplicate of existing case'] });
+      } else {
+        freshCandidates.push(testCase);
+      }
+    }
+
+    await this.patchTask(task.id, { stage: 'sandbox_execution', progress: 75 });
+    const sandboxResults = await runCasesInSandbox(modelLike as SystemModelLike, freshCandidates);
+    const passed: Array<{
+      testCase: GeneratedApiCase;
+      validation: ReturnType<typeof validateApiCase>;
+      sandbox: { passed: boolean; status?: number; reason?: string };
+    }> = [];
+
+    for (const testCase of freshCandidates) {
+      const signature = caseSignature(testCase);
+      const sandbox = sandboxResults.get(signature) ?? { passed: false, reason: 'not executed' };
+      if (!sandbox.passed) {
+        rejected.push({
+          title: testCase.title,
+          errors: [`sandbox execution failed: ${sandbox.reason ?? 'unknown'}`],
+        });
+        continue;
+      }
+      passed.push({ testCase, validation: validateApiCase(testCase, endpoints), sandbox });
+    }
+
+    const coverage = computeCoverage(
+      [
+        ...existingCases.map((item) => ({ method: item.method, path: item.path })),
+        ...passed.map((item) => ({ method: item.testCase.method, path: item.testCase.path })),
+      ],
+      endpoints,
+    );
+    const strengths = passed.map((item) => item.validation.assertionStrength);
+    const distribution: Record<string, number> = {};
+    for (const strength of strengths) {
+      distribution[String(strength)] = (distribution[String(strength)] ?? 0) + 1;
+    }
+    const averageStrength =
+      strengths.length > 0
+        ? strengths.reduce((sum, value) => sum + value, 0) / strengths.length
+        : 0;
+    const averageConfidence =
+      passed.length > 0
+        ? passed.reduce((sum, item) => sum + (item.testCase.confidence ?? 0.75), 0) / passed.length
+        : 0;
+
+    if (await this.isCancelled(task.id)) return;
+    await this.patchTask(task.id, { stage: 'saving_cases', progress: 90 });
+
+    const savedIds: string[] = [];
+    if (passed.length > 0) {
+      await this.db.db.transaction(async (tx) => {
+        for (const item of passed) {
+          const id = uuidv7();
+          const [created] = await tx
+            .insert(testCases)
+            .values({
+              id,
+              projectId: task.projectId,
+              planId: plan?.id ?? null,
+              modelId: modelDetail.id,
+              type: 'api',
+              name: item.testCase.title,
+              description: item.testCase.description ?? '',
+              method: item.testCase.method,
+              path: item.testCase.path,
+              scenario: item.testCase.scenario,
+              request: item.testCase.request as unknown as Record<string, unknown>,
+              assertions: item.testCase.assertions as unknown[],
+              variables: (item.testCase.variables ?? []) as unknown[],
+              source: 'ai',
+              confidence: Math.max(0, Math.min(1, item.testCase.confidence ?? 0.75)),
+              assertionStrength: item.validation.assertionStrength,
+              validationReport: {
+                valid: true,
+                warnings: item.validation.warnings,
+                errors: [],
+                sandbox: { passed: true, status: item.sandbox.status },
+                coverage: { ratio: coverage.ratio },
+                provider: ai.provider,
+                model: ai.model,
+                promptVersion,
+                rationale: item.testCase.rationale ?? '',
+              },
+              status: 'draft',
+              taskId: task.id,
+              createdBy: task.createdBy,
+              version: 1,
+              tags: [item.testCase.scenario],
+            })
+            .returning();
+          await tx.insert(testCaseVersions).values({
+            id: uuidv7(),
+            caseId: created.id,
+            projectId: task.projectId,
+            version: created.version,
+            snapshot: buildCaseSnapshot(created as unknown as Record<string, unknown>),
+            changeSummary: 'AI 生成初始版本',
+            createdBy: task.createdBy,
+          });
+          savedIds.push(id);
+        }
+      });
+    }
+
+    await this.patchTask(task.id, {
+      status: 'succeeded',
+      stage: 'completed',
+      progress: 100,
+      provider: ai.provider,
+      model: ai.model,
+      promptVersion,
+      result: {
+        planId: plan?.id ?? null,
+        modelId: modelDetail.id,
+        modelVersion: modelDetail.version,
+        generatedCount: rawCases.length,
+        validCount: validCandidates.length,
+        savedCount: savedIds.length,
+        rejectedCount: rejected.length,
+        duplicateCount,
+        coverage: {
+          covered: coverage.covered,
+          total: coverage.total,
+          ratio: coverage.ratio,
+          uncovered: coverage.uncovered,
+        },
+        assertionStrength: {
+          average: averageStrength,
+          distribution,
+        },
+        averageConfidence,
+        provider: ai.provider,
+        model: ai.model,
+        promptVersion,
+        rejected: rejected.slice(0, 30),
+        caseIds: savedIds,
+      },
+      finishedAt: new Date(),
+    });
+  }
+
+  // ---------- Test plans ----------
+
+  async listPlans(projectId: string) {
+    return this.db.db
+      .select()
+      .from(testPlans)
+      .where(eq(testPlans.projectId, projectId))
+      .orderBy(desc(testPlans.createdAt));
+  }
+
+  async getPlan(projectId: string, planId: string): Promise<PlanRow> {
+    const [plan] = await this.db.db
+      .select()
+      .from(testPlans)
+      .where(and(eq(testPlans.id, planId), eq(testPlans.projectId, projectId)))
+      .limit(1);
+    if (!plan) {
+      throw notFound('Test plan not found');
+    }
+    return plan;
+  }
+
+  async updatePlan(
+    projectId: string,
+    planId: string,
+    input: Partial<{
+      name: string;
+      scope: { endpoints: string[]; excluded: string[] };
+      riskLevel: 'high' | 'medium' | 'low';
+      strategy: { approach: string; scenarios: string[]; notes?: string[] };
+      passCriteria: { minPassRate: number; minCoverage: number; maxHighRiskFailures: number };
+      summary: string;
+    }>,
+  ) {
+    await this.getPlan(projectId, planId);
+    const [updated] = await this.db.db
+      .update(testPlans)
+      .set({
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.scope !== undefined ? { scope: input.scope } : {}),
+        ...(input.riskLevel !== undefined ? { riskLevel: input.riskLevel } : {}),
+        ...(input.strategy !== undefined ? { strategy: input.strategy } : {}),
+        ...(input.passCriteria !== undefined ? { passCriteria: input.passCriteria } : {}),
+        ...(input.summary !== undefined ? { summary: input.summary } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(testPlans.id, planId))
+      .returning();
+    return updated;
+  }
+
+  async setPlanStatus(
+    projectId: string,
+    planId: string,
+    status: 'approved' | 'archived' | 'draft',
+  ) {
+    await this.getPlan(projectId, planId);
+    const [updated] = await this.db.db
+      .update(testPlans)
+      .set({ status, updatedAt: new Date() })
+      .where(eq(testPlans.id, planId))
+      .returning();
+    return updated;
+  }
+
+  // ---------- Test cases ----------
+
+  async listCases(
+    projectId: string,
+    filters: CaseFilters,
+    page: number,
+    pageSize: number,
+    offset: number,
+  ) {
+    const conditions = [eq(testCases.projectId, projectId)];
+    if (filters.status) conditions.push(eq(testCases.status, filters.status));
+    if (filters.planId) conditions.push(eq(testCases.planId, filters.planId));
+    if (filters.scenario) conditions.push(eq(testCases.scenario, filters.scenario));
+    if (filters.source) conditions.push(eq(testCases.source, filters.source));
+    if (filters.type) conditions.push(eq(testCases.type, filters.type));
+    if (filters.method) conditions.push(eq(testCases.method, filters.method.toUpperCase()));
+    if (filters.tag) {
+      conditions.push(sql`${testCases.tags} @> ${JSON.stringify([filters.tag])}::jsonb`);
+    }
+    if (filters.q) {
+      const pattern = `%${filters.q.replace(/[%_]/g, (char) => `\\${char}`)}%`;
+      const search = or(
+        ilike(testCases.name, pattern),
+        ilike(testCases.description, pattern),
+        ilike(testCases.path, pattern),
+      );
+      if (search) conditions.push(search);
+    }
+    const where = and(...conditions);
+    const [totalRow] = await this.db.db.select({ value: count() }).from(testCases).where(where);
+    const items = await this.db.db
+      .select()
+      .from(testCases)
+      .where(where)
+      .orderBy(desc(testCases.createdAt), desc(testCases.id))
+      .limit(pageSize)
+      .offset(offset);
+    return { items, total: Number(totalRow?.value ?? 0), page, pageSize };
+  }
+
+  async getCase(projectId: string, caseId: string): Promise<CaseRow> {
+    const [row] = await this.db.db
+      .select()
+      .from(testCases)
+      .where(and(eq(testCases.id, caseId), eq(testCases.projectId, projectId)))
+      .limit(1);
+    if (!row) {
+      throw notFound('Test case not found');
+    }
+    return row;
+  }
+
+  async getCaseDetail(projectId: string, caseId: string) {
+    const row = await this.getCase(projectId, caseId);
+    await this.ensureBaselineVersion(row);
+    const versions = await this.db.db
+      .select({
+        id: testCaseVersions.id,
+        version: testCaseVersions.version,
+        changeSummary: testCaseVersions.changeSummary,
+        createdBy: testCaseVersions.createdBy,
+        createdAt: testCaseVersions.createdAt,
+      })
+      .from(testCaseVersions)
+      .where(eq(testCaseVersions.caseId, caseId))
+      .orderBy(desc(testCaseVersions.version));
+    const recentResults = await this.db.db
+      .select({
+        id: testResults.id,
+        runId: testResults.runId,
+        status: testResults.status,
+        durationMs: testResults.durationMs,
+        iteration: testResults.iteration,
+        error: testResults.error,
+        assertionResults: testResults.assertionResults,
+        executedAt: testResults.executedAt,
+        runName: testRuns.name,
+        runTrigger: testRuns.trigger,
+      })
+      .from(testResults)
+      .leftJoin(testRuns, eq(testResults.runId, testRuns.id))
+      .where(and(eq(testResults.caseId, caseId), eq(testResults.projectId, projectId)))
+      .orderBy(desc(testResults.executedAt))
+      .limit(10);
+    return { ...row, versions, recentResults };
+  }
+
+  async updateCase(projectId: string, caseId: string, input: CaseUpdateInput, userId?: string) {
+    const existing = await this.getCase(projectId, caseId);
+    await this.ensureBaselineVersion(existing);
+    const strength = input.assertions
+      ? assertionStrength(input.assertions as unknown as ApiAssertion[])
+      : undefined;
+    const next = {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.description !== undefined ? { description: input.description } : {}),
+      ...(input.method !== undefined ? { method: input.method.toUpperCase() } : {}),
+      ...(input.path !== undefined ? { path: input.path } : {}),
+      ...(input.request !== undefined ? { request: input.request } : {}),
+      ...(input.assertions !== undefined ? { assertions: input.assertions as unknown[] } : {}),
+      ...(input.variables !== undefined ? { variables: input.variables } : {}),
+      ...(input.scenario !== undefined ? { scenario: input.scenario } : {}),
+      ...(input.confidence !== undefined ? { confidence: input.confidence } : {}),
+      ...(input.tags !== undefined ? { tags: input.tags } : {}),
+      ...(input.scripts !== undefined ? { scripts: input.scripts } : {}),
+      ...(input.extractions !== undefined ? { extractions: input.extractions } : {}),
+      ...(strength !== undefined ? { assertionStrength: strength } : {}),
+    };
+    const candidate = { ...existing, ...next } as CaseRow;
+    const diff = diffSnapshots(
+      buildCaseSnapshot(existing as unknown as Record<string, unknown>),
+      buildCaseSnapshot(candidate as unknown as Record<string, unknown>),
+    );
+    if (diff.length === 0) {
+      return existing;
+    }
+    const newVersion = existing.version + 1;
+    return this.db.db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(testCases)
+        .set({ ...next, version: newVersion, updatedAt: new Date() })
+        .where(eq(testCases.id, caseId))
+        .returning();
+      await tx.insert(testCaseVersions).values({
+        id: uuidv7(),
+        caseId,
+        projectId,
+        version: newVersion,
+        snapshot: buildCaseSnapshot(updated as unknown as Record<string, unknown>),
+        changeSummary: input.changeSummary?.trim() || summarizeChanges(diff),
+        createdBy: userId ?? null,
+      });
+      return updated;
+    });
+  }
+
+  async setCaseStatus(
+    projectId: string,
+    caseId: string,
+    status: 'approved' | 'rejected' | 'draft' | 'archived',
+  ) {
+    await this.getCase(projectId, caseId);
+    const [updated] = await this.db.db
+      .update(testCases)
+      .set({ status, updatedAt: new Date() })
+      .where(eq(testCases.id, caseId))
+      .returning();
+    return updated;
+  }
+
+  async bulkApprove(projectId: string, caseIds?: string[]) {
+    const conditions = [eq(testCases.projectId, projectId), eq(testCases.status, 'draft')];
+    if (caseIds && caseIds.length > 0) {
+      conditions.push(inArray(testCases.id, caseIds));
+    }
+    const updated = await this.db.db
+      .update(testCases)
+      .set({ status: 'approved', updatedAt: new Date() })
+      .where(and(...conditions))
+      .returning({ id: testCases.id });
+    return { approved: updated.length, ids: updated.map((item) => item.id) };
+  }
+
+  async deleteCase(projectId: string, caseId: string) {
+    await this.getCase(projectId, caseId);
+    await this.db.db.delete(testCases).where(eq(testCases.id, caseId));
+  }
+
+  // ---------- Create case (e.g. accepted change-sync new_case proposal) ----------
+
+  async createCase(
+    projectId: string,
+    userId: string | null,
+    input: {
+      name: string;
+      description?: string;
+      method: string;
+      path: string;
+      scenario: string;
+      request: Record<string, unknown>;
+      assertions: Array<Record<string, unknown>>;
+      variables?: unknown[];
+      tags?: string[];
+      scripts?: { pre?: string; post?: string };
+      extractions?: Array<Record<string, unknown>>;
+      confidence?: number;
+      source?: string;
+      validationReport?: Record<string, unknown>;
+    },
+  ) {
+    const strength = assertionStrength(input.assertions as unknown as ApiAssertion[]);
+    const id = uuidv7();
+    return this.db.db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(testCases)
+        .values({
+          id,
+          projectId,
+          planId: null,
+          modelId: null,
+          type: 'api',
+          name: input.name,
+          description: input.description ?? '',
+          method: input.method.toUpperCase(),
+          path: input.path,
+          scenario: input.scenario,
+          request: input.request,
+          assertions: input.assertions,
+          variables: input.variables ?? [],
+          source: input.source ?? 'ai',
+          confidence: Math.max(0, Math.min(1, input.confidence ?? 0.75)),
+          assertionStrength: strength,
+          validationReport: input.validationReport ?? {
+            valid: true,
+            warnings: [],
+            errors: [],
+            source: 'change-sync',
+          },
+          status: 'draft',
+          taskId: null,
+          createdBy: userId,
+          version: 1,
+          tags: input.tags ?? [],
+          scripts: input.scripts ?? {},
+          extractions: input.extractions ?? [],
+        })
+        .returning();
+      await tx.insert(testCaseVersions).values({
+        id: uuidv7(),
+        caseId: created.id,
+        projectId,
+        version: created.version,
+        snapshot: buildCaseSnapshot(created as unknown as Record<string, unknown>),
+        changeSummary: '变更同步新增用例',
+        createdBy: userId,
+      });
+      return created;
+    });
+  }
+
+  // ---------- Case versions (immutable history) ----------
+
+  private async ensureBaselineVersion(row: CaseRow): Promise<void> {
+    const [existing] = await this.db.db
+      .select({ id: testCaseVersions.id })
+      .from(testCaseVersions)
+      .where(and(eq(testCaseVersions.caseId, row.id), eq(testCaseVersions.version, row.version)))
+      .limit(1);
+    if (existing) return;
+    await this.db.db
+      .insert(testCaseVersions)
+      .values({
+        id: uuidv7(),
+        caseId: row.id,
+        projectId: row.projectId,
+        version: row.version,
+        snapshot: buildCaseSnapshot(row as unknown as Record<string, unknown>),
+        changeSummary: '基线快照',
+        createdBy: row.createdBy ?? null,
+      })
+      .onConflictDoNothing();
+  }
+
+  async listCaseVersions(projectId: string, caseId: string) {
+    const row = await this.getCase(projectId, caseId);
+    await this.ensureBaselineVersion(row);
+    return this.db.db
+      .select()
+      .from(testCaseVersions)
+      .where(eq(testCaseVersions.caseId, caseId))
+      .orderBy(desc(testCaseVersions.version));
+  }
+
+  async getCaseVersion(projectId: string, caseId: string, version: number) {
+    const row = await this.getCase(projectId, caseId);
+    await this.ensureBaselineVersion(row);
+    const [found] = await this.db.db
+      .select()
+      .from(testCaseVersions)
+      .where(and(eq(testCaseVersions.caseId, caseId), eq(testCaseVersions.version, version)))
+      .limit(1);
+    if (!found) {
+      throw notFound(`Case version ${version} not found`);
+    }
+    return found;
+  }
+
+  async diffCaseVersions(projectId: string, caseId: string, from: number, to: number) {
+    const [fromVersion, toVersion] = await Promise.all([
+      this.getCaseVersion(projectId, caseId, from),
+      this.getCaseVersion(projectId, caseId, to),
+    ]);
+    const changes: SnapshotDiffEntry[] = diffSnapshots(
+      fromVersion.snapshot as Record<string, unknown>,
+      toVersion.snapshot as Record<string, unknown>,
+    );
+    return {
+      caseId,
+      from,
+      to,
+      changes,
+      summary: summarizeChanges(changes),
+    };
+  }
+
+  async rollbackCase(projectId: string, caseId: string, targetVersion: number, userId: string) {
+    const existing = await this.getCase(projectId, caseId);
+    await this.ensureBaselineVersion(existing);
+    const target = await this.getCaseVersion(projectId, caseId, targetVersion);
+    const snapshot = target.snapshot as Record<string, unknown>;
+    const str = (key: string, fallback: string) =>
+      typeof snapshot[key] === 'string' ? (snapshot[key] as string) : fallback;
+    const num = (key: string, fallback: number) =>
+      typeof snapshot[key] === 'number' ? (snapshot[key] as number) : fallback;
+    const updates = {
+      name: str('name', existing.name),
+      description: str('description', existing.description),
+      method: str('method', existing.method).toUpperCase(),
+      path: str('path', existing.path),
+      scenario: str('scenario', existing.scenario),
+      request: (snapshot.request as Record<string, unknown> | null) ?? existing.request,
+      assertions: (snapshot.assertions as unknown[] | null) ?? existing.assertions,
+      variables: (snapshot.variables as unknown[] | null) ?? existing.variables,
+      tags: (snapshot.tags as string[] | null) ?? existing.tags,
+      scripts: (snapshot.scripts as { pre?: string; post?: string } | null) ?? existing.scripts,
+      extractions:
+        (snapshot.extractions as Array<Record<string, unknown>> | null) ?? existing.extractions,
+      confidence: num('confidence', existing.confidence),
+      assertionStrength: num('assertionStrength', existing.assertionStrength),
+    };
+    const newVersion = existing.version + 1;
+    return this.db.db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(testCases)
+        .set({ ...updates, version: newVersion, updatedAt: new Date() })
+        .where(eq(testCases.id, caseId))
+        .returning();
+      await tx.insert(testCaseVersions).values({
+        id: uuidv7(),
+        caseId,
+        projectId,
+        version: newVersion,
+        snapshot: buildCaseSnapshot(updated as unknown as Record<string, unknown>),
+        changeSummary: `回滚到 v${targetVersion}`,
+        createdBy: userId,
+      });
+      return updated;
+    });
+  }
+
+  // ---------- Asset export ----------
+
+  async exportAssets(
+    projectId: string,
+    options: { format: 'json' | 'yaml'; status?: string; tag?: string; includeVersions?: boolean },
+  ) {
+    const [project] = await this.db.db
+      .select({ id: projects.id, name: projects.name, description: projects.description })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1);
+    if (!project) {
+      throw notFound('Project not found');
+    }
+    const conditions = [eq(testCases.projectId, projectId)];
+    if (options.status) conditions.push(eq(testCases.status, options.status));
+    if (options.tag) {
+      conditions.push(sql`${testCases.tags} @> ${JSON.stringify([options.tag])}::jsonb`);
+    }
+    const [cases, plans, suites, dataSets] = await Promise.all([
+      this.db.db
+        .select()
+        .from(testCases)
+        .where(and(...conditions))
+        .orderBy(desc(testCases.createdAt)),
+      this.db.db.select().from(testPlans).where(eq(testPlans.projectId, projectId)),
+      this.db.db.select().from(testSuites).where(eq(testSuites.projectId, projectId)),
+      this.db.db.select().from(testDataSets).where(eq(testDataSets.projectId, projectId)),
+    ]);
+
+    let versionsByCase: Map<string, unknown[]> | undefined;
+    if (options.includeVersions) {
+      versionsByCase = new Map();
+      for (const row of cases) {
+        await this.ensureBaselineVersion(row);
+      }
+      const versions = await this.db.db
+        .select()
+        .from(testCaseVersions)
+        .where(eq(testCaseVersions.projectId, projectId))
+        .orderBy(testCaseVersions.version);
+      for (const version of versions) {
+        const list = versionsByCase.get(version.caseId) ?? [];
+        list.push({
+          version: version.version,
+          snapshot: version.snapshot,
+          changeSummary: version.changeSummary,
+          createdAt: version.createdAt,
+        });
+        versionsByCase.set(version.caseId, list);
+      }
+    }
+
+    const payload = {
+      format: 'testmind-assets',
+      formatVersion: 1,
+      exportedAt: new Date().toISOString(),
+      project,
+      testPlans: plans,
+      testSuites: suites,
+      testDataSets: dataSets,
+      testCases: cases.map((row) => ({
+        ...row,
+        ...(versionsByCase ? { versions: versionsByCase.get(row.id) ?? [] } : {}),
+      })),
+    };
+    const safeName = project.name.replace(/[^\w\u4e00-\u9fa5-]+/g, '-') || 'project';
+    const filename = `testmind-assets-${safeName}-${Date.now()}.${options.format}`;
+    const content =
+      options.format === 'yaml' ? stringifyYaml(payload) : JSON.stringify(payload, null, 2);
+    return {
+      filename,
+      contentType:
+        options.format === 'yaml'
+          ? 'application/yaml; charset=utf-8'
+          : 'application/json; charset=utf-8',
+      content,
+    };
+  }
+}

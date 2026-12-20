@@ -1,0 +1,24 @@
+{
+  "name": "@testmind/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TestMind command line interface",
+  "bin": {
+    "testmind": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run src"
+  },
+  "dependencies": {
+    "@testmind/shared": "workspace:*",
+    "commander": "^15.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

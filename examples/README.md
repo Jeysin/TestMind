@@ -1,0 +1,28 @@
+# Examples
+
+本目录存放示例项目与评测夹具，用于：
+
+- AI 生成最小验证（`pnpm verify:ai`）；
+- 后续 M2 的 AI 生成评测（golden 集）；
+- 仓库解析、变更影响分析、执行器与 E2E 的固定测试夹具。
+
+## 内容
+
+| 路径 | 说明 |
+|---|---|
+| `sample-openapi/todo-api.yaml` | 示例 OpenAPI 3.1 规范（Todo 资源） |
+| `sample-openapi/bookstore-api.yaml` | 示例 OpenAPI 3.1 规范（Book / Order 资源） |
+| `sample-repo/` | 最小示例代码仓库（路由与数据模型） |
+| `golden/eval-set.json` | golden 评测集：最低用例数、覆盖率与场景要求 |
+
+## 验证脚本
+
+```bash
+# 无 API Key：使用确定性 fixture 生成器验证"生成 → 校验 → 沙箱执行 → 去重/覆盖评分"管线
+pnpm verify:ai
+
+# 有 API Key：可选调用 OpenAI-compatible 模型验证真实生成
+TESTMIND_LLM_API_KEY=sk-... TESTMIND_LLM_BASE_URL=https://api.openai.com/v1 TESTMIND_LLM_MODEL=gpt-4.1 pnpm verify:ai
+```
+
+脚本会把评测报告写入 `examples/golden/eval-report.json`（已加入 `.gitignore`）。

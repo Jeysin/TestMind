@@ -1,0 +1,8 @@
+TestMind
+Copyright 2026 TestMind Contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party dependencies retain their respective licenses. See docs/architecture/0002-技术选型报告.md
+and the repository's dependency license inventory for details (including k6 under AGPL-3.0,
+invoked as a separate process).

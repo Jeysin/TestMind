@@ -1,0 +1,25 @@
+.container {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: linear-gradient(135deg, #eef4ff 0%, #ffffff 55%, #f6f9ff 100%);
+}
+
+.card {
+  width: 420px;
+  max-width: 100%;
+  box-shadow: 0 12px 32px rgba(22, 119, 255, 0.08);
+}
+
+.title {
+  text-align: center;
+  margin-bottom: 4px;
+}
+
+.subtitle {
+  text-align: center;
+  color: rgba(0, 0, 0, 0.45);
+  margin-bottom: 24px;
+}

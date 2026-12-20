@@ -1,0 +1,42 @@
+{
+  "name": "testmind",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TestMind - open-source, AI-native test asset platform",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev --parallel",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
+    "verify:compose": "docker compose -f deploy/docker-compose.yml config -q",
+    "verify:infra": "node scripts/verify-infra.mjs",
+    "verify:ai": "node scripts/verify-ai-generation.mjs",
+    "eval:ai": "node scripts/eval-ai-generation.mjs",
+    "eval:m5": "node scripts/eval-m5-impact.mjs",
+    "build:cli:binary": "node scripts/build-cli-binary.mjs",
+    "test:e2e": "playwright test",
+    "verify": "pnpm verify:compose && pnpm verify:ai"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-s3": "^3.1194.0",
+    "@biomejs/biome": "^2.6.11",
+    "@playwright/test": "^1.66.1",
+    "bullmq": "^6.9.0",
+    "esbuild": "^0.28.2",
+    "ioredis": "^6.2.0",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.16",
+    "turbo": "^2.11.17",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1"
+  }
+}

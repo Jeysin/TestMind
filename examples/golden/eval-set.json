@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "description": "Golden evaluation set for the M0 AI generation feasibility script.",
+  "specs": [
+    {
+      "name": "todo-api",
+      "spec": "examples/sample-openapi/todo-api.yaml",
+      "minCases": 30,
+      "expectedCoverage": 1.0,
+      "expectedScenarios": ["positive", "negative", "boundary", "auth", "exception", "idempotency", "not_found"]
+    },
+    {
+      "name": "bookstore-api",
+      "spec": "examples/sample-openapi/bookstore-api.yaml",
+      "minCases": 8,
+      "expectedCoverage": 1.0,
+      "expectedScenarios": ["positive", "negative", "auth", "not_found"]
+    }
+  ]
+}

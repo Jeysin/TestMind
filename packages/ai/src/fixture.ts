@@ -1,0 +1,271 @@
+import {
+  type ApiAssertion,
+  type ApiCaseVariable,
+  type GeneratedApiCase,
+  resolveSchema,
+} from '@testmind/core';
+import type { SystemModelLike, TestPlanDraft } from './types';
+
+type SampleMode = 'positive' | 'boundary' | 'exception';
+
+function sampleValue(
+  schemas: Record<string, unknown>,
+  rawSchema: unknown,
+  mode: SampleMode,
+  isFirstProperty = false,
+): unknown {
+  const schema = resolveSchema(schemas, rawSchema);
+  if (!schema) return 'sample';
+
+  if (Array.isArray(schema.enum) && schema.enum.length > 0) {
+    return mode === 'boundary' ? schema.enum[schema.enum.length - 1] : schema.enum[0];
+  }
+  if (schema.type === 'object') {
+    const result: Record<string, unknown> = {};
+    const properties = (schema.properties ?? {}) as Record<string, unknown>;
+    let first = true;
+    for (const [name, propertySchema] of Object.entries(properties)) {
+      result[name] = sampleValue(
+        schemas,
+        propertySchema,
+        mode,
+        isFirstProperty && first ? true : false,
+      );
+      first = false;
+    }
+    return result;
+  }
+  if (schema.type === 'array') {
+    return [sampleValue(schemas, schema.items, 'positive')];
+  }
+  if (schema.type === 'integer' || schema.type === 'number') {
+    if (mode === 'exception' && isFirstProperty) return 'not-a-number';
+    return typeof schema.minimum === 'number' ? schema.minimum : 1;
+  }
+  if (schema.type === 'boolean') {
+    return mode === 'exception' && isFirstProperty ? 'yes' : true;
+  }
+  if (mode === 'exception' && isFirstProperty) return 12345;
+  if (schema.format === 'email') return 'user@example.com';
+  if (typeof schema.minLength === 'number' && schema.minLength >= 8) return 'password-123';
+  if (mode === 'boundary' && typeof schema.maxLength === 'number') {
+    return 'x'.repeat(Math.min(schema.maxLength, 24));
+  }
+  return 'sample';
+}
+
+function sampleBody(
+  schemas: Record<string, unknown>,
+  requestSchema: unknown,
+  mode: SampleMode,
+): unknown {
+  const resolved = resolveSchema(schemas, requestSchema);
+  if (!resolved || resolved.type !== 'object') {
+    return sampleValue(schemas, requestSchema, mode);
+  }
+  if (mode === 'exception') {
+    const properties = (resolved.properties ?? {}) as Record<string, unknown>;
+    const entries = Object.entries(properties);
+    const result: Record<string, unknown> = {};
+    entries.forEach(([name, propertySchema], index) => {
+      result[name] = sampleValue(schemas, propertySchema, 'positive', false);
+      if (index === 0) {
+        result[name] = sampleValue(schemas, propertySchema, 'exception', true);
+      }
+    });
+    return result;
+  }
+  return sampleValue(schemas, resolved, mode);
+}
+
+function responseAssertions(
+  schemas: Record<string, unknown>,
+  responseSchema: unknown,
+  successCode: number,
+): ApiAssertion[] {
+  const assertions: ApiAssertion[] = [{ type: 'status', expected: successCode }];
+  const resolved = resolveSchema(schemas, responseSchema);
+  if (!resolved) return assertions;
+  if (resolved.type === 'array') {
+    assertions.push({ type: 'jsonType', path: '$', expected: 'array' });
+  } else if (resolved.type === 'object') {
+    const required = Array.isArray(resolved.required) ? resolved.required.map(String) : [];
+    if (required.length > 0) {
+      assertions.push({ type: 'jsonRequired', path: '$', fields: required });
+    } else {
+      assertions.push({ type: 'jsonType', path: '$', expected: 'object' });
+    }
+  }
+  return assertions;
+}
+
+function hasSchemaProperties(schema: Record<string, unknown> | undefined): boolean {
+  return Boolean(
+    schema && Object.keys((schema.properties ?? {}) as Record<string, unknown>).length,
+  );
+}
+
+export function generateFixtureTestPlan(model: SystemModelLike): TestPlanDraft {
+  const endpointRefs = model.endpoints.map((endpoint) => `${endpoint.method} ${endpoint.path}`);
+  const riskLevel =
+    model.riskProfile.high > 0 ? 'high' : model.riskProfile.medium > 0 ? 'medium' : 'low';
+  return {
+    name: `${model.title} 测试计划`,
+    scope: { endpoints: endpointRefs, excluded: [] },
+    riskLevel,
+    strategy: {
+      approach: '风险优先：先覆盖高风险与核心业务流，再补充异常、边界、鉴权与幂等场景',
+      scenarios: [
+        'positive',
+        'negative',
+        'boundary',
+        'auth',
+        'exception',
+        'idempotency',
+        'not_found',
+      ],
+      notes: [
+        `共 ${model.endpoints.length} 个接口，${model.flows.length} 条业务流`,
+        `高风险接口 ${model.riskProfile.high} 个，需优先评审断言强度`,
+      ],
+    },
+    passCriteria: {
+      minPassRate: 1,
+      minCoverage: 0.9,
+      maxHighRiskFailures: 0,
+    },
+    summary: `基于 ${model.title} v${model.version} 的测试计划：覆盖 ${model.endpoints.length} 个接口，${model.flows.length} 条业务流。`,
+  };
+}
+
+export function generateFixtureApiCases(
+  model: SystemModelLike,
+  options: { endpointRefs?: string[] } = {},
+): GeneratedApiCase[] {
+  const schemas = model.schemas ?? {};
+  let endpoints = model.endpoints;
+  if (options.endpointRefs?.length) {
+    const wanted = new Set(options.endpointRefs.map((item) => item.toUpperCase()));
+    endpoints = endpoints.filter((endpoint) =>
+      wanted.has(`${endpoint.method} ${endpoint.path}`.toUpperCase()),
+    );
+  }
+
+  const cases: GeneratedApiCase[] = [];
+
+  for (const endpoint of endpoints) {
+    const method = endpoint.method.toUpperCase();
+    const hasPathParam = endpoint.path.includes('{');
+    const requestSchema = resolveSchema(schemas, endpoint.requestSchema);
+    const isWrite = ['POST', 'PUT', 'PATCH'].includes(method);
+    const hasBodySchema = isWrite && Boolean(endpoint.requestSchema);
+    const requiredFields = Array.isArray(requestSchema?.required)
+      ? requestSchema?.required.map(String)
+      : [];
+    const baseAssertions = responseAssertions(
+      schemas,
+      endpoint.responseSchema,
+      endpoint.successCode,
+    );
+    const positiveBody = hasBodySchema
+      ? sampleBody(schemas, endpoint.requestSchema, 'positive')
+      : undefined;
+    const basePathParams: Record<string, string> = hasPathParam ? { id: '1' } : {};
+
+    const push = (
+      scenario: string,
+      overrides: Partial<GeneratedApiCase> & { request?: GeneratedApiCase['request'] },
+    ) => {
+      cases.push({
+        method,
+        path: endpoint.path,
+        scenario,
+        title: `${method} ${endpoint.path} - ${scenario}`,
+        description: `Fixture case for ${scenario} scenario on ${method} ${endpoint.path}`,
+        request: {
+          pathParams: basePathParams,
+          query: {},
+          body: positiveBody,
+          auth: endpoint.requiresAuth,
+          ...(overrides.request ?? {}),
+        },
+        assertions: overrides.assertions ?? baseAssertions,
+        confidence: 0.86,
+        rationale: `Deterministic fixture: ${scenario} scenario derived from OpenAPI definition.`,
+        variables: overrides.variables,
+      });
+    };
+
+    // 1. positive
+    push('positive', {});
+
+    // 2. auth
+    if (endpoint.requiresAuth) {
+      push('auth', {
+        request: { auth: false },
+        assertions: [{ type: 'status', expected: 401 }],
+      });
+    }
+
+    // 3. negative (missing required fields)
+    if (isWrite && requiredFields.length > 0) {
+      push('negative', {
+        request: { body: {} },
+        assertions: [{ type: 'status', expected: 400 }],
+      });
+    }
+
+    // 4. exception (invalid field types)
+    if (hasBodySchema && hasSchemaProperties(requestSchema)) {
+      push('exception', {
+        request: { body: sampleBody(schemas, endpoint.requestSchema, 'exception') },
+        assertions: [{ type: 'status', expected: 400 }],
+      });
+    }
+
+    // 5. boundary
+    const queryParams = Array.isArray(endpoint.parameters)
+      ? (endpoint.parameters as Array<{ name?: string; in?: string; schema?: unknown }>)
+      : [];
+    const enumQuery = queryParams.find((param) => {
+      const schema = resolveSchema(schemas, param.schema);
+      return param.in === 'query' && param.name && Array.isArray(schema?.enum);
+    });
+    if (hasBodySchema && hasSchemaProperties(requestSchema)) {
+      push('boundary', {
+        request: { body: sampleBody(schemas, endpoint.requestSchema, 'boundary') },
+      });
+    } else if (enumQuery?.name) {
+      const schema = resolveSchema(schemas, enumQuery.schema) as { enum?: unknown[] };
+      const values = schema.enum ?? [];
+      push('boundary', {
+        request: { query: { [enumQuery.name]: String(values[values.length - 1]) } },
+      });
+    } else if (hasPathParam) {
+      push('boundary', { request: { pathParams: { id: '1' } } });
+    }
+
+    // 6. not_found
+    if (hasPathParam) {
+      push('not_found', {
+        request: { pathParams: { id: '999999' } },
+        assertions: [{ type: 'status', expected: 404 }],
+      });
+    }
+
+    // 7. idempotency (write operations)
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+      const variables: ApiCaseVariable[] = [
+        { name: 'idempotencyKey', source: 'generated', example: 'fixture-idempotency-key' },
+      ];
+      push('idempotency', {
+        request: {
+          headers: { 'Idempotency-Key': '{{idempotencyKey}}' },
+        },
+        variables,
+      });
+    }
+  }
+
+  return cases;
+}

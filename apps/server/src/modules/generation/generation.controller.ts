@@ -1,0 +1,381 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  type MessageEvent,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Res,
+  Sse,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import type { UserSummary } from '@testmind/shared';
+import { Observable } from 'rxjs';
+import { z } from 'zod';
+import { CurrentUser, RequireRole } from '../../common/auth.decorators';
+import { paginated, parsePagination } from '../../common/pagination';
+import { ProjectRoleGuard } from '../../common/project-role.guard';
+import { parseInput } from '../../common/validation';
+import { GenerationService } from './generation.service';
+
+const createTaskSchema = z.object({
+  type: z.enum(['test_plan', 'api_cases']),
+  planId: z.string().uuid().optional(),
+  modelId: z.string().uuid().optional(),
+});
+
+const updatePlanSchema = z.object({
+  name: z.string().min(1).max(200).optional(),
+  scope: z.object({ endpoints: z.array(z.string()), excluded: z.array(z.string()) }).optional(),
+  riskLevel: z.enum(['high', 'medium', 'low']).optional(),
+  strategy: z
+    .object({
+      approach: z.string(),
+      scenarios: z.array(z.string()),
+      notes: z.array(z.string()).optional(),
+    })
+    .optional(),
+  passCriteria: z
+    .object({
+      minPassRate: z.number(),
+      minCoverage: z.number(),
+      maxHighRiskFailures: z.number(),
+    })
+    .optional(),
+  summary: z.string().max(2000).optional(),
+});
+
+const updateCaseSchema = z.object({
+  name: z.string().min(1).max(300).optional(),
+  description: z.string().max(5000).optional(),
+  method: z.string().min(1).max(12).optional(),
+  path: z.string().min(1).max(500).optional(),
+  request: z.record(z.string(), z.unknown()).optional(),
+  assertions: z.array(z.record(z.string(), z.unknown())).optional(),
+  variables: z.array(z.record(z.string(), z.unknown())).optional(),
+  scenario: z.string().min(1).max(40).optional(),
+  confidence: z.number().min(0).max(1).optional(),
+  tags: z.array(z.string().min(1).max(60)).max(30).optional(),
+  scripts: z
+    .object({
+      pre: z.string().max(20000).optional(),
+      post: z.string().max(20000).optional(),
+    })
+    .optional(),
+  extractions: z.array(z.record(z.string(), z.unknown())).optional(),
+  changeSummary: z.string().max(500).optional(),
+});
+
+const rollbackSchema = z.object({
+  version: z.number().int().min(1),
+});
+
+const bulkApproveSchema = z.object({
+  caseIds: z.array(z.string().uuid()).optional(),
+});
+
+@ApiTags('generation')
+@Controller('projects/:projectId/generation-tasks')
+@UseGuards(ProjectRoleGuard)
+export class GenerationController {
+  constructor(private readonly generation: GenerationService) {}
+
+  @Post()
+  @RequireRole('member')
+  async create(
+    @Param('projectId') projectId: string,
+    @CurrentUser() user: UserSummary,
+    @Body() body: unknown,
+  ) {
+    const input = parseInput(createTaskSchema, body);
+    return this.generation.createTask(projectId, user.id, input);
+  }
+
+  @Get()
+  @RequireRole('viewer')
+  async list(@Param('projectId') projectId: string) {
+    return { items: await this.generation.listTasks(projectId) };
+  }
+
+  @Get(':taskId')
+  @RequireRole('viewer')
+  async get(@Param('projectId') projectId: string, @Param('taskId') taskId: string) {
+    return this.generation.getTask(projectId, taskId);
+  }
+
+  @Post(':taskId/cancel')
+  @RequireRole('member')
+  async cancel(@Param('projectId') projectId: string, @Param('taskId') taskId: string) {
+    return this.generation.cancelTask(projectId, taskId);
+  }
+
+  @Post(':taskId/retry')
+  @RequireRole('member')
+  async retry(@Param('projectId') projectId: string, @Param('taskId') taskId: string) {
+    return this.generation.retryTask(projectId, taskId);
+  }
+
+  @Sse(':taskId/events')
+  @RequireRole('viewer')
+  events(
+    @Param('projectId') projectId: string,
+    @Param('taskId') taskId: string,
+  ): Observable<MessageEvent> {
+    return new Observable<MessageEvent>((subscriber) => {
+      let stopped = false;
+      let timer: NodeJS.Timeout | undefined;
+
+      const poll = async () => {
+        if (stopped) return;
+        try {
+          const task = await this.generation.getTask(projectId, taskId);
+          subscriber.next({ data: JSON.stringify(task) } as MessageEvent);
+          if (['succeeded', 'failed', 'cancelled'].includes(task.status)) {
+            stopped = true;
+            subscriber.complete();
+            return;
+          }
+        } catch (error) {
+          subscriber.error(error);
+          return;
+        }
+        timer = setTimeout(() => void poll(), 500);
+      };
+
+      void poll();
+      return () => {
+        stopped = true;
+        if (timer) clearTimeout(timer);
+      };
+    });
+  }
+}
+
+@ApiTags('test-plans')
+@Controller('projects/:projectId/test-plans')
+@UseGuards(ProjectRoleGuard)
+export class TestPlansController {
+  constructor(private readonly generation: GenerationService) {}
+
+  @Get()
+  @RequireRole('viewer')
+  async list(@Param('projectId') projectId: string) {
+    return { items: await this.generation.listPlans(projectId) };
+  }
+
+  @Get(':planId')
+  @RequireRole('viewer')
+  async get(@Param('projectId') projectId: string, @Param('planId') planId: string) {
+    return this.generation.getPlan(projectId, planId);
+  }
+
+  @Patch(':planId')
+  @RequireRole('member')
+  async update(
+    @Param('projectId') projectId: string,
+    @Param('planId') planId: string,
+    @Body() body: unknown,
+  ) {
+    return this.generation.updatePlan(projectId, planId, parseInput(updatePlanSchema, body));
+  }
+
+  @Post(':planId/approve')
+  @RequireRole('member')
+  async approve(@Param('projectId') projectId: string, @Param('planId') planId: string) {
+    return this.generation.setPlanStatus(projectId, planId, 'approved');
+  }
+
+  @Post(':planId/archive')
+  @RequireRole('member')
+  async archive(@Param('projectId') projectId: string, @Param('planId') planId: string) {
+    return this.generation.setPlanStatus(projectId, planId, 'archived');
+  }
+}
+
+@ApiTags('test-cases')
+@Controller('projects/:projectId/test-cases')
+@UseGuards(ProjectRoleGuard)
+export class TestCasesController {
+  constructor(private readonly generation: GenerationService) {}
+
+  @Get()
+  @RequireRole('viewer')
+  async list(@Param('projectId') projectId: string, @Query() query: Record<string, unknown>) {
+    const { page, pageSize, offset } = parsePagination(query);
+    const filters = parseInput(
+      z.object({
+        status: z.string().optional(),
+        planId: z.string().uuid().optional(),
+        scenario: z.string().optional(),
+        q: z.string().max(200).optional(),
+        tag: z.string().max(60).optional(),
+        source: z.string().optional(),
+        method: z.string().optional(),
+        type: z.string().optional(),
+      }),
+      {
+        status: query.status,
+        planId: query.planId,
+        scenario: query.scenario,
+        q: query.q,
+        tag: query.tag,
+        source: query.source,
+        method: query.method,
+        type: query.type,
+      },
+    );
+    const result = await this.generation.listCases(projectId, filters, page, pageSize, offset);
+    return paginated(result.items, result.total, page, pageSize);
+  }
+
+  @Get(':caseId')
+  @RequireRole('viewer')
+  async get(@Param('projectId') projectId: string, @Param('caseId') caseId: string) {
+    return this.generation.getCaseDetail(projectId, caseId);
+  }
+
+  @Patch(':caseId')
+  @RequireRole('member')
+  async update(
+    @Param('projectId') projectId: string,
+    @Param('caseId') caseId: string,
+    @CurrentUser() user: UserSummary,
+    @Body() body: unknown,
+  ) {
+    return this.generation.updateCase(
+      projectId,
+      caseId,
+      parseInput(updateCaseSchema, body),
+      user.id,
+    );
+  }
+
+  @Post(':caseId/approve')
+  @RequireRole('member')
+  async approve(@Param('projectId') projectId: string, @Param('caseId') caseId: string) {
+    return this.generation.setCaseStatus(projectId, caseId, 'approved');
+  }
+
+  @Post(':caseId/reject')
+  @RequireRole('member')
+  async reject(@Param('projectId') projectId: string, @Param('caseId') caseId: string) {
+    return this.generation.setCaseStatus(projectId, caseId, 'rejected');
+  }
+
+  @Post(':caseId/archive')
+  @RequireRole('member')
+  async archive(@Param('projectId') projectId: string, @Param('caseId') caseId: string) {
+    return this.generation.setCaseStatus(projectId, caseId, 'archived');
+  }
+
+  @Post(':caseId/restore')
+  @RequireRole('member')
+  async restore(@Param('projectId') projectId: string, @Param('caseId') caseId: string) {
+    return this.generation.setCaseStatus(projectId, caseId, 'draft');
+  }
+
+  @Get(':caseId/versions')
+  @RequireRole('viewer')
+  async versions(@Param('projectId') projectId: string, @Param('caseId') caseId: string) {
+    return { items: await this.generation.listCaseVersions(projectId, caseId) };
+  }
+
+  @Get(':caseId/versions/:version')
+  @RequireRole('viewer')
+  async version(
+    @Param('projectId') projectId: string,
+    @Param('caseId') caseId: string,
+    @Param('version') version: string,
+  ) {
+    return this.generation.getCaseVersion(projectId, caseId, Number(version));
+  }
+
+  @Get(':caseId/diff')
+  @RequireRole('viewer')
+  async diff(
+    @Param('projectId') projectId: string,
+    @Param('caseId') caseId: string,
+    @Query() query: Record<string, unknown>,
+  ) {
+    const input = parseInput(
+      z.object({
+        from: z.coerce.number().int().min(1),
+        to: z.coerce.number().int().min(1),
+      }),
+      { from: query.from, to: query.to },
+    );
+    return this.generation.diffCaseVersions(projectId, caseId, input.from, input.to);
+  }
+
+  @Post(':caseId/rollback')
+  @RequireRole('member')
+  async rollback(
+    @Param('projectId') projectId: string,
+    @Param('caseId') caseId: string,
+    @CurrentUser() user: UserSummary,
+    @Body() body: unknown,
+  ) {
+    const input = parseInput(rollbackSchema, body);
+    return this.generation.rollbackCase(projectId, caseId, input.version, user.id);
+  }
+
+  @Post('bulk-approve')
+  @RequireRole('member')
+  async bulkApprove(@Param('projectId') projectId: string, @Body() body: unknown) {
+    const input = parseInput(bulkApproveSchema, body ?? {});
+    return this.generation.bulkApprove(projectId, input.caseIds);
+  }
+
+  @Delete(':caseId')
+  @RequireRole('admin')
+  async remove(@Param('projectId') projectId: string, @Param('caseId') caseId: string) {
+    await this.generation.deleteCase(projectId, caseId);
+    return { ok: true };
+  }
+}
+
+@ApiTags('assets')
+@Controller('projects/:projectId/assets')
+@UseGuards(ProjectRoleGuard)
+export class AssetsController {
+  constructor(private readonly generation: GenerationService) {}
+
+  @Get('export')
+  @RequireRole('viewer')
+  async export(
+    @Param('projectId') projectId: string,
+    @Query() query: Record<string, unknown>,
+    @Res({ passthrough: true }) res: { setHeader(name: string, value: string): void },
+  ) {
+    const input = parseInput(
+      z.object({
+        format: z.enum(['json', 'yaml']).optional(),
+        status: z.string().optional(),
+        tag: z.string().optional(),
+        includeVersions: z
+          .union([z.boolean(), z.string()])
+          .optional()
+          .transform((value) => value === true || value === 'true' || value === '1'),
+      }),
+      {
+        format: query.format,
+        status: query.status,
+        tag: query.tag,
+        includeVersions: query.includeVersions,
+      },
+    );
+    const result = await this.generation.exportAssets(projectId, {
+      format: input.format ?? 'json',
+      ...(input.status ? { status: input.status } : {}),
+      ...(input.tag ? { tag: input.tag } : {}),
+      ...(input.includeVersions ? { includeVersions: true } : {}),
+    });
+    res.setHeader('content-type', result.contentType);
+    res.setHeader('content-disposition', `attachment; filename="${result.filename}"`);
+    return result.content;
+  }
+}

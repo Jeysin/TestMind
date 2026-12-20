@@ -1,0 +1,174 @@
+{
+  "name": "m5-impact-golden",
+  "description": "人工标注的变更影响分析评测集：覆盖删除接口、请求字段类型变更、响应枚举变更、新增接口与负向用例豁免",
+  "before": {
+    "schemas": {
+      "Todo": {
+        "type": "object",
+        "required": ["id", "title", "status"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "status": { "type": "string", "enum": ["open", "done"] },
+          "priority": { "type": "integer" }
+        }
+      },
+      "TodoInput": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": { "type": "string" },
+          "priority": { "type": "integer" }
+        }
+      }
+    },
+    "endpoints": [
+      {
+        "method": "GET",
+        "path": "/todos",
+        "responseSchema": { "type": "array", "items": { "$ref": "#/components/schemas/Todo" } },
+        "successCode": 200,
+        "requiresAuth": true
+      },
+      {
+        "method": "GET",
+        "path": "/todos/{id}",
+        "responseSchema": { "$ref": "#/components/schemas/Todo" },
+        "successCode": 200,
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/todos",
+        "requestSchema": { "$ref": "#/components/schemas/TodoInput" },
+        "responseSchema": { "$ref": "#/components/schemas/Todo" },
+        "successCode": 201,
+        "requiresAuth": true
+      },
+      {
+        "method": "DELETE",
+        "path": "/todos/{id}",
+        "successCode": 204,
+        "requiresAuth": true
+      }
+    ]
+  },
+  "after": {
+    "schemas": {
+      "Todo": {
+        "type": "object",
+        "required": ["id", "title", "status"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "status": { "type": "string", "enum": ["open", "in_progress"] },
+          "priority": { "type": "string" }
+        }
+      },
+      "TodoInput": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": { "type": "string" },
+          "priority": { "type": "string" }
+        }
+      }
+    },
+    "endpoints": [
+      {
+        "method": "GET",
+        "path": "/todos",
+        "responseSchema": { "type": "array", "items": { "$ref": "#/components/schemas/Todo" } },
+        "successCode": 200,
+        "requiresAuth": true
+      },
+      {
+        "method": "GET",
+        "path": "/todos/{id}",
+        "responseSchema": { "$ref": "#/components/schemas/Todo" },
+        "successCode": 200,
+        "requiresAuth": true
+      },
+      {
+        "method": "POST",
+        "path": "/todos",
+        "requestSchema": { "$ref": "#/components/schemas/TodoInput" },
+        "responseSchema": { "$ref": "#/components/schemas/Todo" },
+        "successCode": 201,
+        "requiresAuth": true
+      },
+      {
+        "method": "GET",
+        "path": "/todos/stats",
+        "responseSchema": {
+          "type": "object",
+          "required": ["total"],
+          "properties": { "total": { "type": "integer" } }
+        },
+        "successCode": 200,
+        "requiresAuth": true
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "create-todo-positive",
+      "name": "Create todo success",
+      "method": "POST",
+      "path": "/todos",
+      "scenario": "positive",
+      "request": { "body": { "title": "demo", "priority": 1 } },
+      "assertions": [{ "type": "status", "expected": 201 }]
+    },
+    {
+      "id": "create-todo-negative",
+      "name": "Create todo missing title",
+      "method": "POST",
+      "path": "/todos",
+      "scenario": "negative",
+      "request": { "body": {} },
+      "assertions": [{ "type": "status", "expected": 400 }]
+    },
+    {
+      "id": "get-todo-assert-status",
+      "name": "Get todo asserts status value",
+      "method": "GET",
+      "path": "/todos/{id}",
+      "scenario": "positive",
+      "request": {},
+      "assertions": [
+        { "type": "status", "expected": 200 },
+        { "type": "jsonField", "path": "$.status", "expected": "done" }
+      ]
+    },
+    {
+      "id": "get-todo-basic",
+      "name": "Get todo basic assertions",
+      "method": "GET",
+      "path": "/todos/{id}",
+      "scenario": "boundary",
+      "request": {},
+      "assertions": [
+        { "type": "status", "expected": 200 },
+        { "type": "jsonRequired", "path": "$", "fields": ["id", "title"] }
+      ]
+    },
+    {
+      "id": "delete-todo-positive",
+      "name": "Delete todo success",
+      "method": "DELETE",
+      "path": "/todos/{id}",
+      "scenario": "positive",
+      "request": {},
+      "assertions": [{ "type": "status", "expected": 204 }]
+    }
+  ],
+  "expected": [
+    { "caseId": "create-todo-positive", "category": "will_fail" },
+    { "caseId": "create-todo-negative", "category": "unaffected" },
+    { "caseId": "get-todo-assert-status", "category": "assertion_update" },
+    { "caseId": "get-todo-basic", "category": "needs_review" },
+    { "caseId": "delete-todo-positive", "category": "will_fail" }
+  ],
+  "expectedCoverageGaps": 1
+}

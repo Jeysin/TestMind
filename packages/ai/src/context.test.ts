@@ -1,0 +1,57 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { parseOpenApiDocument } from '@testmind/core';
+import { describe, expect, it } from 'vitest';
+import { buildSystemContext } from './context';
+import { buildApiCasesMessages, buildTestPlanMessages, PROMPT_VERSIONS } from './prompts';
+import type { SystemModelLike } from './types';
+
+function loadModel(): SystemModelLike {
+  const spec = readFileSync(
+    resolve(__dirname, '../../../examples/sample-openapi/todo-api.yaml'),
+    'utf8',
+  );
+  const parsed = parseOpenApiDocument(spec);
+  return {
+    title: parsed.title,
+    version: parsed.version,
+    summary: parsed.summary,
+    riskProfile: parsed.riskProfile,
+    schemas: parsed.schemas,
+    endpoints: parsed.endpoints.map((endpoint) => ({
+      ...endpoint,
+      parameters: endpoint.parameters,
+    })),
+    flows: parsed.flows,
+  };
+}
+
+describe('ContextBuilder and prompts', () => {
+  it('trims endpoints and keeps referenced schemas', () => {
+    const model = loadModel();
+    const context = buildSystemContext(model, { endpointRefs: ['POST /todos'] });
+    expect(context.endpoints).toHaveLength(1);
+    expect(context.endpoints[0].path).toBe('/todos');
+    expect(Object.keys(context.schemas)).toContain('TodoInput');
+    expect(context.flows.every((flow) => flow.endpointRefs.includes('POST /todos'))).toBe(true);
+  });
+
+  it('respects endpoint limits', () => {
+    const context = buildSystemContext(loadModel(), { maxEndpoints: 2 });
+    expect(context.endpoints).toHaveLength(2);
+  });
+
+  it('builds versioned prompt messages with structured JSON instructions', () => {
+    const context = buildSystemContext(loadModel());
+    const planMessages = buildTestPlanMessages(context);
+    expect(planMessages[0].role).toBe('system');
+    expect(planMessages[0].content).toContain('"passCriteria"');
+    const caseMessages = buildApiCasesMessages(context, {
+      existingSignatures: ['GET /todos::positive'],
+    });
+    expect(caseMessages[0].content).toContain('"assertions"');
+    expect(caseMessages[1].content).toContain('existingSignatures');
+    expect(PROMPT_VERSIONS.testPlan).toBe('v1');
+    expect(PROMPT_VERSIONS.apiCases).toBe('v1');
+  });
+});
