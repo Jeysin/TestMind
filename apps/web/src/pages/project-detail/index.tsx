@@ -11,6 +11,7 @@ import { EnvironmentSecretsTab } from './EnvironmentSecretsTab';
 import { MembersTab } from './MembersTab';
 import { ModelConfigsTab } from './ModelConfigsTab';
 import { OverviewTab } from './OverviewTab';
+import { PerfTab } from './PerfTab';
 import { PlanningTab } from './PlanningTab';
 import { RunsTab } from './RunsTab';
 import { SuitesTab } from './SuitesTab';
@@ -132,6 +133,11 @@ export default function ProjectDetailPage() {
             key: 'changes',
             label: '变更同步',
             children: <ChangesTab projectId={projectId} role={role} />,
+          },
+          {
+            key: 'perf',
+            label: '性能测试',
+            children: <PerfTab projectId={projectId} role={role} />,
           },
           {
             key: 'models',

@@ -17,8 +17,14 @@ export class RunWorkerService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     const config = loadConfig();
-    if (config.runnerInProcess || process.env.RUNNER_WORKER_DISABLED === 'true') {
-      logger.info('api run worker disabled (in-process mode or RUNNER_WORKER_DISABLED=true)');
+    if (
+      config.runnerInProcess ||
+      process.env.RUNNER_WORKER_DISABLED === 'true' ||
+      process.env.PERF_WORKER_ONLY === 'true'
+    ) {
+      logger.info(
+        'api run worker disabled (in-process mode, RUNNER_WORKER_DISABLED=true or PERF_WORKER_ONLY=true)',
+      );
       return;
     }
     const concurrency = Number(process.env.RUNNER_WORKER_CONCURRENCY ?? 2);

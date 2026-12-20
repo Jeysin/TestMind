@@ -22,8 +22,11 @@ test('import OpenAPI and generate API cases through the UI', async ({ page, requ
   await page.getByPlaceholder('例如：订单系统').fill(projectName);
   await page.locator('.ant-modal-footer .ant-btn-primary').click();
   await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole('button', { name: '编辑项目' })).toBeVisible();
 
-  await page.getByRole('tab', { name: '系统画像' }).click();
+  const modelTab = page.getByRole('tab', { name: '系统画像' });
+  await modelTab.click();
+  await expect(modelTab).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: '导入 OpenAPI' }).click();
   const spec = readFileSync(resolve(process.cwd(), 'examples/sample-openapi/todo-api.yaml'), 'utf8');
   await page.getByPlaceholder('openapi: 3.1.0 ...').fill(spec);

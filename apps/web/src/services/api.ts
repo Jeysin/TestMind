@@ -1382,6 +1382,297 @@ export const changesApi = {
     }),
 };
 
+export interface PerfStage {
+  duration: string;
+  target: number;
+}
+
+export interface PerfLoadProfile {
+  template: string;
+  stages: PerfStage[];
+  totalDurationSec: number;
+  maxVus: number;
+}
+
+export interface PerfThresholds {
+  p95Ms?: number;
+  p99Ms?: number;
+  errorRate?: number;
+  rpsMin?: number;
+}
+
+export interface PerfTemplateInfo {
+  key: string;
+  label: string;
+  description: string;
+  stages: PerfStage[];
+  loadProfile: PerfLoadProfile;
+}
+
+export interface PerfScenario {
+  id: string;
+  projectId: string;
+  name: string;
+  description: string;
+  template: string;
+  targetEndpoints: string[];
+  loadProfile: PerfLoadProfile;
+  thresholds: PerfThresholds;
+  script: string;
+  scriptLanguage: string;
+  version: number;
+  status: 'draft' | 'approved' | 'archived' | string;
+  source: string;
+  modelId: string | null;
+  confidence: number;
+  rationale: string;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PerfMetricsView {
+  p95Ms: number;
+  p99Ms: number;
+  avgMs: number;
+  minMs: number;
+  maxMs: number;
+  rps: number;
+  errorRate: number;
+  totalRequests: number;
+  httpFailed: number;
+  iterations: number;
+  maxVus: number;
+  dataReceived: number;
+  dataSent: number;
+  durationMs: number;
+}
+
+export interface PerfTimePoint {
+  timestamp: string;
+  second: number;
+  vus: number;
+  rps: number;
+  p95Ms: number;
+  errorRate: number;
+  requests: number;
+}
+
+export interface PerfThresholdResult {
+  metric: string;
+  expression: string;
+  passed: boolean;
+  threshold?: number;
+}
+
+export interface PerfBaselineMetricComparison {
+  metric: string;
+  label: string;
+  baseline: number;
+  current: number;
+  deltaPct: number | null;
+  status: 'improved' | 'degraded' | 'stable';
+}
+
+export interface PerfBaselineComparison {
+  available: boolean;
+  status: 'no_baseline' | 'improved' | 'degraded' | 'stable';
+  tolerance: number;
+  baselineId?: string;
+  baselineRunId?: string | null;
+  baselineScenarioVersion?: number;
+  versionMatch?: boolean;
+  metrics: PerfBaselineMetricComparison[];
+  degradedMetrics: string[];
+  improvedMetrics: string[];
+}
+
+export interface PerfInterpretation {
+  summary: string;
+  verdict: 'degraded' | 'stable' | 'improved' | 'threshold_failed' | 'no_baseline' | string;
+  degradation: { detected: boolean; details: string };
+  bottlenecks: Array<{ suspected: string; evidence: string[]; confidence: number }>;
+  suggestions: Array<{ action: string; evidence: string[]; confidence: number }>;
+  evidence: Record<string, unknown>;
+  confidence: number;
+  provider: string;
+  model: string;
+  promptVersion: string;
+  generatedAt: string;
+}
+
+export interface PerfRun {
+  id: string;
+  projectId: string;
+  scenarioId: string | null;
+  scenarioName: string;
+  scenarioVersion: number;
+  environmentId: string | null;
+  environmentName?: string | null;
+  environmentBaseUrl?: string | null;
+  name: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'error' | string;
+  trigger: string;
+  scriptSnapshot: string;
+  loadProfile: PerfLoadProfile;
+  thresholds: PerfThresholds;
+  passedThresholds: boolean | null;
+  metrics: PerfMetricsView;
+  timeSeries: PerfTimePoint[];
+  thresholdResults: PerfThresholdResult[];
+  baselineComparison: PerfBaselineComparison;
+  aiInterpretation: Partial<PerfInterpretation>;
+  artifacts: Record<string, unknown>;
+  error: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  updatedAt: string;
+}
+
+export interface PerfBaseline {
+  id: string;
+  projectId: string;
+  scenarioId: string;
+  scenarioName?: string | null;
+  scenarioVersion: number;
+  environmentId: string | null;
+  environmentName?: string | null;
+  runId: string | null;
+  name: string;
+  status: 'pending' | 'active' | 'archived' | string;
+  metrics: PerfMetricsView;
+  thresholds: PerfThresholds;
+  createdBy: string | null;
+  activatedBy: string | null;
+  activatedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const perfApi = {
+  templates: (projectId: string) =>
+    apiRequest<{ items: PerfTemplateInfo[] }>(`/projects/${projectId}/perf/templates`),
+  generateScenario: (
+    projectId: string,
+    body: {
+      name?: string;
+      description?: string;
+      template?: string;
+      targetEndpoints?: string[];
+      prompt?: string;
+    },
+  ) =>
+    apiRequest<PerfScenario>(`/projects/${projectId}/perf/scenarios/generate`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  listScenarios: (projectId: string) =>
+    apiRequest<{ items: PerfScenario[] }>(`/projects/${projectId}/perf/scenarios`),
+  createScenario: (
+    projectId: string,
+    body: {
+      name: string;
+      description?: string;
+      template?: string;
+      targetEndpoints?: string[];
+      stages?: PerfStage[];
+      thresholds?: PerfThresholds;
+      script?: string;
+    },
+  ) =>
+    apiRequest<PerfScenario>(`/projects/${projectId}/perf/scenarios`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateScenario: (
+    projectId: string,
+    scenarioId: string,
+    body: Partial<{
+      name: string;
+      description: string;
+      template: string;
+      targetEndpoints: string[];
+      stages: PerfStage[];
+      thresholds: PerfThresholds;
+      script: string;
+      regenerateScript: boolean;
+    }>,
+  ) =>
+    apiRequest<PerfScenario>(`/projects/${projectId}/perf/scenarios/${scenarioId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  approveScenario: (projectId: string, scenarioId: string) =>
+    apiRequest<PerfScenario>(`/projects/${projectId}/perf/scenarios/${scenarioId}/approve`, {
+      method: 'POST',
+    }),
+  archiveScenario: (projectId: string, scenarioId: string) =>
+    apiRequest<PerfScenario>(`/projects/${projectId}/perf/scenarios/${scenarioId}/archive`, {
+      method: 'POST',
+    }),
+  deleteScenario: (projectId: string, scenarioId: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/perf/scenarios/${scenarioId}`, {
+      method: 'DELETE',
+    }),
+  runScenario: (projectId: string, scenarioId: string, body: { environmentId?: string } = {}) =>
+    apiRequest<PerfRun>(`/projects/${projectId}/perf/scenarios/${scenarioId}/run`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  listRuns: (
+    projectId: string,
+    filters: { scenarioId?: string; status?: string; page?: number; pageSize?: number } = {},
+  ) => {
+    const params = new URLSearchParams({
+      page: String(filters.page ?? 1),
+      pageSize: String(filters.pageSize ?? 50),
+    });
+    if (filters.scenarioId) params.set('scenarioId', filters.scenarioId);
+    if (filters.status) params.set('status', filters.status);
+    return apiRequest<Paginated<PerfRun>>(`/projects/${projectId}/perf/runs?${params.toString()}`);
+  },
+  getRun: (projectId: string, runId: string) =>
+    apiRequest<PerfRun>(`/projects/${projectId}/perf/runs/${runId}`),
+  getReport: (projectId: string, runId: string) =>
+    apiRequest<Record<string, unknown>>(`/projects/${projectId}/perf/runs/${runId}/report`),
+  artifact: (projectId: string, runId: string, artifact: 'summary' | 'metrics' | 'script') =>
+    apiRequest<{ key: string; content: unknown }>(
+      `/projects/${projectId}/perf/runs/${runId}/artifacts/${artifact}`,
+    ),
+  cancelRun: (projectId: string, runId: string) =>
+    apiRequest<PerfRun>(`/projects/${projectId}/perf/runs/${runId}/cancel`, { method: 'POST' }),
+  retryRun: (projectId: string, runId: string) =>
+    apiRequest<PerfRun>(`/projects/${projectId}/perf/runs/${runId}/retry`, { method: 'POST' }),
+  interpretRun: (projectId: string, runId: string) =>
+    apiRequest<PerfRun>(`/projects/${projectId}/perf/runs/${runId}/interpret`, { method: 'POST' }),
+  createBaseline: (projectId: string, runId: string, body: { name?: string } = {}) =>
+    apiRequest<PerfBaseline>(`/projects/${projectId}/perf/runs/${runId}/baseline`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  listBaselines: (
+    projectId: string,
+    filters: { scenarioId?: string; environmentId?: string; status?: string } = {},
+  ) => {
+    const params = new URLSearchParams();
+    if (filters.scenarioId) params.set('scenarioId', filters.scenarioId);
+    if (filters.environmentId) params.set('environmentId', filters.environmentId);
+    if (filters.status) params.set('status', filters.status);
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return apiRequest<{ items: PerfBaseline[] }>(`/projects/${projectId}/perf/baselines${suffix}`);
+  },
+  activateBaseline: (projectId: string, baselineId: string) =>
+    apiRequest<PerfBaseline>(`/projects/${projectId}/perf/baselines/${baselineId}/activate`, {
+      method: 'POST',
+    }),
+  archiveBaseline: (projectId: string, baselineId: string) =>
+    apiRequest<PerfBaseline>(`/projects/${projectId}/perf/baselines/${baselineId}/archive`, {
+      method: 'POST',
+    }),
+};
+
 export const defectsApi = {
   list: (
     projectId: string,

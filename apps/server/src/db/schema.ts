@@ -644,6 +644,112 @@ export const updateProposals = pgTable(
   ],
 );
 
+export const perfScenarios = pgTable(
+  'perf_scenarios',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    template: text('template').notNull().default('ramp'),
+    targetEndpoints: jsonb('target_endpoints').$type<string[]>().notNull().default([]),
+    loadProfile: jsonb('load_profile').$type<Record<string, unknown>>().notNull().default({}),
+    thresholds: jsonb('thresholds').$type<Record<string, unknown>>().notNull().default({}),
+    script: text('script').notNull().default(''),
+    scriptLanguage: text('script_language').notNull().default('js'),
+    version: integer('version').notNull().default(1),
+    status: text('status').notNull().default('draft'),
+    source: text('source').notNull().default('manual'),
+    modelId: uuid('model_id').references(() => modelConfigs.id, { onDelete: 'set null' }),
+    confidence: real('confidence').notNull().default(0),
+    rationale: text('rationale').notNull().default(''),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('perf_scenarios_project_id_idx').on(table.projectId)],
+);
+
+export const perfRuns = pgTable(
+  'perf_runs',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    scenarioId: uuid('scenario_id').references(() => perfScenarios.id, { onDelete: 'set null' }),
+    scenarioName: text('scenario_name').notNull().default(''),
+    scenarioVersion: integer('scenario_version').notNull().default(1),
+    environmentId: uuid('environment_id').references(() => environments.id, {
+      onDelete: 'set null',
+    }),
+    name: text('name').notNull(),
+    status: text('status').notNull().default('queued'),
+    trigger: text('trigger').notNull().default('manual'),
+    scriptSnapshot: text('script_snapshot').notNull().default(''),
+    loadProfile: jsonb('load_profile').$type<Record<string, unknown>>().notNull().default({}),
+    thresholds: jsonb('thresholds').$type<Record<string, unknown>>().notNull().default({}),
+    passedThresholds: boolean('passed_thresholds'),
+    metrics: jsonb('metrics').$type<Record<string, unknown>>().notNull().default({}),
+    timeSeries: jsonb('time_series').$type<unknown[]>().notNull().default([]),
+    thresholdResults: jsonb('threshold_results').$type<unknown[]>().notNull().default([]),
+    baselineComparison: jsonb('baseline_comparison')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    aiInterpretation: jsonb('ai_interpretation')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    artifacts: jsonb('artifacts').$type<Record<string, unknown>>().notNull().default({}),
+    error: text('error'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('perf_runs_project_id_idx').on(table.projectId),
+    index('perf_runs_scenario_id_idx').on(table.scenarioId),
+    index('perf_runs_status_idx').on(table.status),
+  ],
+);
+
+export const perfBaselines = pgTable(
+  'perf_baselines',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    scenarioId: uuid('scenario_id')
+      .notNull()
+      .references(() => perfScenarios.id, { onDelete: 'cascade' }),
+    scenarioVersion: integer('scenario_version').notNull().default(1),
+    environmentId: uuid('environment_id').references(() => environments.id, {
+      onDelete: 'set null',
+    }),
+    runId: uuid('run_id').references(() => perfRuns.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    status: text('status').notNull().default('pending'),
+    metrics: jsonb('metrics').$type<Record<string, unknown>>().notNull().default({}),
+    thresholds: jsonb('thresholds').$type<Record<string, unknown>>().notNull().default({}),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    activatedBy: uuid('activated_by').references(() => users.id, { onDelete: 'set null' }),
+    activatedAt: timestamp('activated_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('perf_baselines_project_id_idx').on(table.projectId),
+    index('perf_baselines_scenario_id_idx').on(table.scenarioId),
+    index('perf_baselines_status_idx').on(table.status),
+  ],
+);
+
 export const generationTasks = pgTable(
   'generation_tasks',
   {

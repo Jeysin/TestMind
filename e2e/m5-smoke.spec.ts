@@ -132,11 +132,13 @@ test('M5 UI: OpenAPI change sync, proposal diff/accept, apply model and rerun af
   await page.goto(`/projects/${projectId}`);
 
   const changesTab = page.getByRole('tab', { name: '变更同步' });
-  if (await changesTab.isVisible()) {
+  if (await changesTab.isVisible().catch(() => false)) {
     await changesTab.click();
   } else {
     await page.locator('.ant-tabs-nav-more').click();
-    await page.locator('.ant-tabs-dropdown-menu-item', { hasText: '变更同步' }).click();
+    const moreItem = page.locator('.ant-tabs-dropdown-menu-item', { hasText: '变更同步' });
+    await moreItem.waitFor({ state: 'visible', timeout: 5000 });
+    await moreItem.click();
   }
   await expect(page.getByRole('button', { name: '同步 OpenAPI 变更' })).toBeVisible();
 

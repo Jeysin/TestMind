@@ -21,6 +21,7 @@ export default defineConfig({
       env: {
         PORT: '3000',
         AUTO_MIGRATE: 'false',
+        SSRF_ALLOW_PRIVATE_NETWORK: 'true',
       },
     },
     {

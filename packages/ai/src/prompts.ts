@@ -5,6 +5,8 @@ export const PROMPT_VERSIONS = {
   testPlan: 'v1',
   apiCases: 'v1',
   updateProposal: 'v1',
+  perfScenario: 'v1',
+  perfInterpretation: 'v1',
 } as const;
 
 export function buildTestPlanMessages(context: SystemContext): ChatMessage[] {
@@ -124,6 +126,70 @@ Rules:
 - If a request field type or enum changed, update the request body sample values accordingly.
 - If a response field changed, update assertions referencing that field (expected values/types); remove assertions for removed response fields.
 - If the endpoint was removed, add tag "deprecated" and a note in description instead of deleting assertions.
+- Do not include markdown fences.`;
+  const user = JSON.stringify(input, null, 2);
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
+export function buildPerfScenarioMessages(input: {
+  context: Record<string, unknown>;
+  template?: string;
+  targetEndpoints?: string[];
+  prompt?: string;
+  limits?: { maxVus: number; maxDurationSec: number };
+}): ChatMessage[] {
+  const system = `You are a senior performance test engineer. Design a k6 load test scenario for the given API system model.
+Return JSON only with this shape:
+{
+  "name": string,
+  "description": string,
+  "targetEndpoints": string[],
+  "template": "smoke" | "ramp" | "peak" | "soak",
+  "stages": [{ "duration": string, "target": number }],
+  "thresholds": { "p95Ms": number, "p99Ms": number, "errorRate": number, "rpsMin": number },
+  "rationale": string,
+  "confidence": number
+}
+Rules:
+- targetEndpoints must use "METHOD /path" values from the provided endpointRefs.
+- stages durations use s/m format (e.g. "10s", "1m"); total duration and max target VU must stay within the given limits.
+- thresholds must be realistic for the selected endpoints; errorRate is between 0 and 1.
+- rationale must explain endpoint selection, load shape and thresholds.
+- Do not include markdown fences.`;
+  const user = JSON.stringify(input, null, 2);
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
+export function buildPerfInterpretationMessages(input: {
+  scenarioName: string;
+  metrics: Record<string, unknown>;
+  thresholds: Record<string, unknown>;
+  thresholdResults: Array<Record<string, unknown>>;
+  baselineComparison: Record<string, unknown>;
+  loadProfile: Record<string, unknown>;
+  timeSeriesSummary?: Record<string, unknown>;
+}): ChatMessage[] {
+  const system = `You are a senior performance engineer. Analyze a k6 performance run and explain results with evidence.
+Return JSON only with this shape:
+{
+  "summary": string,
+  "verdict": "degraded" | "stable" | "improved" | "threshold_failed" | "no_baseline",
+  "degradation": { "detected": boolean, "details": string },
+  "bottlenecks": [{ "suspected": string, "evidence": string[], "confidence": number }],
+  "suggestions": [{ "action": string, "evidence": string[], "confidence": number }],
+  "confidence": number
+}
+Rules:
+- Every bottleneck and suggestion MUST include evidence strings citing concrete metric names and values from the input (e.g. "p95=820ms vs baseline 400ms (+105%)").
+- Do not claim degradation when baselineComparison.available is false; state that no baseline exists instead.
+- Suspected bottlenecks are hypotheses, never assert root causes without evidence; confidence must be between 0 and 1 (<= 0.7 for hypotheses).
+- If thresholds failed, mention which threshold expressions failed.
 - Do not include markdown fences.`;
   const user = JSON.stringify(input, null, 2);
   return [

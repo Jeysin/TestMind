@@ -36,6 +36,13 @@
       "when": 1797757837189,
       "tag": "0004_brown_mindworm",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797760416867,
+      "tag": "0005_lyrical_valkyrie",
+      "breakpoints": true
     }
   ]
 }

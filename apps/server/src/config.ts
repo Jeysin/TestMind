@@ -22,6 +22,12 @@ export interface AppConfig {
   ssrfAllowPrivateNetwork: boolean;
   runnerTimeoutMs: number;
   runnerInProcess: boolean;
+  k6Bin: string;
+  perfMaxVus: number;
+  perfMaxDurationSec: number;
+  perfWorkerConcurrency: number;
+  perfInProcess: boolean;
+  perfBaselineTolerance: number;
 }
 
 export function getDatabaseUrl(): string {
@@ -59,5 +65,11 @@ export function loadConfig(): AppConfig {
     ssrfAllowPrivateNetwork: process.env.SSRF_ALLOW_PRIVATE_NETWORK === 'true',
     runnerTimeoutMs: Number(process.env.RUNNER_TIMEOUT_MS ?? 15000),
     runnerInProcess: process.env.RUNNER_INPROCESS === 'true',
+    k6Bin: process.env.K6_BIN ?? 'k6',
+    perfMaxVus: Number(process.env.PERF_MAX_VUS ?? 100),
+    perfMaxDurationSec: Number(process.env.PERF_MAX_DURATION_SEC ?? 600),
+    perfWorkerConcurrency: Number(process.env.PERF_WORKER_CONCURRENCY ?? 1),
+    perfInProcess: process.env.PERF_INPROCESS === 'true',
+    perfBaselineTolerance: Number(process.env.PERF_BASELINE_TOLERANCE ?? 0.1),
   };
 }
