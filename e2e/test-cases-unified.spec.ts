@@ -31,15 +31,22 @@ interface SuiteRecord {
 
 async function openProjectTab(page: Page, name: string) {
   await expect(page.locator('.ant-tabs-tab').first()).toBeVisible({ timeout: 15000 });
-  const tab = page.getByRole('tab', { name });
-  if (await tab.isVisible().catch(() => false)) {
-    await tab.click();
-    return;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const tab = page.getByRole('tab', { name });
+    if (await tab.isVisible().catch(() => false)) {
+      await tab.click();
+    } else {
+      await page.locator('.ant-tabs-nav-more').first().click();
+      const moreItem = page.locator('.ant-tabs-dropdown-menu-item', { hasText: name });
+      await moreItem.waitFor({ state: 'visible', timeout: 5000 });
+      await moreItem.click();
+    }
+    if (await page.getByRole('tab', { name, selected: true }).isVisible().catch(() => false)) {
+      return;
+    }
+    await page.waitForTimeout(300);
   }
-  await page.locator('.ant-tabs-nav-more').first().click();
-  const moreItem = page.locator('.ant-tabs-dropdown-menu-item', { hasText: name });
-  await moreItem.waitFor({ state: 'visible', timeout: 5000 });
-  await moreItem.click();
+  await expect(page.getByRole('tab', { name, selected: true })).toBeVisible();
 }
 
 async function loginUi(page: Page) {

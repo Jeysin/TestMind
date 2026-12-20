@@ -32,6 +32,7 @@ import { logger } from '../../logger';
 import { SystemModelService } from '../system-model/system-model.service';
 import { UiDesktopExecutorService } from '../ui/ui-desktop-executor.service';
 import { type UiExecutionOutcome, UiWebExecutorService } from '../ui/ui-web-executor.service';
+import { compactResultSnapshot } from './result-snapshot';
 import {
   type AssertionLike,
   buildFailureReasons,
@@ -657,6 +658,8 @@ export class RunsService {
             artifacts.snapshotError = error instanceof Error ? error.message : String(error);
           }
 
+          const artifactKey =
+            typeof artifacts.snapshotKey === 'string' ? artifacts.snapshotKey : undefined;
           await this.db.db.insert(testResults).values({
             id: resultId,
             runId,
@@ -666,8 +669,8 @@ export class RunsService {
             iteration,
             status: result.status,
             durationMs: result.durationMs,
-            requestSnapshot: result.request,
-            responseSnapshot: (result.response ?? {}) as Record<string, unknown>,
+            requestSnapshot: compactResultSnapshot(result.request, artifactKey),
+            responseSnapshot: compactResultSnapshot(result.response ?? {}, artifactKey),
             assertionResults: result.assertions as unknown[],
             error: result.error ?? null,
             artifacts,

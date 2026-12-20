@@ -1061,7 +1061,13 @@ function CasesPane({
               record.lastRunStatus ? (
                 <span style={{ fontSize: 12 }}>
                   <Tag color={record.lastRunStatus === 'passed' ? 'green' : 'red'}>
-                    {record.lastRunStatus}
+                    {record.lastRunStatus === 'passed'
+                      ? '通过'
+                      : record.lastRunStatus === 'failed'
+                        ? '失败'
+                        : record.lastRunStatus === 'error'
+                          ? '错误'
+                          : record.lastRunStatus}
                   </Tag>
                   <br />
                   {formatTime(record.lastVerifiedAt)}

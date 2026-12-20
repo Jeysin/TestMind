@@ -1,0 +1,81 @@
+name: testmind-external
+
+# 极简 / 外部基础设施部署：
+# - 仅部署 server（内嵌 Worker）与 web（nginx 静态站点 + /api 反代）
+# - PostgreSQL 16-19、RustFS（S3 兼容）、Valkey/Redis 或 BullMQ PostgreSQL 后端均由外部提供
+# 使用前在 deploy/.env 或 shell 中配置 DATABASE_URL / S3_* / REDIS_URL / JWT_SECRET / SECRET_MASTER_KEY。
+# 启动：docker compose --env-file deploy/.env -f deploy/docker-compose.external.yml up -d --build
+
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: deploy/docker/server.Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required for external infrastructure}
+      S3_ENDPOINT: ${S3_ENDPOINT:?S3_ENDPOINT is required}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin}
+      S3_BUCKET: ${S3_BUCKET:-testmind}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      REDIS_URL: ${REDIS_URL:-redis://valkey:6379}
+      QUEUE_BACKEND: ${QUEUE_BACKEND:-valkey}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      SECRET_MASTER_KEY: ${SECRET_MASTER_KEY:?SECRET_MASTER_KEY is required}
+      AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      BODY_LIMIT: ${BODY_LIMIT:-5mb}
+      SSRF_ALLOW_PRIVATE_NETWORK: ${SSRF_ALLOW_PRIVATE_NETWORK:-false}
+      RUNNER_WORKER_CONCURRENCY: ${RUNNER_WORKER_CONCURRENCY:-2}
+      PERF_WORKER_CONCURRENCY: ${PERF_WORKER_CONCURRENCY:-1}
+      UI_WEB_WORKER_CONCURRENCY: ${UI_WEB_WORKER_CONCURRENCY:-1}
+      UI_DESKTOP_WORKER_CONCURRENCY: ${UI_DESKTOP_WORKER_CONCURRENCY:-1}
+      K6_BIN: ${K6_BIN:-k6}
+      WINDOWS_AGENT_URL: ${WINDOWS_AGENT_URL:-http://127.0.0.1:8765}
+      WINDOWS_AGENT_TOKEN: ${WINDOWS_AGENT_TOKEN:-}
+    ports:
+      - '${SERVER_PORT:-3000}:3000'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/healthz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/docker/web.Dockerfile
+    restart: unless-stopped
+    ports:
+      - '${WEB_PORT:-8080}:80'
+    depends_on:
+      server:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1/ || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M

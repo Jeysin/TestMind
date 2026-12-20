@@ -1,6 +1,7 @@
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ERROR_CODES } from '@testmind/shared';
+import { isApiTokenScopeAllowed, requiredScopeForRequest } from '../../common/api-token-scope';
 import { IS_PUBLIC_KEY } from '../../common/auth.decorators';
 import { AppError } from '../../common/errors';
 import type { RequestWithContext } from '../../common/request';
@@ -31,6 +32,15 @@ export class AuthGuard implements CanActivate {
 
     if (rawToken.startsWith('tm_')) {
       const result = await this.auth.validateApiToken(rawToken);
+      const requestPath = request.originalUrl ?? request.url ?? '/';
+      if (!isApiTokenScopeAllowed(result.scopes, request.method, requestPath)) {
+        const required = requiredScopeForRequest(request.method, requestPath) ?? 'unknown';
+        throw new AppError(
+          ERROR_CODES.FORBIDDEN,
+          `API token lacks required scope: ${required}`,
+          403,
+        );
+      }
       request.auth = {
         user: result.user,
         authType: 'api_token',

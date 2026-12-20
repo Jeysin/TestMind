@@ -12,6 +12,7 @@ import {
 import { uuidv7 } from '@testmind/shared';
 import { and, asc, count, desc, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 import { AppError, conflict, notFound, validationError } from '../../common/errors';
+import { fetchTextSafely } from '../../common/safe-fetch';
 import { loadConfig } from '../../config';
 import { DbService } from '../../db/db.service';
 import {
@@ -584,21 +585,12 @@ export class ChangesService {
     let content = input.content;
     let sourceRef = input.filename ?? 'manual-openapi-sync';
     if (!content && input.url) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15_000);
       try {
-        const response = await fetch(input.url, { signal: controller.signal });
-        if (!response.ok) {
-          throw new AppError(
-            'VALIDATION_ERROR',
-            `Failed to fetch OpenAPI document: HTTP ${response.status}`,
-            400,
-          );
-        }
-        content = await response.text();
-        if (content.length > MAX_SPEC_SIZE) {
-          throw new AppError('VALIDATION_ERROR', 'OpenAPI document is too large (max 2MB)', 400);
-        }
+        const { text } = await fetchTextSafely(input.url, {
+          timeoutMs: 15_000,
+          maxBytes: MAX_SPEC_SIZE,
+        });
+        content = text;
         sourceRef = input.url;
       } catch (error) {
         if (error instanceof AppError) throw error;
@@ -607,8 +599,6 @@ export class ChangesService {
           `Failed to fetch OpenAPI document: ${(error as Error).message}`,
           400,
         );
-      } finally {
-        clearTimeout(timer);
       }
     }
     if (!content) {

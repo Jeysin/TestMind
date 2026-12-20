@@ -21,9 +21,14 @@ const refreshSchema = z.object({
   refreshToken: z.string().min(10),
 });
 
+const scopeSchema = z
+  .string()
+  .max(60)
+  .regex(/^(\*|[a-z][a-z0-9-]*:(read|write|\*))$/, 'scope must be "*" or resource:action');
+
 const createApiTokenSchema = z.object({
   name: z.string().min(1).max(80),
-  scopes: z.array(z.string().min(1)).optional(),
+  scopes: z.array(scopeSchema).max(20).optional(),
   expiresInDays: z.number().int().min(1).max(3650).optional(),
 });
 

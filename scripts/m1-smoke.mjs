@@ -95,6 +95,14 @@ async function main() {
   assert(apiToken.data.token.startsWith('tm_'), 'api token prefix');
   const meByToken = await request('/auth/me', { token: apiToken.data.token });
   assert(meByToken.data.id === auth.user.id, 'api token authenticates');
+  await request('/projects?page=1&pageSize=1', { token: apiToken.data.token });
+  await request('/projects', {
+    method: 'POST',
+    token: apiToken.data.token,
+    body: { name: 'Should be forbidden by token scope' },
+    expectedStatus: 403,
+  });
+  assert(true, 'api token scope enforcement ok');
   await request(`/auth/api-tokens/${apiToken.data.apiToken.id}`, {
     method: 'DELETE',
     token: refreshed.data.accessToken,

@@ -12,6 +12,7 @@ import {
 import { uuidv7 } from '@testmind/shared';
 import { desc, eq, sql } from 'drizzle-orm';
 import { AppError, notFound } from '../../common/errors';
+import { fetchTextSafely } from '../../common/safe-fetch';
 import { DbService } from '../../db/db.service';
 import { apiEndpoints, businessFlows, projects, systemModels } from '../../db/schema';
 import { buildFlowsFromEndpoints, parseRoutesFromFiles, type RepoFile } from './git-parser';
@@ -78,21 +79,12 @@ export class SystemModelService {
       if (!input.url) {
         throw new AppError('VALIDATION_ERROR', 'url is required for sourceType=url', 400);
       }
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15_000);
       try {
-        const response = await fetch(input.url, { signal: controller.signal });
-        if (!response.ok) {
-          throw new AppError(
-            'VALIDATION_ERROR',
-            `Failed to fetch OpenAPI document: HTTP ${response.status}`,
-            400,
-          );
-        }
-        content = await response.text();
-        if (content.length > 2 * 1024 * 1024) {
-          throw new AppError('VALIDATION_ERROR', 'OpenAPI document is too large (max 2MB)', 400);
-        }
+        const { text } = await fetchTextSafely(input.url, {
+          timeoutMs: 15_000,
+          maxBytes: 2 * 1024 * 1024,
+        });
+        content = text;
         sourceRef = input.url;
       } catch (error) {
         if (error instanceof AppError) throw error;
@@ -101,8 +93,6 @@ export class SystemModelService {
           `Failed to fetch OpenAPI document: ${(error as Error).message}`,
           400,
         );
-      } finally {
-        clearTimeout(timer);
       }
     }
 

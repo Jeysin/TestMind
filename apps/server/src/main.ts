@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { APP_VERSION } from '@testmind/shared';
 import { AppModule } from './app.module';
@@ -11,6 +12,17 @@ import { logger } from './logger';
 async function bootstrap(): Promise<void> {
   const config = loadConfig();
 
+  if (config.nodeEnv === 'production') {
+    if (config.jwtSecret.includes('change-me')) {
+      logger.warn('JWT_SECRET is using the development default; set a strong secret in production');
+    }
+    if (config.masterKey.includes('change-me')) {
+      logger.warn(
+        'SECRET_MASTER_KEY is using the development default; set a strong secret in production',
+      );
+    }
+  }
+
   if (config.autoMigrate) {
     try {
       await runMigrations(config.databaseUrl);
@@ -20,16 +32,42 @@ async function bootstrap(): Promise<void> {
     }
   }
 
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: ['error', 'warn', 'log'],
     rawBody: true,
   });
+  app.useBodyParser('json', { limit: config.bodyLimit });
+  app.useBodyParser('urlencoded', { limit: config.bodyLimit, extended: true });
   app.setGlobalPrefix('api');
   app.enableCors({
-    origin: true,
+    origin:
+      config.corsOrigins.length > 0
+        ? config.corsOrigins
+        : config.nodeEnv === 'production'
+          ? false
+          : true,
     credentials: true,
-    exposedHeaders: ['content-disposition'],
+    exposedHeaders: ['content-disposition', 'x-request-id'],
   });
+  const expressInstance = app.getHttpAdapter().getInstance() as {
+    disable?: (name: string) => void;
+  };
+  expressInstance.disable?.('x-powered-by');
+  app.use(
+    (
+      _request: unknown,
+      response: {
+        setHeader: (name: string, value: string) => void;
+      },
+      next: () => void,
+    ) => {
+      response.setHeader('x-content-type-options', 'nosniff');
+      response.setHeader('x-frame-options', 'DENY');
+      response.setHeader('referrer-policy', 'no-referrer');
+      response.setHeader('permissions-policy', 'geolocation=(), microphone=(), camera=()');
+      next();
+    },
+  );
   app.useGlobalFilters(new AllExceptionsFilter());
 
   const swaggerConfig = new DocumentBuilder()
@@ -42,7 +80,7 @@ async function bootstrap(): Promise<void> {
   SwaggerModule.setup('api/docs', app, document, { jsonDocumentUrl: 'api/openapi.json' });
 
   await app.listen(config.port, '0.0.0.0');
-  logger.info({ port: config.port }, 'testmind server listening');
+  logger.info({ port: config.port, nodeEnv: config.nodeEnv }, 'testmind server listening');
 }
 
 void bootstrap();

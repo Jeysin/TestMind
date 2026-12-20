@@ -42,6 +42,9 @@ jobs:
       - name: Verify AI generation pipeline
         run: pnpm verify:ai
 
+      - name: Verify dependency licenses
+        run: pnpm verify:licenses
+
       - name: Validate docker compose config
         run: pnpm verify:compose
 
@@ -84,7 +87,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Verify PostgreSQL connection without version enforcement
+      - name: Build server (for migrations)
+        run: pnpm --filter @testmind/server... build
+
+      - name: Verify PostgreSQL compatibility and run migrations
         run: node scripts/verify-pg-compat.mjs
         env:
           DATABASE_URL: postgres://testmind:testmind@localhost:5432/testmind

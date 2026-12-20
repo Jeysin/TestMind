@@ -31,21 +31,24 @@ function checkType(value: unknown, expected: string): boolean {
 }
 
 function evaluateBusinessRule(expression: string, context: AssertionContext): boolean {
-  const sandbox = {
+  const sandbox = vm.createContext(Object.create(null), {
+    codeGeneration: { strings: false, wasm: false },
+  });
+  const payload = JSON.stringify({
     status: context.status,
-    body: context.body,
-    headers: context.headers,
+    body: context.body ?? null,
+    headers: context.headers ?? {},
     durationMs: context.durationMs,
-    JSON,
-    Math,
-    Number,
-    String,
-    Boolean,
-    Array,
-    Object,
-  };
-  const result = vm.runInNewContext(`Boolean(${expression})`, sandbox, { timeout: 100 });
-  return Boolean(result);
+  });
+  const source = `(function () {
+    const __input = JSON.parse(${JSON.stringify(payload)});
+    const status = __input.status;
+    const body = __input.body;
+    const headers = __input.headers;
+    const durationMs = __input.durationMs;
+    return Boolean(${expression});
+  })()`;
+  return Boolean(vm.runInContext(source, sandbox, { timeout: 100 }));
 }
 
 export function evaluateAssertion(

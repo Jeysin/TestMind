@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App as AntdApp, theme as antdTheme, ConfigProvider } from 'antd';
 import type { ReactNode } from 'react';
+import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { LayoutRight } from '@/components/LayoutRight';
 import { ThemeModeProvider, useThemeMode } from '@/theme';
 import './global.css';
@@ -27,7 +28,9 @@ function ThemedRoot({ children }: { children: ReactNode }) {
         },
       }}
     >
-      <AntdApp>{children}</AntdApp>
+      <AntdApp>
+        <AppErrorBoundary>{children}</AppErrorBoundary>
+      </AntdApp>
     </ConfigProvider>
   );
 }

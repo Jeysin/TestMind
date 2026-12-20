@@ -409,10 +409,7 @@ async function main() {
     ).data;
     const newVersion = postVersions.items.find((item) => item.version === 2);
     const oldVersion = postVersions.items.find((item) => item.version === 1);
-    assert(
-      newVersion && newVersion.changeSummary.includes('变更同步'),
-      'new version changeSummary recorded',
-    );
+    assert(newVersion?.changeSummary.includes('变更同步'), 'new version changeSummary recorded');
     assert(
       oldVersion.snapshot.request.body.priority === 1,
       'old version snapshot remains immutable',

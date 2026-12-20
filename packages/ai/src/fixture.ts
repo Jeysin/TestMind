@@ -25,12 +25,7 @@ function sampleValue(
     const properties = (schema.properties ?? {}) as Record<string, unknown>;
     let first = true;
     for (const [name, propertySchema] of Object.entries(properties)) {
-      result[name] = sampleValue(
-        schemas,
-        propertySchema,
-        mode,
-        isFirstProperty && first ? true : false,
-      );
+      result[name] = sampleValue(schemas, propertySchema, mode, Boolean(isFirstProperty && first));
       first = false;
     }
     return result;
@@ -60,7 +55,7 @@ function sampleBody(
   mode: SampleMode,
 ): unknown {
   const resolved = resolveSchema(schemas, requestSchema);
-  if (!resolved || resolved.type !== 'object') {
+  if (resolved?.type !== 'object') {
     return sampleValue(schemas, requestSchema, mode);
   }
   if (mode === 'exception') {

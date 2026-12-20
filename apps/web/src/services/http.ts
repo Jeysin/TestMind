@@ -93,6 +93,23 @@ interface RequestOptions extends RequestInit {
   skipAuth?: boolean;
 }
 
+function parsePayload(text: string): unknown {
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+async function safeFetch(input: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch {
+    throw new ApiError('NETWORK_ERROR', '网络连接失败，请检查网络或服务状态后重试', 0);
+  }
+}
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { skipAuth, headers, ...init } = options;
   const token = getAccessToken();
@@ -104,7 +121,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     requestHeaders.set('authorization', `Bearer ${token}`);
   }
 
-  let response = await fetch(`${API_BASE}/api${path}`, { ...init, headers: requestHeaders });
+  let response = await safeFetch(`${API_BASE}/api${path}`, { ...init, headers: requestHeaders });
 
   if (response.status === 401 && !skipAuth) {
     const refreshed = await refreshSession();
@@ -113,7 +130,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       if (newToken) {
         requestHeaders.set('authorization', `Bearer ${newToken}`);
       }
-      response = await fetch(`${API_BASE}/api${path}`, { ...init, headers: requestHeaders });
+      response = await safeFetch(`${API_BASE}/api${path}`, { ...init, headers: requestHeaders });
     } else {
       clearSession();
       if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
@@ -123,15 +140,15 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 
   const text = await response.text();
-  const payload = text ? (JSON.parse(text) as unknown) : undefined;
+  const payload = parsePayload(text);
 
   if (!response.ok) {
     const errorPayload = (
-      payload as { error?: { code?: string; message?: string; details?: unknown } }
+      payload as { error?: { code?: string; message?: string; details?: unknown } } | undefined
     )?.error;
     throw new ApiError(
       errorPayload?.code ?? 'REQUEST_FAILED',
-      errorPayload?.message ?? `Request failed with status ${response.status}`,
+      errorPayload?.message ?? `请求失败（HTTP ${response.status}）`,
       response.status,
       errorPayload?.details,
     );
@@ -142,22 +159,22 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
 export async function apiFetchBlob(path: string): Promise<Blob> {
   const token = getAccessToken();
-  const response = await fetch(`${API_BASE}/api${path}`, {
+  const response = await safeFetch(`${API_BASE}/api${path}`, {
     headers: token ? { authorization: `Bearer ${token}` } : {},
   });
   if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
+    throw new Error(`请求失败（HTTP ${response.status}）`);
   }
   return response.blob();
 }
 
 export async function apiDownload(path: string): Promise<string> {
   const token = getAccessToken();
-  const response = await fetch(`${API_BASE}/api${path}`, {
+  const response = await safeFetch(`${API_BASE}/api${path}`, {
     headers: token ? { authorization: `Bearer ${token}` } : {},
   });
   if (!response.ok) {
-    throw new Error(`Download failed with status ${response.status}`);
+    throw new Error(`下载失败（HTTP ${response.status}）`);
   }
   const blob = await response.blob();
   const disposition = response.headers.get('content-disposition') ?? '';

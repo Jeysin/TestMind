@@ -1,9 +1,10 @@
 import { PageContainer, type ProColumns, ProTable } from '@ant-design/pro-components';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { history } from '@umijs/max';
-import { Button, Form, Input, Modal, message, Typography } from 'antd';
+import { Alert, Button, Card, Empty, Form, Input, Modal, message, Steps, Typography } from 'antd';
 import { useState } from 'react';
 import { ProjectSyncTag } from '@/components/ProjectSyncTag';
+import { t } from '@/i18n';
 import { type Project, projectsApi } from '@/services/api';
 
 interface ProjectForm {
@@ -112,17 +113,59 @@ export default function ProjectsPage() {
         </Button>
       }
     >
-      <ProTable<Project>
-        rowKey="id"
-        columns={columns}
-        dataSource={projectsQuery.data?.items ?? []}
-        loading={projectsQuery.isLoading}
-        search={false}
-        options={false}
-        toolBarRender={false}
-        scroll={{ x: 1180 }}
-        pagination={{ pageSize: 10 }}
-      />
+      {projectsQuery.isError ? (
+        <Alert
+          type="error"
+          showIcon
+          message="项目列表加载失败"
+          description={(projectsQuery.error as Error)?.message}
+          action={
+            <Button size="small" onClick={() => void projectsQuery.refetch()}>
+              重试
+            </Button>
+          }
+        />
+      ) : !projectsQuery.isLoading && (projectsQuery.data?.items.length ?? 0) === 0 ? (
+        <Card>
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={
+              <div>
+                <div style={{ fontWeight: 600, marginBottom: 4 }}>{t('projects.empty.title')}</div>
+                <div style={{ color: 'var(--tm-text-secondary)' }}>{t('projects.empty.desc')}</div>
+              </div>
+            }
+          >
+            <Steps
+              size="small"
+              current={0}
+              style={{ maxWidth: 760, margin: '0 auto 16px' }}
+              items={[
+                { title: '创建项目' },
+                { title: '接入 OpenAPI / Git' },
+                { title: '生成用例' },
+                { title: '运行测试' },
+                { title: '查看报告' },
+              ]}
+            />
+            <Button type="primary" onClick={() => setModalOpen(true)}>
+              {t('projects.empty.create')}
+            </Button>
+          </Empty>
+        </Card>
+      ) : (
+        <ProTable<Project>
+          rowKey="id"
+          columns={columns}
+          dataSource={projectsQuery.data?.items ?? []}
+          loading={projectsQuery.isLoading}
+          search={false}
+          options={false}
+          toolBarRender={false}
+          scroll={{ x: 1180 }}
+          pagination={{ pageSize: 10 }}
+        />
+      )}
 
       <Modal
         title="创建项目"

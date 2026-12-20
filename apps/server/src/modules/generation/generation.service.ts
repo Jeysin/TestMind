@@ -221,16 +221,18 @@ export class GenerationService {
         finishedAt: new Date(),
         updatedAt: new Date(),
       })
-      .where(eq(generationTasks.id, taskId))
+      .where(
+        and(
+          eq(generationTasks.id, taskId),
+          inArray(generationTasks.status, ['pending', 'running']),
+        ),
+      )
       .returning();
-    return updated;
+    return updated ?? (await this.getTask(projectId, taskId));
   }
 
   async retryTask(projectId: string, taskId: string) {
-    const task = await this.getTask(projectId, taskId);
-    if (!['failed', 'cancelled'].includes(task.status)) {
-      throw conflict('Only failed or cancelled tasks can be retried');
-    }
+    await this.getTask(projectId, taskId);
     const [updated] = await this.db.db
       .update(generationTasks)
       .set({
@@ -243,8 +245,16 @@ export class GenerationService {
         finishedAt: null,
         updatedAt: new Date(),
       })
-      .where(eq(generationTasks.id, taskId))
+      .where(
+        and(
+          eq(generationTasks.id, taskId),
+          inArray(generationTasks.status, ['failed', 'cancelled']),
+        ),
+      )
       .returning();
+    if (!updated) {
+      throw conflict('Only failed or cancelled tasks can be retried');
+    }
     setImmediate(() => {
       void this.runTask(taskId).catch((error) => {
         logger.error({ err: error, taskId }, 'generation retry crashed');
@@ -258,6 +268,16 @@ export class GenerationService {
       .update(generationTasks)
       .set({ ...patch, updatedAt: new Date() })
       .where(eq(generationTasks.id, taskId));
+  }
+
+  /** 仅当任务未被取消时写入终态，避免取消后被并发完成覆盖。 */
+  private async finishTask(taskId: string, patch: Partial<typeof generationTasks.$inferInsert>) {
+    const updated = await this.db.db
+      .update(generationTasks)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(and(eq(generationTasks.id, taskId), ne(generationTasks.status, 'cancelled')))
+      .returning({ id: generationTasks.id });
+    return updated.length > 0;
   }
 
   private async isCancelled(taskId: string): Promise<boolean> {
@@ -275,7 +295,7 @@ export class GenerationService {
       .from(generationTasks)
       .where(eq(generationTasks.id, taskId))
       .limit(1);
-    if (!task || task.status !== 'pending') return;
+    if (task?.status !== 'pending') return;
 
     await this.patchTask(taskId, {
       status: 'running',
@@ -302,7 +322,8 @@ export class GenerationService {
       }
     } catch (error) {
       logger.warn({ err: error, taskId }, 'generation task failed');
-      await this.patchTask(taskId, {
+      if (await this.isCancelled(taskId)) return;
+      await this.finishTask(taskId, {
         status: 'failed',
         stage: 'failed',
         error: error instanceof Error ? error.message : String(error),
@@ -352,7 +373,8 @@ export class GenerationService {
       })
       .returning();
 
-    await this.patchTask(task.id, {
+    if (await this.isCancelled(task.id)) return;
+    await this.finishTask(task.id, {
       status: 'succeeded',
       stage: 'completed',
       progress: 100,
@@ -573,7 +595,8 @@ export class GenerationService {
       });
     }
 
-    await this.patchTask(task.id, {
+    if (await this.isCancelled(task.id)) return;
+    await this.finishTask(task.id, {
       status: 'succeeded',
       stage: 'completed',
       progress: 100,

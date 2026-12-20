@@ -177,7 +177,7 @@ export function validateApiCase(
     }
   }
 
-  if (endpoint && endpoint.path.includes('{')) {
+  if (endpoint?.path.includes('{')) {
     const pathParamNames = [...endpoint.path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1]);
     for (const name of pathParamNames) {
       if (!testCase.request?.pathParams?.[name]) {

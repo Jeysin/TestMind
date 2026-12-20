@@ -95,6 +95,23 @@ export class QueueService implements OnModuleDestroy {
     await withTimeout(queue.getJobCounts(), 3000, 'queue health check timed out');
   }
 
+  async getJobCounts(): Promise<Record<string, Record<string, number>>> {
+    const result: Record<string, Record<string, number>> = {};
+    for (const name of Object.values(QUEUE_NAMES)) {
+      try {
+        const counts = await withTimeout(
+          this.getQueue(name).getJobCounts('waiting', 'active', 'completed', 'failed', 'delayed'),
+          2000,
+          `queue ${name} counts timed out`,
+        );
+        result[name] = counts as Record<string, number>;
+      } catch (error) {
+        logger.warn({ err: error, queue: name }, 'failed to collect queue job counts');
+      }
+    }
+    return result;
+  }
+
   async onModuleDestroy(): Promise<void> {
     await Promise.allSettled([...this.workers.values()].map((worker) => worker.close()));
     this.workers.clear();

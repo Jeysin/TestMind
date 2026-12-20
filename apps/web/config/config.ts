@@ -35,6 +35,7 @@ export default defineConfig({
       wrappers: ['@/components/AuthGuard'],
       hideInMenu: true,
     },
+    { path: '*', component: '@/pages/404', layout: false },
   ],
   proxy: {
     '/api': {

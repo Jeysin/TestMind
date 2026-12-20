@@ -22,6 +22,7 @@ import {
   Typography,
 } from 'antd';
 import { useState } from 'react';
+import { ProjectOnboardingGuide } from '@/components/OnboardingGuide';
 import { ProjectSyncTag } from '@/components/ProjectSyncTag';
 import {
   type GenerationTask,
@@ -175,6 +176,7 @@ export function OverviewTab({
 
   return (
     <div>
+      <ProjectOnboardingGuide overview={overview} onNavigateTab={onNavigateTab} />
       <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
         <Col xs={12} md={8} xl={4}>
           <KpiCard
@@ -308,6 +310,7 @@ export function OverviewTab({
         </Col>
         <Col xs={24} xl={8}>
           <Card
+            id="overview-model-config"
             title="关联模型"
             extra={
               <Button type="link" size="small" onClick={() => history.push('/settings')}>

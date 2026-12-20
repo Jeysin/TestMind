@@ -9,6 +9,10 @@ export interface StorageConfig {
 
 export interface AppConfig {
   port: number;
+  nodeEnv: string;
+  corsOrigins: string[];
+  metricsToken: string;
+  bodyLimit: string;
   databaseUrl: string;
   jwtSecret: string;
   accessTokenTtl: string;
@@ -58,6 +62,13 @@ export function getDatabaseUrl(): string {
 export function loadConfig(): AppConfig {
   return {
     port: Number(process.env.PORT ?? 3000),
+    nodeEnv: process.env.NODE_ENV ?? 'development',
+    corsOrigins: (process.env.CORS_ORIGINS ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean),
+    metricsToken: process.env.METRICS_TOKEN ?? '',
+    bodyLimit: process.env.BODY_LIMIT ?? '5mb',
     databaseUrl: getDatabaseUrl(),
     jwtSecret: process.env.JWT_SECRET ?? 'testmind-dev-jwt-secret-change-me',
     accessTokenTtl: process.env.ACCESS_TOKEN_TTL ?? '15m',

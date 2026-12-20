@@ -57,6 +57,12 @@ const RUN_STATUS_COLORS: Record<string, string> = {
   error: 'orange',
 };
 
+const RUN_STATUS_LABELS: Record<string, string> = {
+  passed: '通过',
+  failed: '失败',
+  error: '错误',
+};
+
 const CASE_TYPE_META: Record<string, { label: string; color: string }> = {
   api: { label: '接口', color: 'blue' },
   ui_web: { label: 'Web UI', color: 'cyan' },
@@ -791,7 +797,7 @@ export function TestCasesTab({
                 <div>
                   {record.lastRunStatus ? (
                     <Tag color={RUN_STATUS_COLORS[record.lastRunStatus] ?? 'default'}>
-                      {record.lastRunStatus}
+                      {RUN_STATUS_LABELS[record.lastRunStatus] ?? record.lastRunStatus}
                     </Tag>
                   ) : (
                     <Tag>未运行</Tag>

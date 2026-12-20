@@ -161,6 +161,7 @@ export const auditLogs = pgTable(
   (table) => [
     index('audit_logs_project_id_idx').on(table.projectId),
     index('audit_logs_actor_id_idx').on(table.actorId),
+    index('audit_logs_project_created_idx').on(table.projectId, table.createdAt),
   ],
 );
 
@@ -304,6 +305,8 @@ export const testCases = pgTable(
   (table) => [
     index('test_cases_project_id_idx').on(table.projectId),
     index('test_cases_status_idx').on(table.status),
+    index('test_cases_project_type_idx').on(table.projectId, table.type),
+    index('test_cases_project_created_idx').on(table.projectId, table.createdAt),
   ],
 );
 
@@ -388,7 +391,10 @@ export const testRuns = pgTable(
     finishedAt: timestamp('finished_at', { withTimezone: true }),
     error: text('error'),
   },
-  (table) => [index('test_runs_project_id_idx').on(table.projectId)],
+  (table) => [
+    index('test_runs_project_id_idx').on(table.projectId),
+    index('test_runs_project_created_idx').on(table.projectId, table.createdAt),
+  ],
 );
 
 export const testResults = pgTable(
@@ -424,6 +430,7 @@ export const testResults = pgTable(
   (table) => [
     index('test_results_run_id_idx').on(table.runId),
     index('test_results_case_id_idx').on(table.caseId),
+    index('test_results_case_executed_idx').on(table.caseId, table.executedAt),
   ],
 );
 
@@ -475,6 +482,7 @@ export const defects = pgTable(
     index('defects_project_id_idx').on(table.projectId),
     index('defects_status_idx').on(table.status),
     index('defects_assignee_id_idx').on(table.assigneeId),
+    index('defects_project_updated_idx').on(table.projectId, table.updatedAt),
   ],
 );
 
@@ -566,6 +574,7 @@ export const changeEvents = pgTable(
     uniqueIndex('change_events_project_dedupe_idx').on(table.projectId, table.dedupeKey),
     index('change_events_project_id_idx').on(table.projectId),
     index('change_events_status_idx').on(table.status),
+    index('change_events_project_created_idx').on(table.projectId, table.createdAt),
   ],
 );
 
@@ -754,6 +763,7 @@ export const uiHealEvents = pgTable(
     index('ui_heal_events_project_id_idx').on(table.projectId),
     index('ui_heal_events_case_id_idx').on(table.caseId),
     index('ui_heal_events_run_id_idx').on(table.runId),
+    index('ui_heal_events_case_created_idx').on(table.caseId, table.createdAt),
   ],
 );
 
@@ -826,7 +836,10 @@ export const generationTasks = pgTable(
     startedAt: timestamp('started_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
   },
-  (table) => [index('generation_tasks_project_id_idx').on(table.projectId)],
+  (table) => [
+    index('generation_tasks_project_id_idx').on(table.projectId),
+    index('generation_tasks_project_created_idx').on(table.projectId, table.createdAt),
+  ],
 );
 
 export const aiCallLogs = pgTable(

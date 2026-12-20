@@ -226,7 +226,7 @@ async function main() {
       'run1 all thresholds passed',
     );
     assert(run1Done.baselineComparison.status === 'no_baseline', 'run1 no baseline');
-    assert(run1Done.aiInterpretation && run1Done.aiInterpretation.summary, 'run1 interpretation');
+    assert(run1Done.aiInterpretation?.summary, 'run1 interpretation');
     assert(
       run1Done.aiInterpretation.evidence.metrics.p95Ms === m1.p95Ms,
       'interpretation evidence metrics',

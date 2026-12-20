@@ -43,6 +43,10 @@ export default function SetupPage() {
           TestMind
         </Typography.Title>
         <Typography.Paragraph className={styles.subtitle}>初始化管理员账号</Typography.Paragraph>
+        <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 16 }}>
+          创建管理员后：创建项目 → 接入 OpenAPI 或 Git 仓库 → 生成测试计划与用例 → 运行套件 →
+          查看测试报告。
+        </Typography.Paragraph>
         {statusQuery.data && !statusQuery.data.setupRequired ? (
           <Alert
             type="info"

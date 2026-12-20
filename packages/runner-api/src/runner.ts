@@ -78,6 +78,7 @@ export async function executeApiCase(input: ExecuteCaseInput): Promise<Execution
       if (scriptResult.error) {
         throw new Error(`pre-script failed: ${scriptResult.error}`);
       }
+      Object.assign(variables, scriptResult.changedVariables);
     }
 
     const method = String(requestState.method ?? testCase.method).toUpperCase();

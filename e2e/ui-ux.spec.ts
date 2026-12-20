@@ -118,7 +118,7 @@ test('new navigation, theme switch, global model settings, members and rich proj
   await expect(page.getByText('变更同步', { exact: true }).first()).toBeVisible();
 
   // Associate the global model with the project from the overview
-  const modelCard = page.locator('.ant-card', { hasText: '关联模型' }).first();
+  const modelCard = page.locator('#overview-model-config');
   await modelCard.locator('.ant-select').click();
   await page.locator('.ant-select-item-option', { hasText: modelName }).click();
   await expect(page.getByText('项目关联模型已更新')).toBeVisible({ timeout: 15000 });

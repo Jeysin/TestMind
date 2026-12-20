@@ -1,8 +1,15 @@
 name: testmind
 
+# 一体化部署（推荐）：
+# - postgres / rustfs / valkey 内置基础设施
+# - server 内嵌 API / Perf / Web UI / Desktop UI 队列 Worker（可通过环境变量调整并发或关闭）
+# - web 提供静态控制台并通过 nginx 反向代理 /api
+# 外部基础设施（自有 PostgreSQL 16-19 / RustFS / Valkey）请使用 deploy/docker-compose.external.yml。
+
 services:
   postgres:
     image: postgres:18-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-testmind}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-testmind}
@@ -16,9 +23,15 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 1G
 
   rustfs:
     image: rustfs/rustfs:latest
+    restart: unless-stopped
     environment:
       RUSTFS_VOLUMES: /data
       RUSTFS_ADDRESS: 0.0.0.0:9000
@@ -44,7 +57,11 @@ services:
       timeout: 10s
       retries: 3
       start_period: 20s
-    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
 
   rustfs-permission-helper:
     image: alpine:3.24
@@ -63,6 +80,7 @@ services:
 
   valkey:
     image: valkey/valkey:8-alpine
+    restart: unless-stopped
     command: ['valkey-server', '--appendonly', 'yes']
     ports:
       - '${VALKEY_PORT:-6379}:6379'
@@ -73,11 +91,17 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 256M
 
   server:
     build:
       context: ..
       dockerfile: deploy/docker/server.Dockerfile
+    restart: unless-stopped
     environment:
       NODE_ENV: production
       PORT: 3000
@@ -89,6 +113,22 @@ services:
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_FORCE_PATH_STYLE: 'true'
       REDIS_URL: ${REDIS_URL:-redis://valkey:6379}
+      QUEUE_BACKEND: ${QUEUE_BACKEND:-valkey}
+      JWT_SECRET: ${JWT_SECRET:-testmind-dev-jwt-secret-change-me}
+      SECRET_MASTER_KEY: ${SECRET_MASTER_KEY:-testmind-dev-master-key-change-me}
+      AUTO_MIGRATE: ${AUTO_MIGRATE:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      BODY_LIMIT: ${BODY_LIMIT:-5mb}
+      SSRF_ALLOW_PRIVATE_NETWORK: ${SSRF_ALLOW_PRIVATE_NETWORK:-false}
+      RUNNER_WORKER_CONCURRENCY: ${RUNNER_WORKER_CONCURRENCY:-2}
+      PERF_WORKER_CONCURRENCY: ${PERF_WORKER_CONCURRENCY:-1}
+      UI_WEB_WORKER_CONCURRENCY: ${UI_WEB_WORKER_CONCURRENCY:-1}
+      UI_DESKTOP_WORKER_CONCURRENCY: ${UI_DESKTOP_WORKER_CONCURRENCY:-1}
+      K6_BIN: ${K6_BIN:-k6}
+      WINDOWS_AGENT_URL: ${WINDOWS_AGENT_URL:-http://127.0.0.1:8765}
+      WINDOWS_AGENT_TOKEN: ${WINDOWS_AGENT_TOKEN:-}
     ports:
       - '${SERVER_PORT:-3000}:3000'
     depends_on:
@@ -98,37 +138,44 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-
-  worker:
-    build:
-      context: ..
-      dockerfile: deploy/docker/worker.Dockerfile
-    environment:
-      NODE_ENV: production
-      DATABASE_URL: ${DATABASE_URL:-postgres://testmind:testmind@postgres:5432/testmind}
-      S3_ENDPOINT: ${S3_ENDPOINT:-http://rustfs:9000}
-      S3_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-rustfsadmin}
-      S3_SECRET_KEY: ${RUSTFS_SECRET_KEY:-rustfsadmin}
-      S3_BUCKET: ${S3_BUCKET:-testmind}
-      S3_REGION: ${S3_REGION:-us-east-1}
-      S3_FORCE_PATH_STYLE: 'true'
-      REDIS_URL: ${REDIS_URL:-redis://valkey:6379}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      rustfs:
-        condition: service_healthy
-      valkey:
-        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/healthz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
 
   web:
     build:
       context: ..
       dockerfile: deploy/docker/web.Dockerfile
+    restart: unless-stopped
     ports:
       - '${WEB_PORT:-8080}:80'
     depends_on:
-      - server
+      server:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1/ || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
 
 volumes:
   postgres_data:

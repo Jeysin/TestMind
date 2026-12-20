@@ -472,7 +472,7 @@ export class DefectsService {
 
     await this.assertEnvironment(projectId, input.environmentId ?? undefined);
     const subject =
-      caseRow && caseRow.method && caseRow.path
+      caseRow?.method && caseRow.path
         ? `${caseRow.method} ${caseRow.path}`
         : (caseRow?.name ?? '测试结果');
     let detail = '执行失败';

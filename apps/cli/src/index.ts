@@ -291,10 +291,10 @@ project
   .action(async () => {
     try {
       const result = await apiFetch<{
-        items: Array<{ id: string; name: string; status: string; role?: string }>;
+        items: Array<{ id: string; name: string; syncStatus?: string; role?: string }>;
       }>(loadConfig(), '/api/projects?page=1&pageSize=100');
       for (const item of result.items) {
-        console.log(`${item.id}\t${item.name}\t${item.status}\t${item.role ?? ''}`);
+        console.log(`${item.id}\t${item.name}\t${item.syncStatus ?? '-'}\t${item.role ?? ''}`);
       }
     } catch (error) {
       console.error((error as Error).message);
@@ -307,11 +307,16 @@ project
   .description('Create a project')
   .requiredOption('-n, --name <name>', 'Project name')
   .option('-d, --description <description>', 'Project description')
-  .action(async (options: { name: string; description?: string }) => {
+  .option('-r, --repo <repoUrl>', 'Git repository URL or local path')
+  .action(async (options: { name: string; description?: string; repo?: string }) => {
     try {
       const created = await apiFetch<{ id: string; name: string }>(loadConfig(), '/api/projects', {
         method: 'POST',
-        body: JSON.stringify({ name: options.name, description: options.description }),
+        body: JSON.stringify({
+          name: options.name,
+          description: options.description,
+          ...(options.repo ? { repoUrl: options.repo } : {}),
+        }),
       });
       console.log(`Created project ${created.name} (${created.id})`);
     } catch (error) {
@@ -465,6 +470,7 @@ program
   .option('-o, --output <file>', 'Output file path (defaults to stdout)')
   .option('--status <status>', 'Filter cases by status')
   .option('--tag <tag>', 'Filter cases by tag')
+  .option('--type <type>', 'Filter cases by type (api | ui_web | ui_desktop)')
   .option('--include-versions', 'Include case version history')
   .action(
     async (options: {
@@ -473,6 +479,7 @@ program
       output?: string;
       status?: string;
       tag?: string;
+      type?: string;
       includeVersions?: boolean;
     }) => {
       try {
@@ -482,6 +489,7 @@ program
         const params = new URLSearchParams({ format: options.format });
         if (options.status) params.set('status', options.status);
         if (options.tag) params.set('tag', options.tag);
+        if (options.type) params.set('type', options.type);
         if (options.includeVersions) params.set('includeVersions', 'true');
         const text = await apiFetchText(
           loadConfig(),

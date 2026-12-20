@@ -805,7 +805,7 @@ export class PerfService {
         })
         .where(and(eq(perfRuns.id, runId), ne(perfRuns.status, 'cancelled')));
     } finally {
-      if (tempDir && tempDir.includes('testmind-perf-')) {
+      if (tempDir?.includes('testmind-perf-')) {
         rmSync(tempDir, { recursive: true, force: true });
       }
     }
