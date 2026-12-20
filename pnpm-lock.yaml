@@ -254,6 +254,9 @@ importers:
       '@testmind/runner-perf':
         specifier: workspace:*
         version: link:../../packages/runner-perf
+      '@testmind/runner-ui-web':
+        specifier: workspace:*
+        version: link:../../packages/runner-ui-web
       '@testmind/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -448,7 +451,14 @@ importers:
         version: 5.1.2(@types/node@26.6.12)(vite@7.3.8(@types/node@26.6.12)(jiti@2.7.0)(less@4.9.1(supports-color@8.1.1))(lightningcss@1.33.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/runner-ui-web:
+    dependencies:
+      playwright:
+        specifier: ^1.66.1
+        version: 1.66.1
     devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
       typescript:
         specifier: ^7.1.2
         version: 7.1.2

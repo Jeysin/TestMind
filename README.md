@@ -6,7 +6,7 @@ TestMind 面向中小企业与独立开发者：连接代码仓库与接口定�
 
 ## 当前状态
 
-**M6（性能测试）已完成**：新增性能场景生成（AI / 确定性模板：冒烟、阶梯加压、峰值、稳定性；生成可查看/编辑的 k6 脚本与阈值；场景确认与版本管理）、`packages/runner-perf` 与 Perf Worker（独立 `perf` 队列与 k6 v2.x 子进程执行、最大 VU/时长限制、取消/重试、指标与趋势采集、摘要/原始结果/脚本上传 RustFS）、性能基线与对比（绑定场景版本与环境、待确认→激活→自动归档旧基线、退化/改善/持平判定与版本不一致提示）、带证据指标与置信度的 AI 解读，以及「性能测试」控制台与运行报告。下一步进入 **M7 Web UI/E2E 与自愈**，详见 [实施路线图](./docs/roadmap/0001-实施路线图.md)。
+**M7（Web UI/E2E 与自愈）已完成**：扩展 `test_cases` 支持 `ui_web` 语义步骤用例（role/name、label、placeholder、testid、text，不默认存 CSS）；AI 生成 Web 核心流程用例（可采集页面可访问性树作为上下文，未配置模型回退确定性 fixture）；`packages/runner-ui-web` 基于 Playwright（Chromium、BrowserContext 隔离）执行并上传截图、录屏、Trace 与失败快照（精简 DOM + 可访问性树 + 截图）；三层自愈（候选回退 → 可访问性树结构化重提取 → AI 语义候选 + 真实页面验证）与护栏（只修定位器，断言/步骤变更必须人工确认）；自愈建议接受/拒绝与 `UI_HEAL_AUTO_APPLY` 策略、连续自愈 flaky/需维护标记、自愈成功率与误修复率指标；项目「UI 自动化」控制台（UI 用例/运行记录/自愈建议/自愈记录/运行报告）。下一步进入 **M8 桌面端 UI 自动化与自愈**，详见 [实施路线图](./docs/roadmap/0001-实施路线图.md)。
 
 ## 文档导航
 
@@ -24,6 +24,7 @@ TestMind 面向中小企业与独立开发者：连接代码仓库与接口定�
 | 缺陷管理与回归闭环指南 | [docs/guides/0003-缺陷管理与回归闭环.md](./docs/guides/0003-缺陷管理与回归闭环.md) |
 | 变更感知与用例同步指南 | [docs/guides/0004-变更感知与用例同步.md](./docs/guides/0004-变更感知与用例同步.md) |
 | 性能测试与基线管理指南 | [docs/guides/0005-性能测试与基线管理.md](./docs/guides/0005-性能测试与基线管理.md) |
+| Web UI 自动化与自愈指南 | [docs/guides/0006-Web-UI自动化与自愈.md](./docs/guides/0006-Web-UI自动化与自愈.md) |
 | 架构决策记录（ADR） | [docs/adr/README.md](./docs/adr/README.md) |
 
 ## 仓库结构

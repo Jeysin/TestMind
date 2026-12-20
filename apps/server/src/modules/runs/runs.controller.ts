@@ -189,8 +189,9 @@ export class RunsController {
       z.object({
         status: z.string().optional(),
         suiteId: z.string().uuid().optional(),
+        type: z.string().optional(),
       }),
-      { status: query.status, suiteId: query.suiteId },
+      { status: query.status, suiteId: query.suiteId, type: query.type },
     );
     const result = await this.runs.listRuns(projectId, filters, page, pageSize, offset);
     return paginated(result.items, result.total, page, pageSize);

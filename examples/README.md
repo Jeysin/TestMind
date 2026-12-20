@@ -13,6 +13,7 @@
 | `sample-openapi/todo-api.yaml` | 示例 OpenAPI 3.1 规范（Todo 资源） |
 | `sample-openapi/bookstore-api.yaml` | 示例 OpenAPI 3.1 规范（Book / Order 资源） |
 | `sample-repo/` | 最小示例代码仓库（路由与数据模型） |
+| `sample-web-app/` | 零依赖示例 Web 应用（登录 + 待办 CRUD，支持 `normal` / `renamed` / `assert_changed` / `ai` 页面变体用于自愈演示） |
 | `golden/eval-set.json` | golden 评测集：最低用例数、覆盖率与场景要求 |
 
 ## 验证脚本

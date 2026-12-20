@@ -21,6 +21,7 @@ import { ProjectsModule } from './modules/projects/projects.module';
 import { RunsModule } from './modules/runs/runs.module';
 import { SecretsModule } from './modules/secrets/secrets.module';
 import { SystemModelModule } from './modules/system-model/system-model.module';
+import { UiModule } from './modules/ui/ui.module';
 import { UsersModule } from './modules/users/users.module';
 
 @Module({
@@ -42,6 +43,7 @@ import { UsersModule } from './modules/users/users.module';
     DefectsModule,
     ChangesModule,
     PerfModule,
+    UiModule,
     HealthModule,
   ],
   controllers: [AuditController],

@@ -28,6 +28,15 @@ export interface AppConfig {
   perfWorkerConcurrency: number;
   perfInProcess: boolean;
   perfBaselineTolerance: number;
+  uiHealAutoApply: 'manual' | 'high_confidence';
+  uiHealConfidenceThreshold: number;
+  uiFlakyHealThreshold: number;
+  uiMaintenanceHealThreshold: number;
+  uiCaseTimeoutMs: number;
+  uiStepTimeoutMs: number;
+  uiRecordVideo: boolean;
+  uiTrace: boolean;
+  uiWebWorkerConcurrency: number;
 }
 
 export function getDatabaseUrl(): string {
@@ -71,5 +80,15 @@ export function loadConfig(): AppConfig {
     perfWorkerConcurrency: Number(process.env.PERF_WORKER_CONCURRENCY ?? 1),
     perfInProcess: process.env.PERF_INPROCESS === 'true',
     perfBaselineTolerance: Number(process.env.PERF_BASELINE_TOLERANCE ?? 0.1),
+    uiHealAutoApply:
+      process.env.UI_HEAL_AUTO_APPLY === 'high_confidence' ? 'high_confidence' : 'manual',
+    uiHealConfidenceThreshold: Number(process.env.UI_HEAL_CONFIDENCE_THRESHOLD ?? 0.8),
+    uiFlakyHealThreshold: Number(process.env.UI_FLAKY_HEAL_THRESHOLD ?? 2),
+    uiMaintenanceHealThreshold: Number(process.env.UI_MAINTENANCE_HEAL_THRESHOLD ?? 3),
+    uiCaseTimeoutMs: Number(process.env.UI_CASE_TIMEOUT_MS ?? 45000),
+    uiStepTimeoutMs: Number(process.env.UI_STEP_TIMEOUT_MS ?? 10000),
+    uiRecordVideo: process.env.UI_RECORD_VIDEO !== 'false',
+    uiTrace: process.env.UI_TRACE !== 'false',
+    uiWebWorkerConcurrency: Number(process.env.UI_WEB_WORKER_CONCURRENCY ?? 1),
   };
 }

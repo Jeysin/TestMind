@@ -23,6 +23,7 @@
     "@testmind/core": "workspace:*",
     "@testmind/runner-api": "workspace:*",
     "@testmind/runner-perf": "workspace:*",
+    "@testmind/runner-ui-web": "workspace:*",
     "@testmind/shared": "workspace:*",
     "bullmq": "^6.9.0",
     "drizzle-orm": "^0.45.4",

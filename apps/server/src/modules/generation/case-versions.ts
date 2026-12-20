@@ -10,6 +10,8 @@ export const CASE_SNAPSHOT_FIELDS = [
   'tags',
   'scripts',
   'extractions',
+  'steps',
+  'platform',
   'source',
   'confidence',
   'assertionStrength',

@@ -9,7 +9,7 @@ import {
   type RunnerVariable,
   snapshotForArtifact,
 } from '@testmind/runner-api';
-import { QUEUE_NAMES, uuidv7 } from '@testmind/shared';
+import { QUEUE_NAMES, type QueueName, uuidv7 } from '@testmind/shared';
 import { and, asc, count, desc, eq, getTableColumns, inArray, isNull, ne, or } from 'drizzle-orm';
 import { conflict, notFound, validationError } from '../../common/errors';
 import { loadConfig } from '../../config';
@@ -30,6 +30,7 @@ import { QueueService } from '../../infra/queue/queue.service';
 import { OBJECT_STORAGE, type ObjectStorage } from '../../infra/storage/object-storage';
 import { logger } from '../../logger';
 import { SystemModelService } from '../system-model/system-model.service';
+import { type UiExecutionOutcome, UiWebExecutorService } from '../ui/ui-web-executor.service';
 import {
   type AssertionLike,
   buildFailureReasons,
@@ -70,6 +71,7 @@ export interface CreateRunInput {
 export interface RunFilters {
   status?: string;
   suiteId?: string;
+  type?: string;
 }
 
 function toRunnerCase(row: CaseRow): RunnerCase {
@@ -97,6 +99,7 @@ export class RunsService {
     private readonly queue: QueueService,
     private readonly systemModel: SystemModelService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly uiWeb: UiWebExecutorService,
   ) {}
 
   // ---------- Suites ----------
@@ -312,6 +315,9 @@ export class RunsService {
     const retries = input.retries ?? 0;
 
     const runId = uuidv7();
+    const hasUiCase = orderedIds.some((id) => runnable.get(id)?.type === 'ui_web');
+    const allUiCases = orderedIds.every((id) => runnable.get(id)?.type === 'ui_web');
+    const runType = suite ? 'suite' : allUiCases ? 'ui' : 'adhoc';
     const [run] = await this.db.db
       .insert(testRuns)
       .values({
@@ -322,7 +328,7 @@ export class RunsService {
         dataSetId: dataSet?.id ?? null,
         caseIds: orderedIds,
         name: input.name?.trim() || `${suite?.name ?? '自定义用例'} 运行`,
-        type: suite ? 'suite' : 'adhoc',
+        type: runType,
         trigger: input.trigger ?? 'manual',
         status: 'queued',
         stats: {
@@ -342,11 +348,11 @@ export class RunsService {
       })
       .returning();
 
-    await this.scheduleRun(runId);
+    await this.scheduleRun(runId, hasUiCase ? QUEUE_NAMES.uiWeb : QUEUE_NAMES.api);
     return run;
   }
 
-  async scheduleRun(runId: string): Promise<void> {
+  async scheduleRun(runId: string, queueName: QueueName = QUEUE_NAMES.api): Promise<void> {
     if (this.config.runnerInProcess) {
       setImmediate(() => {
         void this.executeRun(runId).catch((error) => {
@@ -355,23 +361,25 @@ export class RunsService {
       });
       return;
     }
+    const isUi = queueName === QUEUE_NAMES.uiWeb;
+    const jobName = isUi ? 'execute-ui-run' : 'execute-api-run';
     try {
       await this.queue.add(
-        QUEUE_NAMES.api,
-        'execute-api-run',
+        queueName,
+        jobName,
         { runId },
         {
-          jobId: `api-run-${runId}`,
+          jobId: `${isUi ? 'ui' : 'api'}-run-${runId}`,
           attempts: 1,
           removeOnComplete: 500,
           removeOnFail: 1000,
         },
       );
     } catch (error) {
-      logger.warn({ err: error, runId }, 'failed to enqueue api run; executing in-process');
+      logger.warn({ err: error, runId }, 'failed to enqueue run; executing in-process');
       setImmediate(() => {
         void this.executeRun(runId).catch((err) => {
-          logger.error({ err, runId }, 'fallback api run crashed');
+          logger.error({ err, runId }, 'fallback run crashed');
         });
       });
     }
@@ -412,13 +420,47 @@ export class RunsService {
     return row?.status === 'cancelled';
   }
 
-  private async updateCaseStats(row: CaseRow, result: ExecutionResult): Promise<void> {
+  private async updateCaseStats(
+    row: CaseRow,
+    result: ExecutionResult,
+    healed = false,
+  ): Promise<void> {
     const runCount = row.runCount + 1;
     const passCount = row.passCount + (result.status === 'passed' ? 1 : 0);
     const avgDurationMs = (row.avgDurationMs * row.runCount + result.durationMs) / runCount;
     const stabilityScore = passCount / runCount;
     const now = new Date();
     const lastVerifiedAt = result.status === 'passed' ? now : row.lastVerifiedAt;
+    let healCount = row.healCount;
+    let consecutiveHealCount = row.consecutiveHealCount;
+    let uiHealthStatus = row.uiHealthStatus;
+    let lastHealedAt = row.lastHealedAt;
+    const uiStats: Partial<{
+      healCount: number;
+      consecutiveHealCount: number;
+      uiHealthStatus: string;
+      lastHealedAt: Date | null;
+    }> = {};
+    if (row.type === 'ui_web') {
+      const healedPassed = healed && result.status === 'passed';
+      if (healedPassed) {
+        healCount += 1;
+        consecutiveHealCount += 1;
+        lastHealedAt = now;
+      } else if (result.status === 'passed') {
+        consecutiveHealCount = 0;
+      }
+      uiHealthStatus =
+        consecutiveHealCount >= this.config.uiMaintenanceHealThreshold
+          ? 'needs_maintenance'
+          : consecutiveHealCount >= this.config.uiFlakyHealThreshold
+            ? 'flaky'
+            : 'healthy';
+      uiStats.healCount = healCount;
+      uiStats.consecutiveHealCount = consecutiveHealCount;
+      uiStats.uiHealthStatus = uiHealthStatus;
+      uiStats.lastHealedAt = lastHealedAt;
+    }
     await this.db.db
       .update(testCases)
       .set({
@@ -428,6 +470,7 @@ export class RunsService {
         stabilityScore,
         lastRunStatus: result.status,
         lastVerifiedAt,
+        ...uiStats,
         updatedAt: now,
       })
       .where(eq(testCases.id, row.id));
@@ -437,6 +480,12 @@ export class RunsService {
     row.stabilityScore = stabilityScore;
     row.lastRunStatus = result.status;
     row.lastVerifiedAt = lastVerifiedAt;
+    if (row.type === 'ui_web') {
+      row.healCount = healCount;
+      row.consecutiveHealCount = consecutiveHealCount;
+      row.uiHealthStatus = uiHealthStatus;
+      row.lastHealedAt = lastHealedAt;
+    }
   }
 
   async executeRun(runId: string): Promise<void> {
@@ -517,19 +566,42 @@ export class RunsService {
             cancelled = true;
             break;
           }
-          const result = await executeApiCase({
-            case: toRunnerCase(testCase),
-            environment: {
-              baseUrl: environment.baseUrl,
-              variables: environment.variables ?? {},
-            },
-            secrets: secretValues,
-            datasetRow: iterationRows[iteration],
-            extraVariables: sharedVariables,
-            timeoutMs,
-            retries,
-            allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
-          });
+          const resultId = uuidv7();
+          let result: ExecutionResult;
+          let uiOutcome: UiExecutionOutcome | null = null;
+          if (testCase.type === 'ui_web') {
+            uiOutcome = await this.uiWeb.executeCase({
+              projectId: run.projectId,
+              runId,
+              resultId,
+              caseRow: testCase,
+              environment,
+              userId: run.createdBy,
+            });
+            result = {
+              status: uiOutcome.status,
+              durationMs: uiOutcome.durationMs,
+              request: uiOutcome.request,
+              response: uiOutcome.response as unknown as ExecutionResult['response'],
+              assertions: uiOutcome.assertions as unknown as ExecutionResult['assertions'],
+              ...(uiOutcome.error ? { error: uiOutcome.error } : {}),
+              extractedVariables: {},
+            };
+          } else {
+            result = await executeApiCase({
+              case: toRunnerCase(testCase),
+              environment: {
+                baseUrl: environment.baseUrl,
+                variables: environment.variables ?? {},
+              },
+              secrets: secretValues,
+              datasetRow: iterationRows[iteration],
+              extraVariables: sharedVariables,
+              timeoutMs,
+              retries,
+              allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
+            });
+          }
           completed += 1;
           totalDuration += result.durationMs;
           if (result.status === 'passed') passed += 1;
@@ -542,8 +614,7 @@ export class RunsService {
           });
           Object.assign(sharedVariables, result.extractedVariables);
 
-          const resultId = uuidv7();
-          const artifacts: Record<string, unknown> = {};
+          const artifacts: Record<string, unknown> = { ...(uiOutcome?.artifacts ?? {}) };
           try {
             const key = `projects/${run.projectId}/runs/${runId}/results/${resultId}.json`;
             await this.storage.put(
@@ -571,9 +642,11 @@ export class RunsService {
             assertionResults: result.assertions as unknown[],
             error: result.error ?? null,
             artifacts,
+            healed: uiOutcome?.healed ?? false,
+            healRecords: (uiOutcome?.healRecords ?? []) as unknown[],
           });
 
-          await this.updateCaseStats(testCase, result);
+          await this.updateCaseStats(testCase, result, uiOutcome?.healed ?? false);
 
           latestStats = {
             ...latestStats,
@@ -673,6 +746,7 @@ export class RunsService {
     const conditions = [eq(testRuns.projectId, projectId)];
     if (filters.status) conditions.push(eq(testRuns.status, filters.status));
     if (filters.suiteId) conditions.push(eq(testRuns.suiteId, filters.suiteId));
+    if (filters.type) conditions.push(eq(testRuns.type, filters.type));
     const where = and(...conditions);
     const [totalRow] = await this.db.db.select({ value: count() }).from(testRuns).where(where);
     const items = await this.db.db
@@ -792,12 +866,15 @@ export class RunsService {
         assertionResults: testResults.assertionResults,
         error: testResults.error,
         artifacts: testResults.artifacts,
+        healed: testResults.healed,
+        healRecords: testResults.healRecords,
         executedAt: testResults.executedAt,
         caseName: testCases.name,
         caseMethod: testCases.method,
         casePath: testCases.path,
         caseScenario: testCases.scenario,
         caseTags: testCases.tags,
+        caseType: testCases.type,
       })
       .from(testResults)
       .leftJoin(testCases, eq(testResults.caseId, testCases.id))
@@ -820,6 +897,7 @@ export class RunsService {
         id: row.id,
         caseId: row.caseId,
         caseName: row.caseName ?? '(已删除用例)',
+        type: row.caseType ?? 'api',
         method: row.caseMethod ?? '',
         path: row.casePath ?? '',
         scenario: row.caseScenario ?? '',
@@ -831,6 +909,17 @@ export class RunsService {
         error: row.error,
         assertions,
         failedAssertions: assertions.filter((item) => item.passed === false),
+        healed: row.healed,
+        healRecords: row.healRecords,
+        steps: Array.isArray((row.responseSnapshot as { steps?: unknown })?.steps)
+          ? ((row.responseSnapshot as { steps?: unknown[] }).steps ?? [])
+          : [],
+        snapshot: (row.responseSnapshot as { snapshot?: unknown })?.snapshot ?? null,
+        reviewSuggestions: Array.isArray(
+          (row.responseSnapshot as { reviewSuggestions?: unknown })?.reviewSuggestions,
+        )
+          ? ((row.responseSnapshot as { reviewSuggestions?: unknown[] }).reviewSuggestions ?? [])
+          : [],
         request: row.requestSnapshot,
         response: row.responseSnapshot,
         artifacts: row.artifacts,

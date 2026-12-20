@@ -7,6 +7,8 @@ export const PROMPT_VERSIONS = {
   updateProposal: 'v1',
   perfScenario: 'v1',
   perfInterpretation: 'v1',
+  uiCases: 'v1',
+  uiHeal: 'v1',
 } as const;
 
 export function buildTestPlanMessages(context: SystemContext): ChatMessage[] {
@@ -158,6 +160,88 @@ Rules:
 - stages durations use s/m format (e.g. "10s", "1m"); total duration and max target VU must stay within the given limits.
 - thresholds must be realistic for the selected endpoints; errorRate is between 0 and 1.
 - rationale must explain endpoint selection, load shape and thresholds.
+- Do not include markdown fences.`;
+  const user = JSON.stringify(input, null, 2);
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
+export function buildUiCasesMessages(input: {
+  context: Record<string, unknown>;
+  environment?: { baseUrl?: string } | null;
+  pageContext?: {
+    url: string;
+    title: string;
+    ariaSnapshot: string;
+    domSnippet?: string;
+  } | null;
+  prompt?: string;
+  existingCases?: string[];
+}): ChatMessage[] {
+  const system = `You are a senior web UI test engineer. Generate executable end-to-end web UI test cases for core user journeys (login, core CRUD, critical path) based on the API system model and the optional live page accessibility snapshot.
+Return JSON only with this shape:
+{
+  "cases": [
+    {
+      "name": string,
+      "description": string,
+      "path": string,
+      "scenario": "login" | "crud" | "critical_path" | "smoke",
+      "steps": [
+        { "action": "goto", "path": "/login", "description": string },
+        { "action": "fill", "description": string, "target": { "strategy": "label", "value": "邮箱" }, "value": "{{email}}" },
+        { "action": "click", "description": string, "target": { "strategy": "role", "role": "button", "name": "登录" } },
+        { "action": "assertText", "description": string, "target": { "strategy": "role", "role": "heading", "name": "待办事项" }, "expected": "待办事项" }
+      ],
+      "variables": { "email": "demo@example.com" },
+      "confidence": number,
+      "rationale": string
+    }
+  ]
+}
+Rules:
+- Only use these actions: goto, click, fill, select, press, check, uncheck, hover, waitFor, assertVisible, assertHidden, assertText, assertValue, assertUrl, assertEnabled.
+- Use semantic locators ONLY: {"strategy":"role","role":"button","name":"登录"} or {"strategy":"label","value":"邮箱"} or {"strategy":"placeholder","value":"添加待办"} or {"strategy":"text","value":"..."} or {"strategy":"testid","value":"..."}. NEVER use css or xpath selectors.
+- When pageContext.ariaSnapshot is provided, prefer the exact accessible role and name from that snapshot.
+- Every case must include at least one explicit assertion step (assertText / assertVisible / assertUrl / assertValue).
+- Variables referenced as {{name}} must be declared in variables.
+- Keep each case focused on one core journey and avoid duplicating existingCases.
+- Do not include markdown fences.`;
+  const user = JSON.stringify(input, null, 2);
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
+export function buildUiHealMessages(input: {
+  step: Record<string, unknown>;
+  action: string;
+  description?: string;
+  pageUrl: string;
+  pageTitle: string;
+  ariaSnapshot: string;
+  domSnippet: string;
+  previousAttempts: Array<Record<string, unknown>>;
+}): ChatMessage[] {
+  const system = `You are a senior web UI test engineer performing semantic locator self-healing. A step failed to locate its element, and you must propose candidate locators for the SAME step intent using the live accessibility snapshot.
+Return JSON only with this shape:
+{
+  "candidates": [
+    { "locator": { "strategy": "role", "role": "button", "name": "登录系统" }, "confidence": number, "reason": string }
+  ],
+  "requiresAssertionChange": boolean,
+  "requiresStepChange": boolean,
+  "note": string
+}
+Rules:
+- Propose locators ONLY for the same user action/assertion intent; never change the step action or business flow.
+- Allowed locator strategies: role (with role + name), label, placeholder, text, testid. NEVER propose css or xpath.
+- Choose the most specific accessible locator that uniquely identifies the element in the ariaSnapshot; copy role and name exactly as shown in the snapshot.
+- Confidence must be between 0 and 1; use <= 0.7 when uncertain.
+- If the element appears to be gone, or the page content/logic changed such that the assertion expected value or the step itself must change, set requiresAssertionChange or requiresStepChange to true, return an empty candidates array, and explain in note. Those changes require human review and must not be applied automatically.
 - Do not include markdown fences.`;
   const user = JSON.stringify(input, null, 2);
   return [

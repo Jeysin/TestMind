@@ -18,6 +18,7 @@ import { SuitesTab } from './SuitesTab';
 import { SystemModelTab } from './SystemModelTab';
 import { TestCasesTab } from './TestCasesTab';
 import { TestPlansTab } from './TestPlansTab';
+import { UiTab } from './UiTab';
 
 export default function ProjectDetailPage() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -138,6 +139,11 @@ export default function ProjectDetailPage() {
             key: 'perf',
             label: '性能测试',
             children: <PerfTab projectId={projectId} role={role} />,
+          },
+          {
+            key: 'ui',
+            label: 'UI 自动化',
+            children: <UiTab projectId={projectId} role={role} />,
           },
           {
             key: 'models',

@@ -140,6 +140,17 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   return payload as T;
 }
 
+export async function apiFetchBlob(path: string): Promise<Blob> {
+  const token = getAccessToken();
+  const response = await fetch(`${API_BASE}/api${path}`, {
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    throw new Error(`Request failed with status ${response.status}`);
+  }
+  return response.blob();
+}
+
 export async function apiDownload(path: string): Promise<string> {
   const token = getAccessToken();
   const response = await fetch(`${API_BASE}/api${path}`, {

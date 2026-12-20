@@ -9,6 +9,7 @@ import { RunsService } from './runs.service';
 @Injectable()
 export class RunWorkerService implements OnModuleInit, OnModuleDestroy {
   private worker?: Worker;
+  private uiWebWorker?: Worker;
 
   constructor(
     private readonly queue: QueueService,
@@ -39,9 +40,32 @@ export class RunWorkerService implements OnModuleInit, OnModuleDestroy {
       Number.isFinite(concurrency) && concurrency > 0 ? concurrency : 2,
     );
     logger.info({ queue: QUEUE_NAMES.api, concurrency }, 'api run worker started');
+
+    if (process.env.UI_WEB_WORKER_DISABLED !== 'true') {
+      const uiConcurrency = Number.isFinite(config.uiWebWorkerConcurrency)
+        ? Math.max(1, config.uiWebWorkerConcurrency)
+        : 1;
+      this.uiWebWorker = this.queue.createWorker(
+        QUEUE_NAMES.uiWeb,
+        async (job) => {
+          if (job.name !== 'execute-ui-run') return;
+          const runId = (job.data as { runId?: string }).runId;
+          if (!runId) return;
+          await this.runs.executeRun(runId);
+        },
+        uiConcurrency,
+      );
+      logger.info(
+        { queue: QUEUE_NAMES.uiWeb, concurrency: uiConcurrency },
+        'ui-web worker started',
+      );
+    } else {
+      logger.info('ui-web worker disabled (UI_WEB_WORKER_DISABLED=true)');
+    }
   }
 
   async onModuleDestroy(): Promise<void> {
+    await this.uiWebWorker?.close().catch(() => undefined);
     await this.worker?.close().catch(() => undefined);
   }
 }

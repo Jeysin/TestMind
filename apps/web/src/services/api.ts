@@ -1,4 +1,10 @@
-import { apiDownload, apiRequest, type SessionTokens, type SessionUser } from './http';
+import {
+  apiDownload,
+  apiFetchBlob,
+  apiRequest,
+  type SessionTokens,
+  type SessionUser,
+} from './http';
 
 export type { SessionTokens, SessionUser };
 
@@ -563,6 +569,7 @@ export interface RunResult {
   id: string;
   caseId: string | null;
   caseName: string;
+  type?: string;
   method: string;
   path: string;
   scenario: string;
@@ -574,6 +581,11 @@ export interface RunResult {
   error: string | null;
   assertions: AssertionResultView[];
   failedAssertions: AssertionResultView[];
+  healed?: boolean;
+  healRecords?: UiHealRecordView[];
+  steps?: UiStepResultView[];
+  snapshot?: UiSnapshotView | null;
+  reviewSuggestions?: UiReviewSuggestionView[];
   request: Record<string, unknown>;
   response: Record<string, unknown>;
   artifacts: Record<string, unknown>;
@@ -1069,7 +1081,13 @@ export const dataSetsApi = {
 export const runsApi = {
   list: (
     projectId: string,
-    filters: { status?: string; suiteId?: string; page?: number; pageSize?: number } = {},
+    filters: {
+      status?: string;
+      suiteId?: string;
+      type?: string;
+      page?: number;
+      pageSize?: number;
+    } = {},
   ) => {
     const params = new URLSearchParams({
       page: String(filters.page ?? 1),
@@ -1077,6 +1095,7 @@ export const runsApi = {
     });
     if (filters.status) params.set('status', filters.status);
     if (filters.suiteId) params.set('suiteId', filters.suiteId);
+    if (filters.type) params.set('type', filters.type);
     return apiRequest<Paginated<TestRun>>(`/projects/${projectId}/runs?${params.toString()}`);
   },
   create: (
@@ -1671,6 +1690,354 @@ export const perfApi = {
     apiRequest<PerfBaseline>(`/projects/${projectId}/perf/baselines/${baselineId}/archive`, {
       method: 'POST',
     }),
+};
+
+export interface UiLocatorView {
+  strategy: string;
+  role?: string;
+  name?: string;
+  value?: string;
+  exact?: boolean;
+  level?: number;
+  nth?: number;
+}
+
+export interface UiStepView {
+  id?: string;
+  action: string;
+  description?: string;
+  path?: string;
+  target?: UiLocatorView;
+  fallbacks?: UiLocatorView[];
+  value?: string;
+  expected?: string;
+  match?: 'exact' | 'contains';
+  timeoutMs?: number;
+}
+
+export interface UiHealVerificationView {
+  unique?: boolean;
+  visible?: boolean;
+  actionable?: boolean;
+  actionSucceeded?: boolean;
+}
+
+export interface UiHealAttemptView {
+  layer: number;
+  status: string;
+  locator?: UiLocatorView | null;
+  confidence?: number;
+  reason?: string;
+}
+
+export interface UiHealRecordView {
+  stepIndex: number;
+  stepAction: string;
+  layer: number;
+  status: 'healed' | 'failed' | 'blocked';
+  kind?: string;
+  oldLocator?: UiLocatorView | null;
+  newLocator?: UiLocatorView | null;
+  confidence: number;
+  reason?: string;
+  guardrail?: string;
+  strategyDetail?: string;
+  verification?: UiHealVerificationView;
+  durationMs: number;
+  snapshotKey?: string;
+  ariaKey?: string;
+  domKey?: string;
+  screenshotKey?: string;
+  provider?: string;
+  model?: string;
+  promptVersion?: string;
+  attempts?: UiHealAttemptView[];
+}
+
+export interface UiStepResultView {
+  index: number;
+  action: string;
+  description?: string;
+  status: string;
+  durationMs: number;
+  target?: UiLocatorView | null;
+  effectiveLocator?: UiLocatorView | null;
+  value?: string;
+  expected?: string | null;
+  actual?: string | null;
+  healed?: boolean;
+  healLayer?: number | null;
+  error?: string | null;
+  screenshotKey?: string | null;
+}
+
+export interface UiSnapshotView {
+  url?: string;
+  title?: string;
+  screenshotKey?: string | null;
+  ariaKey?: string | null;
+  domKey?: string | null;
+}
+
+export interface UiReviewSuggestionView {
+  stepIndex: number;
+  kind: 'assertion' | 'step' | string;
+  reason: string;
+  detail?: string;
+  currentValue?: string;
+  suggestedValue?: string;
+  locator?: UiLocatorView | null;
+  confidence?: number;
+  provider?: string;
+  model?: string;
+}
+
+export interface UiCaseItem {
+  id: string;
+  projectId: string;
+  type: string;
+  name: string;
+  description: string;
+  method: string;
+  path: string;
+  scenario: string;
+  steps: UiStepView[];
+  platform: string;
+  request: {
+    variables?: Record<string, string>;
+    rationale?: string;
+    [key: string]: unknown;
+  };
+  status: string;
+  version: number;
+  source: string;
+  confidence: number;
+  tags: string[];
+  runCount: number;
+  passCount: number;
+  lastRunStatus: string | null;
+  lastVerifiedAt: string | null;
+  healCount: number;
+  consecutiveHealCount: number;
+  uiHealthStatus: string;
+  lastHealedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  versions?: Array<{
+    id?: string;
+    version: number;
+    changeSummary: string;
+    createdAt: string;
+  }>;
+}
+
+export interface UiCaseGenerateResult {
+  items: UiCaseItem[];
+  source: 'ai' | 'fixture' | string;
+  provider: string;
+  model: string;
+  promptVersion: string;
+  pageContextUsed: boolean;
+  warnings: string[];
+}
+
+export interface UiHealProposal {
+  id: string;
+  projectId: string;
+  caseId: string | null;
+  caseName?: string | null;
+  casePath?: string | null;
+  caseVersion: number;
+  runId: string | null;
+  resultId: string | null;
+  healEventId: string | null;
+  kind: 'locator' | 'assertion' | 'step' | string;
+  status: 'pending' | 'applied' | 'rejected' | string;
+  stepIndex: number;
+  stepAction: string;
+  title: string;
+  rationale: string;
+  confidence: number;
+  layer: number;
+  oldLocator: UiLocatorView | null;
+  newLocator: UiLocatorView | null;
+  proposedChange: Record<string, unknown>;
+  snapshotKey: string;
+  verified: boolean;
+  autoApplied: boolean;
+  provider: string;
+  model: string;
+  appliedCaseId: string | null;
+  appliedVersion: number | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  reviewNote: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UiHealEventItem {
+  id: string;
+  projectId: string;
+  runId: string | null;
+  resultId: string | null;
+  caseId: string | null;
+  caseVersion: number;
+  stepIndex: number;
+  stepAction: string;
+  layer: number;
+  status: string;
+  kind: string;
+  oldLocator: UiLocatorView | null;
+  newLocator: UiLocatorView | null;
+  confidence: number;
+  reason: string;
+  guardrail: string;
+  strategyDetail: string;
+  verification: UiHealVerificationView & Record<string, unknown>;
+  attempts: UiHealAttemptView[];
+  snapshotKey: string;
+  ariaKey: string;
+  domKey: string;
+  screenshotKey: string;
+  provider: string;
+  model: string;
+  promptVersion: string;
+  durationMs: number;
+  createdAt: string;
+}
+
+export interface UiMetrics {
+  uiCaseCount: number;
+  healAttempts: number;
+  healedEvents: number;
+  failedHealEvents: number;
+  blockedEvents: number;
+  guardrailBlocked: number;
+  healSuccessRate: number;
+  healedResults: number;
+  failedAfterHeal: number;
+  rejectedLocatorProposals: number;
+  misRepairRate: number;
+  avgHealDurationMs: number;
+  byLayer: { layer1: number; layer2: number; layer3: number };
+  flakyCases: number;
+  needsMaintenanceCases: number;
+  pendingProposals: number;
+  autoAppliedProposals: number;
+  autoApplyPolicy: string;
+}
+
+export const uiApi = {
+  generateCases: (
+    projectId: string,
+    body: {
+      name?: string;
+      description?: string;
+      prompt?: string;
+      environmentId?: string;
+      includePageContext?: boolean;
+    } = {},
+  ) =>
+    apiRequest<UiCaseGenerateResult>(`/projects/${projectId}/ui/cases/generate`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  listCases: (
+    projectId: string,
+    filters: { status?: string; scenario?: string; q?: string } = {},
+  ) => {
+    const params = new URLSearchParams();
+    if (filters.status) params.set('status', filters.status);
+    if (filters.scenario) params.set('scenario', filters.scenario);
+    if (filters.q) params.set('q', filters.q);
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return apiRequest<{ items: UiCaseItem[] }>(`/projects/${projectId}/ui/cases${suffix}`);
+  },
+  getCase: (projectId: string, caseId: string) =>
+    apiRequest<UiCaseItem>(`/projects/${projectId}/ui/cases/${caseId}`),
+  createCase: (
+    projectId: string,
+    body: {
+      name: string;
+      description?: string;
+      path?: string;
+      scenario?: string;
+      steps: UiStepView[];
+      variables?: Record<string, string>;
+      tags?: string[];
+    },
+  ) =>
+    apiRequest<UiCaseItem>(`/projects/${projectId}/ui/cases`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateCase: (
+    projectId: string,
+    caseId: string,
+    body: Partial<{
+      name: string;
+      description: string;
+      path: string;
+      scenario: string;
+      steps: UiStepView[];
+      variables: Record<string, string>;
+      tags: string[];
+      changeSummary: string;
+    }>,
+  ) =>
+    apiRequest<UiCaseItem>(`/projects/${projectId}/ui/cases/${caseId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  approveCase: (projectId: string, caseId: string) =>
+    apiRequest<UiCaseItem>(`/projects/${projectId}/ui/cases/${caseId}/approve`, { method: 'POST' }),
+  archiveCase: (projectId: string, caseId: string) =>
+    apiRequest<UiCaseItem>(`/projects/${projectId}/ui/cases/${caseId}/archive`, { method: 'POST' }),
+  deleteCase: (projectId: string, caseId: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/ui/cases/${caseId}`, { method: 'DELETE' }),
+  listProposals: (
+    projectId: string,
+    filters: { status?: string; kind?: string; caseId?: string } = {},
+  ) => {
+    const params = new URLSearchParams();
+    if (filters.status) params.set('status', filters.status);
+    if (filters.kind) params.set('kind', filters.kind);
+    if (filters.caseId) params.set('caseId', filters.caseId);
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return apiRequest<{ items: UiHealProposal[] }>(`/projects/${projectId}/ui/proposals${suffix}`);
+  },
+  acceptProposal: (projectId: string, proposalId: string, note?: string) =>
+    apiRequest<{ proposal: UiHealProposal; case: UiCaseItem }>(
+      `/projects/${projectId}/ui/proposals/${proposalId}/accept`,
+      { method: 'POST', body: JSON.stringify({ ...(note ? { note } : {}) }) },
+    ),
+  rejectProposal: (projectId: string, proposalId: string, note?: string) =>
+    apiRequest<UiHealProposal>(`/projects/${projectId}/ui/proposals/${proposalId}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ ...(note ? { note } : {}) }),
+    }),
+  listHealEvents: (
+    projectId: string,
+    filters: { runId?: string; caseId?: string; status?: string; limit?: number } = {},
+  ) => {
+    const params = new URLSearchParams();
+    if (filters.runId) params.set('runId', filters.runId);
+    if (filters.caseId) params.set('caseId', filters.caseId);
+    if (filters.status) params.set('status', filters.status);
+    if (filters.limit) params.set('limit', String(filters.limit));
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return apiRequest<{ items: UiHealEventItem[] }>(
+      `/projects/${projectId}/ui/heal-events${suffix}`,
+    );
+  },
+  metrics: (projectId: string) => apiRequest<UiMetrics>(`/projects/${projectId}/ui/metrics`),
+  resultArtifactBlob: (projectId: string, resultId: string, artifact: string) =>
+    apiFetchBlob(
+      `/projects/${projectId}/ui/results/${resultId}/artifacts/${encodeURIComponent(artifact)}`,
+    ),
+  artifactBlobByKey: (projectId: string, key: string) =>
+    apiFetchBlob(`/projects/${projectId}/ui/artifact?key=${encodeURIComponent(key)}`),
 };
 
 export const defectsApi = {
