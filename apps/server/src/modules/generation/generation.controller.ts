@@ -68,6 +68,7 @@ const updateCaseSchema = z.object({
     .optional(),
   extractions: z.array(z.record(z.string(), z.unknown())).optional(),
   changeSummary: z.string().max(500).optional(),
+  planId: z.string().uuid().nullable().optional(),
 });
 
 const rollbackSchema = z.object({
@@ -356,6 +357,7 @@ export class AssetsController {
         format: z.enum(['json', 'yaml']).optional(),
         status: z.string().optional(),
         tag: z.string().optional(),
+        type: z.string().optional(),
         includeVersions: z
           .union([z.boolean(), z.string()])
           .optional()
@@ -365,6 +367,7 @@ export class AssetsController {
         format: query.format,
         status: query.status,
         tag: query.tag,
+        type: query.type,
         includeVersions: query.includeVersions,
       },
     );
@@ -372,6 +375,7 @@ export class AssetsController {
       format: input.format ?? 'json',
       ...(input.status ? { status: input.status } : {}),
       ...(input.tag ? { tag: input.tag } : {}),
+      ...(input.type ? { type: input.type } : {}),
       ...(input.includeVersions ? { includeVersions: true } : {}),
     });
     res.setHeader('content-type', result.contentType);

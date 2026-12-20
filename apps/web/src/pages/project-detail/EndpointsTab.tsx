@@ -105,7 +105,7 @@ export function EndpointsTab({
             </Button>
             {onNavigateTab && (
               <Button size="small" onClick={() => onNavigateTab('test-cases')}>
-                查看接口用例
+                查看测试用例
               </Button>
             )}
           </Space>

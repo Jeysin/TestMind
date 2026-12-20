@@ -68,6 +68,7 @@ export interface CaseUpdateInput {
   scripts?: { pre?: string; post?: string };
   extractions?: Array<Record<string, unknown>>;
   changeSummary?: string;
+  planId?: string | null;
 }
 
 export interface CaseFilters {
@@ -748,6 +749,7 @@ export class GenerationService {
         durationMs: testResults.durationMs,
         iteration: testResults.iteration,
         error: testResults.error,
+        healed: testResults.healed,
         assertionResults: testResults.assertionResults,
         executedAt: testResults.executedAt,
         runName: testRuns.name,
@@ -764,6 +766,10 @@ export class GenerationService {
   async updateCase(projectId: string, caseId: string, input: CaseUpdateInput, userId?: string) {
     const existing = await this.getCase(projectId, caseId);
     await this.ensureBaselineVersion(existing);
+    if (input.planId) {
+      await this.getPlan(projectId, input.planId);
+    }
+    const planChanged = input.planId !== undefined && input.planId !== existing.planId;
     const strength = input.assertions
       ? assertionStrength(input.assertions as unknown as ApiAssertion[])
       : undefined;
@@ -781,6 +787,7 @@ export class GenerationService {
       ...(input.scripts !== undefined ? { scripts: input.scripts } : {}),
       ...(input.extractions !== undefined ? { extractions: input.extractions } : {}),
       ...(strength !== undefined ? { assertionStrength: strength } : {}),
+      ...(input.planId !== undefined ? { planId: input.planId } : {}),
     };
     const candidate = { ...existing, ...next } as CaseRow;
     const diff = diffSnapshots(
@@ -788,7 +795,13 @@ export class GenerationService {
       buildCaseSnapshot(candidate as unknown as Record<string, unknown>),
     );
     if (diff.length === 0) {
-      return existing;
+      if (!planChanged) return existing;
+      const [updated] = await this.db.db
+        .update(testCases)
+        .set({ planId: input.planId ?? null, updatedAt: new Date() })
+        .where(eq(testCases.id, caseId))
+        .returning();
+      return updated;
     }
     const newVersion = existing.version + 1;
     return this.db.db.transaction(async (tx) => {
@@ -988,6 +1001,8 @@ export class GenerationService {
       typeof snapshot[key] === 'string' ? (snapshot[key] as string) : fallback;
     const num = (key: string, fallback: number) =>
       typeof snapshot[key] === 'number' ? (snapshot[key] as number) : fallback;
+    const isUiCase = existing.type === 'ui_web' || existing.type === 'ui_desktop';
+    const restoredPlatform = str('platform', existing.platform);
     const updates = {
       name: str('name', existing.name),
       description: str('description', existing.description),
@@ -1001,6 +1016,13 @@ export class GenerationService {
       scripts: (snapshot.scripts as { pre?: string; post?: string } | null) ?? existing.scripts,
       extractions:
         (snapshot.extractions as Array<Record<string, unknown>> | null) ?? existing.extractions,
+      steps: (snapshot.steps as unknown[] | null) ?? existing.steps,
+      platform: restoredPlatform,
+      type: isUiCase
+        ? restoredPlatform === 'electron' || restoredPlatform === 'windows'
+          ? 'ui_desktop'
+          : 'ui_web'
+        : existing.type,
       confidence: num('confidence', existing.confidence),
       assertionStrength: num('assertionStrength', existing.assertionStrength),
     };
@@ -1028,7 +1050,13 @@ export class GenerationService {
 
   async exportAssets(
     projectId: string,
-    options: { format: 'json' | 'yaml'; status?: string; tag?: string; includeVersions?: boolean },
+    options: {
+      format: 'json' | 'yaml';
+      status?: string;
+      tag?: string;
+      type?: string;
+      includeVersions?: boolean;
+    },
   ) {
     const [project] = await this.db.db
       .select({ id: projects.id, name: projects.name, description: projects.description })
@@ -1040,6 +1068,7 @@ export class GenerationService {
     }
     const conditions = [eq(testCases.projectId, projectId)];
     if (options.status) conditions.push(eq(testCases.status, options.status));
+    if (options.type) conditions.push(eq(testCases.type, options.type));
     if (options.tag) {
       conditions.push(sql`${testCases.tags} @> ${JSON.stringify([options.tag])}::jsonb`);
     }

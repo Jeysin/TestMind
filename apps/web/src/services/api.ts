@@ -420,6 +420,12 @@ export interface TestCase {
   tags: string[];
   scripts: { pre?: string; post?: string };
   extractions: Array<Record<string, unknown>>;
+  steps?: UiStepView[];
+  platform?: string;
+  healCount?: number;
+  consecutiveHealCount?: number;
+  uiHealthStatus?: string;
+  lastHealedAt?: string | null;
   lastVerifiedAt: string | null;
   lastRunStatus: string | null;
   runCount: number;
@@ -458,6 +464,7 @@ export interface CaseRecentResult {
   durationMs: number;
   iteration: number;
   error: string | null;
+  healed?: boolean;
   assertionResults: Array<Record<string, unknown>>;
   executedAt: string;
   runName: string | null;
@@ -893,6 +900,7 @@ export const testCasesApi = {
       tag?: string;
       source?: string;
       method?: string;
+      type?: string;
       page?: number;
       pageSize?: number;
     } = {},
@@ -907,6 +915,7 @@ export const testCasesApi = {
     if (filters.tag) params.set('tag', filters.tag);
     if (filters.source) params.set('source', filters.source);
     if (filters.method) params.set('method', filters.method);
+    if (filters.type) params.set('type', filters.type);
     return apiRequest<Paginated<TestCase>>(
       `/projects/${projectId}/test-cases?${params.toString()}`,
     );
@@ -930,6 +939,7 @@ export const testCasesApi = {
       scripts: { pre?: string; post?: string };
       extractions: Array<Record<string, unknown>>;
       changeSummary: string;
+      planId: string | null;
     }>,
   ) =>
     apiRequest<TestCase>(`/projects/${projectId}/test-cases/${caseId}`, {
@@ -1112,11 +1122,18 @@ export const runsApi = {
 export const assetsApi = {
   export: (
     projectId: string,
-    options: { format: 'json' | 'yaml'; status?: string; tag?: string; includeVersions?: boolean },
+    options: {
+      format: 'json' | 'yaml';
+      status?: string;
+      tag?: string;
+      type?: string;
+      includeVersions?: boolean;
+    },
   ) => {
     const params = new URLSearchParams({ format: options.format });
     if (options.status) params.set('status', options.status);
     if (options.tag) params.set('tag', options.tag);
+    if (options.type) params.set('type', options.type);
     if (options.includeVersions) params.set('includeVersions', 'true');
     return apiDownload(`/projects/${projectId}/assets/export?${params.toString()}`);
   },

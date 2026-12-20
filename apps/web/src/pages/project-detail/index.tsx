@@ -145,8 +145,10 @@ export default function ProjectDetailPage() {
           },
           {
             key: 'test-cases',
-            label: '接口用例',
-            children: <TestCasesTab projectId={projectId} role={role} />,
+            label: '测试用例',
+            children: (
+              <TestCasesTab projectId={projectId} role={role} onNavigateTab={navigateTab} />
+            ),
           },
           {
             key: 'suites',

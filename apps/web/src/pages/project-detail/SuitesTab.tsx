@@ -177,7 +177,15 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
                 .map((id) => caseMap.get(id))
                 .filter(Boolean)
                 .slice(0, 3)
-                .map((item) => `${item?.method} ${item?.path} (${item?.scenario})`);
+                .map((item) => {
+                  const typeLabel =
+                    item?.type === 'ui_web'
+                      ? 'Web UI'
+                      : item?.type === 'ui_desktop'
+                        ? '桌面 UI'
+                        : '接口';
+                  return `[${typeLabel}] ${item?.name ?? `${item?.method} ${item?.path}`}`;
+                });
               if (names.length === 0)
                 return <span style={{ color: 'var(--tm-text-tertiary)' }}>暂无用例</span>;
               return (
@@ -266,11 +274,17 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
               allowClear
               showSearch
               optionFilterProp="label"
-              placeholder="选择要加入套件的接口用例"
+              placeholder="选择要加入套件的测试用例（接口 / UI）"
               loading={casesQuery.isLoading}
               options={cases.map((item) => ({
                 value: item.id,
-                label: `${item.method} ${item.path} · ${item.name} [${item.scenario}] v${item.version}`,
+                label: `${
+                  item.type === 'ui_web'
+                    ? 'Web UI'
+                    : item.type === 'ui_desktop'
+                      ? '桌面 UI'
+                      : item.method
+                } · ${item.name} [${item.scenario}] v${item.version}`,
               }))}
             />
           </Form.Item>

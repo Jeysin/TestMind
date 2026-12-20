@@ -69,7 +69,7 @@ test('import OpenAPI and generate API cases through the UI', async ({ page, requ
     )
     .toBe('succeeded');
 
-  await openProjectTab(page, '接口用例');
+  await openProjectTab(page, '测试用例');
   await expect(page.getByRole('button', { name: '一键采纳全部草稿' })).toBeVisible();
   await expect(page.getByText('positive').first()).toBeVisible();
   await expect(

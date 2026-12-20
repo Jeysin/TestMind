@@ -1,27 +1,40 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Alert,
   Button,
   Descriptions,
+  Dropdown,
   Form,
   Input,
+  type MenuProps,
   Modal,
   message,
   Popconfirm,
+  Segmented,
   Select,
   Space,
   Table,
   Tag,
   Tooltip,
 } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   assetsApi,
   type CaseDiffEntry,
+  type CaseRecentResult,
   type CaseVersionSummary,
+  suitesApi,
   systemModelApi,
   type TestCase,
+  type TestPlan,
   testCasesApi,
+  testPlansApi,
+  type UiCaseItem,
+  type UiHealEventItem,
+  type UiLocatorView,
+  uiApi,
 } from '@/services/api';
+import { CaseEditorModal, type UiPlatformView } from './UiCaseEditorModal';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
 const SCENARIO_COLORS: Record<string, string> = {
@@ -32,6 +45,10 @@ const SCENARIO_COLORS: Record<string, string> = {
   exception: 'red',
   idempotency: 'cyan',
   not_found: 'default',
+  login: 'geekblue',
+  crud: 'cyan',
+  critical_path: 'blue',
+  smoke: 'green',
 };
 
 const RUN_STATUS_COLORS: Record<string, string> = {
@@ -39,6 +56,82 @@ const RUN_STATUS_COLORS: Record<string, string> = {
   failed: 'red',
   error: 'orange',
 };
+
+const CASE_TYPE_META: Record<string, { label: string; color: string }> = {
+  api: { label: '接口', color: 'blue' },
+  ui_web: { label: 'Web UI', color: 'cyan' },
+  ui_desktop: { label: '桌面 UI', color: 'purple' },
+};
+
+const TYPE_FILTER_OPTIONS = [
+  { value: 'all', label: '全部' },
+  { value: 'api', label: '接口' },
+  { value: 'ui_web', label: 'Web UI' },
+  { value: 'ui_desktop', label: '桌面 UI' },
+];
+
+const UI_SCENARIO_LABELS: Record<string, string> = {
+  login: '登录流程',
+  crud: '核心 CRUD',
+  critical_path: '关键路径',
+  smoke: '冒烟',
+};
+
+const SCENARIO_OPTIONS = [
+  ...['positive', 'negative', 'boundary', 'auth', 'exception', 'idempotency', 'not_found'].map(
+    (value) => ({ value, label: value }),
+  ),
+  { value: 'login', label: 'login（登录流程）' },
+  { value: 'crud', label: 'crud（核心 CRUD）' },
+  { value: 'critical_path', label: 'critical_path（关键路径）' },
+  { value: 'smoke', label: 'smoke（冒烟）' },
+];
+
+const PLATFORM_LABELS: Record<string, string> = {
+  web: 'Web',
+  electron: 'Electron',
+  windows: 'Windows',
+};
+
+const HEALTH_META: Record<string, { label: string; color: string }> = {
+  healthy: { label: '健康', color: 'green' },
+  flaky: { label: 'flaky', color: 'gold' },
+  needs_maintenance: { label: '需维护', color: 'red' },
+};
+
+const HEAL_STATUS_META: Record<string, { label: string; color: string }> = {
+  healed: { label: '已自愈', color: 'green' },
+  failed: { label: '自愈失败', color: 'red' },
+  blocked: { label: '护栏拦截', color: 'orange' },
+};
+
+const STEP_ACTION_LABELS: Record<string, string> = {
+  goto: '打开页面',
+  click: '点击',
+  fill: '输入',
+  select: '选择',
+  press: '按键',
+  check: '勾选',
+  uncheck: '取消勾选',
+  hover: '悬停',
+  waitFor: '等待元素',
+  switchWindow: '切换窗口',
+  assertWindow: '断言窗口标题',
+  assertVisible: '断言可见',
+  assertHidden: '断言隐藏',
+  assertText: '断言文本',
+  assertValue: '断言输入值',
+  assertUrl: '断言地址',
+  assertEnabled: '断言可用',
+};
+
+function isUiCase(testCase: Pick<TestCase, 'type'>): boolean {
+  return testCase.type === 'ui_web' || testCase.type === 'ui_desktop';
+}
+
+function scenarioLabel(value: string): string {
+  return UI_SCENARIO_LABELS[value] ?? value;
+}
 
 function formatTime(value?: string | null): string {
   if (!value) return '-';
@@ -54,6 +147,63 @@ function formatValue(value: unknown): string {
   } catch {
     return String(value);
   }
+}
+
+function locatorLabel(locator?: UiLocatorView | null): string {
+  if (!locator) return '(无)';
+  const strategy = locator.strategy;
+  if (strategy === 'role') {
+    return `role=${locator.role ?? '?'}[name="${locator.name ?? ''}"]`;
+  }
+  const value = locator.value ?? locator.name ?? '';
+  if (strategy === 'testid') return `testid="${value}"`;
+  if (strategy === 'automationId') return `automationId="${value}"`;
+  return `${strategy}="${value}"`;
+}
+
+function layerLabel(layer: number): string {
+  if (layer === 1) return 'L1 候选回退';
+  if (layer === 2) return 'L2 可访问性树';
+  if (layer === 3) return 'L3 AI 语义';
+  return '护栏 / 非自愈';
+}
+
+function layerColor(layer: number): string {
+  if (layer === 1) return 'blue';
+  if (layer === 2) return 'cyan';
+  if (layer === 3) return 'purple';
+  return 'orange';
+}
+
+function toUiCaseItem(record: TestCase): UiCaseItem {
+  return {
+    id: record.id,
+    projectId: record.projectId,
+    type: record.type,
+    name: record.name,
+    description: record.description,
+    method: record.method,
+    path: record.path,
+    scenario: record.scenario,
+    steps: record.steps ?? [],
+    platform: record.platform || (record.type === 'ui_desktop' ? 'electron' : 'web'),
+    request: (record.request ?? {}) as UiCaseItem['request'],
+    status: record.status,
+    version: record.version,
+    source: record.source,
+    confidence: record.confidence,
+    tags: record.tags ?? [],
+    runCount: record.runCount ?? 0,
+    passCount: record.passCount ?? 0,
+    lastRunStatus: record.lastRunStatus,
+    lastVerifiedAt: record.lastVerifiedAt,
+    healCount: record.healCount ?? 0,
+    consecutiveHealCount: record.consecutiveHealCount ?? 0,
+    uiHealthStatus: record.uiHealthStatus ?? 'healthy',
+    lastHealedAt: record.lastHealedAt ?? null,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
 }
 
 interface CaseFormValues {
@@ -72,9 +222,18 @@ interface CaseFormValues {
   changeSummary?: string;
 }
 
-export function TestCasesTab({ projectId, role }: { projectId: string; role: string }) {
+export function TestCasesTab({
+  projectId,
+  role,
+  onNavigateTab,
+}: {
+  projectId: string;
+  role: string;
+  onNavigateTab?: (key: string) => void;
+}) {
   const queryClient = useQueryClient();
   const canEdit = role === 'owner' || role === 'admin' || role === 'member';
+  const [typeFilter, setTypeFilter] = useState<string | undefined>();
   const [statusFilter, setStatusFilter] = useState<string | undefined>();
   const [scenarioFilter, setScenarioFilter] = useState<string | undefined>();
   const [qFilter, setQFilter] = useState<string | undefined>();
@@ -82,7 +241,14 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
   const [tagFilter, setTagFilter] = useState<string | undefined>();
   const [editing, setEditing] = useState<TestCase | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [uiEditorOpen, setUiEditorOpen] = useState(false);
+  const [uiEditing, setUiEditing] = useState<UiCaseItem | null>(null);
   const [versionsCase, setVersionsCase] = useState<TestCase | null>(null);
+  const [resultsCase, setResultsCase] = useState<TestCase | null>(null);
+  const [planCase, setPlanCase] = useState<TestCase | null>(null);
+  const [planValue, setPlanValue] = useState<string | undefined>();
+  const [suiteCase, setSuiteCase] = useState<TestCase | null>(null);
+  const [suiteSelection, setSuiteSelection] = useState<string[]>([]);
   const [diffFrom, setDiffFrom] = useState<number | undefined>();
   const [diffTo, setDiffTo] = useState<number | undefined>();
   const [exporting, setExporting] = useState<'json' | 'yaml' | null>(null);
@@ -93,6 +259,7 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
       'project',
       projectId,
       'test-cases',
+      typeFilter,
       statusFilter,
       scenarioFilter,
       qFilter,
@@ -101,6 +268,7 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
     queryFn: () =>
       testCasesApi.list(projectId, {
         pageSize: 100,
+        ...(typeFilter ? { type: typeFilter } : {}),
         ...(statusFilter ? { status: statusFilter } : {}),
         ...(scenarioFilter ? { scenario: scenarioFilter } : {}),
         ...(qFilter ? { q: qFilter } : {}),
@@ -111,11 +279,29 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
     queryKey: ['project', projectId, 'system-model'],
     queryFn: () => systemModelApi.getLatest(projectId),
   });
+  const plansQuery = useQuery({
+    queryKey: ['project', projectId, 'test-plans'],
+    queryFn: () => testPlansApi.list(projectId),
+  });
+  const suitesQuery = useQuery({
+    queryKey: ['project', projectId, 'suites'],
+    queryFn: () => suitesApi.list(projectId),
+    enabled: Boolean(suiteCase),
+  });
   const { hasActiveTask } = useGenerationTasks(projectId, () => {
-    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'test-cases'] });
+    refresh();
   });
   const createTask = useCreateGenerationTask(projectId);
   const hasModel = Boolean(modelQuery.data?.model);
+
+  useEffect(() => {
+    if (!suiteCase || !suitesQuery.data) return;
+    setSuiteSelection(
+      suitesQuery.data.items
+        .filter((suite) => (suite.caseIds ?? []).includes(suiteCase.id))
+        .map((suite) => suite.id),
+    );
+  }, [suiteCase, suitesQuery.data]);
 
   const detailQuery = useQuery({
     queryKey: ['project', projectId, 'test-cases', versionsCase?.id, 'detail'],
@@ -141,9 +327,23 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
     enabled: Boolean(versionsCase && activeFrom && activeTo && activeFrom !== activeTo),
   });
 
-  const refresh = () => {
+  const resultsQuery = useQuery({
+    queryKey: ['project', projectId, 'test-cases', resultsCase?.id, 'results'],
+    queryFn: () => testCasesApi.get(projectId, resultsCase?.id as string),
+    enabled: Boolean(resultsCase),
+  });
+
+  const healEventsQuery = useQuery({
+    queryKey: ['project', projectId, 'test-cases', resultsCase?.id, 'heal-events'],
+    queryFn: () => uiApi.listHealEvents(projectId, { caseId: resultsCase?.id, limit: 50 }),
+    enabled: Boolean(resultsCase && isUiCase(resultsCase)),
+  });
+
+  function refresh() {
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'test-cases'] });
-  };
+    queryClient.invalidateQueries({ queryKey: ['ui-cases', projectId] });
+    queryClient.invalidateQueries({ queryKey: ['ui-metrics', projectId] });
+  }
 
   const updateMutation = useMutation({
     mutationFn: (values: CaseFormValues) => {
@@ -237,7 +437,51 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
     onError: (error: Error) => message.error(error.message),
   });
 
+  const planMutation = useMutation({
+    mutationFn: () => {
+      if (!planCase) throw new Error('No case selected');
+      return testCasesApi.update(projectId, planCase.id, { planId: planValue ?? null });
+    },
+    onSuccess: () => {
+      message.success('关联计划已更新');
+      setPlanCase(null);
+      refresh();
+    },
+    onError: (error: Error) => message.error(error.message),
+  });
+
+  const suiteMutation = useMutation({
+    mutationFn: async () => {
+      if (!suiteCase) return 0;
+      const allSuites = suitesQuery.data?.items ?? [];
+      let updated = 0;
+      for (const suite of allSuites) {
+        const currentIds = suite.caseIds ?? [];
+        const hasCase = currentIds.includes(suiteCase.id);
+        const shouldHave = suiteSelection.includes(suite.id);
+        if (hasCase === shouldHave) continue;
+        const nextIds = shouldHave
+          ? [...currentIds, suiteCase.id]
+          : currentIds.filter((id) => id !== suiteCase.id);
+        await suitesApi.update(projectId, suite.id, { caseIds: nextIds });
+        updated += 1;
+      }
+      return updated;
+    },
+    onSuccess: (updated) => {
+      message.success(updated > 0 ? `已更新 ${updated} 个套件的用例归属` : '套件归属未变化');
+      setSuiteCase(null);
+      queryClient.invalidateQueries({ queryKey: ['project', projectId, 'suites'] });
+    },
+    onError: (error: Error) => message.error(error.message),
+  });
+
   const openEdit = (testCase: TestCase) => {
+    if (isUiCase(testCase)) {
+      setUiEditing(toUiCaseItem(testCase));
+      setUiEditorOpen(true);
+      return;
+    }
     setEditing(testCase);
     form.setFieldsValue({
       name: testCase.name,
@@ -263,12 +507,23 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
     setVersionsCase(testCase);
   };
 
+  const openPlanModal = (testCase: TestCase) => {
+    setPlanCase(testCase);
+    setPlanValue(testCase.planId ?? undefined);
+  };
+
+  const openSuiteModal = (testCase: TestCase) => {
+    setSuiteCase(testCase);
+    setSuiteSelection([]);
+  };
+
   const handleExport = async (format: 'json' | 'yaml') => {
     setExporting(format);
     try {
       const filename = await assetsApi.export(projectId, {
         format,
         includeVersions: true,
+        ...(typeFilter ? { type: typeFilter } : {}),
         ...(statusFilter ? { status: statusFilter } : {}),
         ...(tagFilter ? { tag: tagFilter } : {}),
       });
@@ -280,16 +535,63 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
     }
   };
 
+  const moreMenuItems = (record: TestCase): MenuProps['items'] => [
+    {
+      key: 'plan',
+      label: '关联计划',
+      disabled: !canEdit,
+      onClick: () => openPlanModal(record),
+    },
+    {
+      key: 'suite',
+      label: '加入套件',
+      disabled: !canEdit,
+      onClick: () => openSuiteModal(record),
+    },
+    {
+      key: 'results',
+      label: '查看运行结果',
+      onClick: () => setResultsCase(record),
+    },
+    { type: 'divider' },
+    record.status === 'archived'
+      ? {
+          key: 'restore',
+          label: '恢复',
+          disabled: !canEdit,
+          onClick: () => statusMutation.mutate({ caseId: record.id, action: 'restore' }),
+        }
+      : {
+          key: 'archive',
+          label: '归档',
+          disabled: !canEdit,
+          onClick: () => statusMutation.mutate({ caseId: record.id, action: 'archive' }),
+        },
+  ];
+
   const cases = casesQuery.data?.items ?? [];
+  const plans: TestPlan[] = plansQuery.data?.items ?? [];
+  const planNameById = new Map(plans.map((plan) => [plan.id, plan.name]));
+  const suites = suitesQuery.data?.items ?? [];
+  const recentResults = resultsQuery.data?.recentResults ?? [];
 
   return (
     <div>
-      <Space style={{ marginBottom: 16 }} wrap>
+      <Space style={{ marginBottom: 12 }} wrap>
         <Input.Search
           allowClear
           placeholder="搜索名称 / 描述 / 路径"
           style={{ width: 220 }}
           onSearch={(value) => setQFilter(value.trim() || undefined)}
+        />
+        <Segmented
+          value={typeFilter ?? 'all'}
+          onChange={(value) => {
+            const next = String(value);
+            setTypeFilter(next === 'all' ? undefined : next);
+            setScenarioFilter(undefined);
+          }}
+          options={TYPE_FILTER_OPTIONS}
         />
         <Select
           allowClear
@@ -307,18 +609,10 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
         <Select
           allowClear
           placeholder="场景"
-          style={{ width: 150 }}
+          style={{ width: 170 }}
           value={scenarioFilter}
           onChange={setScenarioFilter}
-          options={[
-            'positive',
-            'negative',
-            'boundary',
-            'auth',
-            'exception',
-            'idempotency',
-            'not_found',
-          ].map((value) => ({ value, label: value }))}
+          options={SCENARIO_OPTIONS}
         />
         <Input
           allowClear
@@ -331,6 +625,8 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
           }}
           onPressEnter={() => setTagFilter(tagInput.trim() || undefined)}
         />
+      </Space>
+      <Space style={{ marginBottom: 16 }} wrap>
         <Button
           type="primary"
           disabled={!canEdit || !hasModel || hasActiveTask}
@@ -338,6 +634,15 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
           onClick={() => createTask.mutate({ type: 'api_cases' })}
         >
           AI 生成接口用例
+        </Button>
+        <Button
+          disabled={!canEdit}
+          onClick={() => {
+            setUiEditing(null);
+            setUiEditorOpen(true);
+          }}
+        >
+          新建 UI 用例
         </Button>
         <Button
           disabled={!canEdit}
@@ -360,8 +665,26 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
         loading={casesQuery.isLoading}
         dataSource={cases}
         pagination={{ pageSize: 20 }}
-        scroll={{ x: 1500 }}
+        scroll={{ x: 1680 }}
         columns={[
+          {
+            title: '类型',
+            dataIndex: 'type',
+            width: 100,
+            render: (value: string, record) => {
+              const meta = CASE_TYPE_META[value] ?? { label: value, color: 'default' };
+              return (
+                <div>
+                  <Tag color={meta.color}>{meta.label}</Tag>
+                  {isUiCase(record) && record.platform && (
+                    <div style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
+                      {PLATFORM_LABELS[record.platform] ?? record.platform}
+                    </div>
+                  )}
+                </div>
+              );
+            },
+          },
           {
             title: '状态',
             dataIndex: 'status',
@@ -393,18 +716,25 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
             dataIndex: 'scenario',
             width: 110,
             render: (value: string) => (
-              <Tag color={SCENARIO_COLORS[value] ?? 'default'}>{value}</Tag>
+              <Tag color={SCENARIO_COLORS[value] ?? 'default'}>{scenarioLabel(value)}</Tag>
             ),
           },
           {
-            title: '接口',
-            width: 260,
-            render: (_, record) => (
-              <span>
-                <Tag color="blue">{record.method}</Tag>
-                {record.path}
-              </span>
-            ),
+            title: '接口 / 流程',
+            width: 250,
+            render: (_, record) =>
+              isUiCase(record) ? (
+                <span>
+                  <Tag color="purple">UI</Tag>
+                  {record.path || '/'}
+                  <Tag style={{ marginLeft: 4 }}>{record.steps?.length ?? 0} 步</Tag>
+                </span>
+              ) : (
+                <span>
+                  <Tag color="blue">{record.method}</Tag>
+                  {record.path}
+                </span>
+              ),
           },
           {
             title: '用例',
@@ -420,13 +750,32 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
                 </Tooltip>
                 <div style={{ marginTop: 4 }}>
                   {(record.tags ?? []).map((tag) => (
-                    <Tag key={tag} color="geekblue" style={{ marginBottom: 2 }}>
+                    <Tag
+                      key={tag}
+                      color="geekblue"
+                      style={{ marginBottom: 2, cursor: 'pointer' }}
+                      onClick={() => {
+                        setTagInput(tag);
+                        setTagFilter(tag);
+                      }}
+                    >
                       {tag}
                     </Tag>
                   ))}
                 </div>
               </div>
             ),
+          },
+          {
+            title: '计划',
+            dataIndex: 'planId',
+            width: 130,
+            render: (value: string | null) =>
+              value ? (
+                <Tag color="geekblue">{planNameById.get(value) ?? '已关联计划'}</Tag>
+              ) : (
+                <span style={{ color: 'var(--tm-text-tertiary)' }}>-</span>
+              ),
           },
           {
             title: '版本',
@@ -447,11 +796,18 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
                   ) : (
                     <Tag>未运行</Tag>
                   )}
+                  {isUiCase(record) && (
+                    <Tag color={HEALTH_META[record.uiHealthStatus ?? 'healthy']?.color}>
+                      {HEALTH_META[record.uiHealthStatus ?? 'healthy']?.label ??
+                        record.uiHealthStatus}
+                    </Tag>
+                  )}
                   执行 {record.runCount ?? 0} 次 · 通过 {record.passCount ?? 0} 次
                 </div>
                 <div>
-                  稳定 {Math.round((record.stabilityScore ?? 0) * 100)}% · 平均{' '}
-                  {Math.round(record.avgDurationMs ?? 0)}ms
+                  {isUiCase(record)
+                    ? `自愈 ${record.healCount ?? 0} 次 · 连续 ${record.consecutiveHealCount ?? 0} 次`
+                    : `稳定 ${Math.round((record.stabilityScore ?? 0) * 100)}% · 平均 ${Math.round(record.avgDurationMs ?? 0)}ms`}
                 </div>
                 <div style={{ color: 'var(--tm-text-tertiary)' }}>
                   最后验证：{formatTime(record.lastVerifiedAt)}
@@ -475,7 +831,7 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
           },
           {
             title: '操作',
-            width: 300,
+            width: 320,
             fixed: 'right',
             render: (_, record) => (
               <Space wrap size={0}>
@@ -510,25 +866,11 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
                 <Button type="link" size="small" onClick={() => openVersions(record)}>
                   版本
                 </Button>
-                {record.status === 'archived' ? (
-                  <Button
-                    type="link"
-                    size="small"
-                    disabled={!canEdit}
-                    onClick={() => statusMutation.mutate({ caseId: record.id, action: 'restore' })}
-                  >
-                    恢复
+                <Dropdown trigger={['click']} menu={{ items: moreMenuItems(record) }}>
+                  <Button type="link" size="small">
+                    更多
                   </Button>
-                ) : (
-                  <Button
-                    type="link"
-                    size="small"
-                    disabled={!canEdit}
-                    onClick={() => statusMutation.mutate({ caseId: record.id, action: 'archive' })}
-                  >
-                    归档
-                  </Button>
-                )}
+                </Dropdown>
                 {(role === 'owner' || role === 'admin') && (
                   <Popconfirm
                     title="确定删除该用例？"
@@ -629,6 +971,17 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
           </Form.Item>
         </Form>
       </Modal>
+
+      <CaseEditorModal
+        projectId={projectId}
+        open={uiEditorOpen}
+        onClose={() => {
+          setUiEditorOpen(false);
+          setUiEditing(null);
+        }}
+        caseItem={uiEditing}
+        platform={(uiEditing?.platform as UiPlatformView) || 'web'}
+      />
 
       <Modal
         title={`版本历史与执行记录 — ${versionsCase?.name ?? ''}`}
@@ -798,6 +1151,226 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
               ]}
             />
           </div>
+        )}
+      </Modal>
+
+      <Modal
+        title={`运行结果 — ${resultsCase?.name ?? ''}`}
+        open={Boolean(resultsCase)}
+        onCancel={() => setResultsCase(null)}
+        footer={null}
+        width={1000}
+        destroyOnHidden
+      >
+        {resultsCase && isUiCase(resultsCase) && (
+          <Space wrap style={{ marginBottom: 12 }}>
+            <Tag color={CASE_TYPE_META[resultsCase.type]?.color}>
+              {CASE_TYPE_META[resultsCase.type]?.label ?? resultsCase.type}
+            </Tag>
+            {resultsCase.platform && (
+              <Tag>{PLATFORM_LABELS[resultsCase.platform] ?? resultsCase.platform}</Tag>
+            )}
+            <Tag color={HEALTH_META[resultsCase.uiHealthStatus ?? 'healthy']?.color}>
+              {HEALTH_META[resultsCase.uiHealthStatus ?? 'healthy']?.label ??
+                resultsCase.uiHealthStatus}
+            </Tag>
+            <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
+              累计自愈 {resultsCase.healCount ?? 0} 次 · 连续自愈{' '}
+              {resultsCase.consecutiveHealCount ?? 0} 次
+            </span>
+            {onNavigateTab && (
+              <Button
+                type="link"
+                size="small"
+                onClick={() => {
+                  setResultsCase(null);
+                  onNavigateTab('ui');
+                }}
+              >
+                前往 UI 自动化查看自愈建议与指标
+              </Button>
+            )}
+          </Space>
+        )}
+        <Table
+          rowKey="id"
+          size="small"
+          pagination={false}
+          loading={resultsQuery.isLoading}
+          dataSource={recentResults}
+          title={() => '最近执行记录'}
+          locale={{ emptyText: '暂无执行记录' }}
+          columns={[
+            {
+              title: '状态',
+              dataIndex: 'status',
+              width: 100,
+              render: (value: string, record: CaseRecentResult) => (
+                <Space size={4}>
+                  <Tag color={RUN_STATUS_COLORS[value] ?? 'default'}>{value}</Tag>
+                  {record.healed && <Tag color="cyan">自愈</Tag>}
+                </Space>
+              ),
+            },
+            { title: '运行', dataIndex: 'runName', ellipsis: true },
+            {
+              title: '耗时',
+              dataIndex: 'durationMs',
+              width: 90,
+              render: (value: number) => `${value}ms`,
+            },
+            {
+              title: '时间',
+              dataIndex: 'executedAt',
+              width: 180,
+              render: (value: string) => formatTime(value),
+            },
+            {
+              title: '失败原因',
+              dataIndex: 'error',
+              render: (value: string | null, record) => {
+                if (value) return value;
+                const failed = (record.assertionResults ?? []).filter(
+                  (item) => (item as { passed?: boolean }).passed === false,
+                ) as Array<{ message?: string }>;
+                return failed.map((item) => item.message ?? '断言失败').join('; ') || '-';
+              },
+            },
+          ]}
+        />
+        {resultsCase && isUiCase(resultsCase) && (
+          <Table<UiHealEventItem>
+            rowKey="id"
+            size="small"
+            pagination={false}
+            loading={healEventsQuery.isLoading}
+            dataSource={healEventsQuery.data?.items ?? []}
+            title={() => '自愈记录'}
+            locale={{ emptyText: '暂无自愈记录' }}
+            style={{ marginTop: 16 }}
+            scroll={{ x: 900 }}
+            columns={[
+              {
+                title: '时间',
+                dataIndex: 'createdAt',
+                width: 170,
+                render: (value: string) => formatTime(value),
+              },
+              {
+                title: '步骤',
+                width: 160,
+                render: (_, record) =>
+                  `步骤 ${record.stepIndex + 1} · ${STEP_ACTION_LABELS[record.stepAction] ?? record.stepAction}`,
+              },
+              {
+                title: '层级',
+                dataIndex: 'layer',
+                width: 130,
+                render: (value: number) => <Tag color={layerColor(value)}>{layerLabel(value)}</Tag>,
+              },
+              {
+                title: '状态',
+                dataIndex: 'status',
+                width: 100,
+                render: (value: string) => (
+                  <Tag color={HEAL_STATUS_META[value]?.color}>
+                    {HEAL_STATUS_META[value]?.label ?? value}
+                  </Tag>
+                ),
+              },
+              {
+                title: '定位器变更',
+                render: (_, record) => (
+                  <div style={{ fontSize: 12 }}>
+                    {record.newLocator ? (
+                      <>
+                        <code style={{ color: 'var(--tm-text-tertiary)' }}>
+                          {locatorLabel(record.oldLocator)}
+                        </code>
+                        <br />→{' '}
+                        <code style={{ color: '#1677ff' }}>{locatorLabel(record.newLocator)}</code>
+                      </>
+                    ) : (
+                      <span>{record.reason}</span>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                title: '置信度',
+                dataIndex: 'confidence',
+                width: 80,
+                render: (value: number) => value.toFixed(2),
+              },
+            ]}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        title={`关联计划 — ${planCase?.name ?? ''}`}
+        open={Boolean(planCase)}
+        onCancel={() => setPlanCase(null)}
+        onOk={() => planMutation.mutate()}
+        confirmLoading={planMutation.isPending}
+        destroyOnHidden
+      >
+        <Select
+          allowClear
+          style={{ width: '100%' }}
+          placeholder="选择测试计划（不选则取消关联）"
+          value={planValue}
+          onChange={(value) => setPlanValue(value)}
+          loading={plansQuery.isLoading}
+          options={plans.map((plan) => ({
+            value: plan.id,
+            label: `${plan.name}（${plan.status === 'approved' ? '已确认' : plan.status === 'archived' ? '已归档' : '草稿'}）`,
+          }))}
+        />
+        <div style={{ marginTop: 8, fontSize: 12, color: 'var(--tm-text-secondary)' }}>
+          需求与迭代功能已下线，用例通过测试计划组织与追溯；接口用例与 UI 用例均可关联计划。
+        </div>
+      </Modal>
+
+      <Modal
+        title={`加入套件 — ${suiteCase?.name ?? ''}`}
+        open={Boolean(suiteCase)}
+        onCancel={() => setSuiteCase(null)}
+        onOk={() => suiteMutation.mutate()}
+        confirmLoading={suiteMutation.isPending}
+        okButtonProps={{ disabled: suites.length === 0 }}
+        destroyOnHidden
+      >
+        {suitesQuery.isLoading ? (
+          <div>加载中...</div>
+        ) : suites.length === 0 ? (
+          <Alert
+            type="info"
+            showIcon
+            message="暂无测试套件"
+            description="请先到「测试套件」标签页创建套件，再回来将用例加入套件。"
+          />
+        ) : (
+          <>
+            <div style={{ marginBottom: 8, color: 'var(--tm-text-secondary)' }}>
+              选择要加入的测试套件（已勾选的套件包含该用例）：
+            </div>
+            <Select
+              mode="multiple"
+              allowClear
+              style={{ width: '100%' }}
+              placeholder="选择测试套件"
+              value={suiteSelection}
+              onChange={setSuiteSelection}
+              options={suites.map((suite) => ({
+                value: suite.id,
+                label: `${suite.name}（${suite.caseIds?.length ?? 0} 条用例）`,
+              }))}
+            />
+            <div style={{ marginTop: 8, fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
+              取消勾选会将该用例从对应套件移除；套件支持混合编排接口用例与 UI 用例。
+            </div>
+          </>
         )}
       </Modal>
     </div>

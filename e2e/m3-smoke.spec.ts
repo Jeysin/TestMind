@@ -163,7 +163,7 @@ test('M3 UI: asset versions, suites, runs/reports and share page', async ({ page
   await page.goto(`/projects/${projectId}`);
 
   // Test cases tab: search, export, version history and edit -> v2
-  await openProjectTab(page, '接口用例');
+  await openProjectTab(page, '测试用例');
   await expect(page.getByText(`共 ${cases.length} 条`)).toBeVisible({ timeout: 15000 });
   await expect(page.getByRole('button', { name: '导出 JSON' })).toBeVisible();
 

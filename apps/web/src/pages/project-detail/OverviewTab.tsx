@@ -205,10 +205,10 @@ export function OverviewTab({
         </Col>
         <Col xs={12} md={8} xl={4}>
           <KpiCard
-            title="接口用例"
+            title="测试用例"
             value={counts.testCases}
             suffix="条"
-            hint={`测试计划 ${counts.testPlans} · 套件 ${counts.suites} · 数据 ${counts.dataSets}`}
+            hint={`接口 ${Math.max(0, counts.testCases - counts.uiCases)} · UI ${counts.uiCases} · 套件 ${counts.suites}`}
             onClick={() => onNavigateTab('test-cases')}
           />
         </Col>
