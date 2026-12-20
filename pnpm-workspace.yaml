@@ -32,3 +32,12 @@ onlyBuiltDependencies:
   - '@biomejs/biome'
   - '@swc/core'
   - esbuild
+
+strictDepBuilds: false
+
+ignoredBuiltDependencies:
+  - '@scarf/scarf'
+  - core-js
+  - core-js-pure
+  - es5-ext
+  - msgpackr-extract

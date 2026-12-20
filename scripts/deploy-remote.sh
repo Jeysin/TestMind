@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Deploy the latest committed code (HEAD) to the intranet machine.
+# Usage: bash scripts/deploy-remote.sh
+# Env overrides: TESTMIND_DEPLOY_HOST (default root@192.168.31.98), TESTMIND_DEPLOY_DIR (default /opt/testmind)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+HOST="${TESTMIND_DEPLOY_HOST:-root@192.168.31.98}"
+REMOTE_DIR="${TESTMIND_DEPLOY_DIR:-/opt/testmind}"
+
+if [ -n "$(git status --porcelain)" ]; then
+  echo "[deploy] warning: working tree has uncommitted changes; only committed HEAD will be deployed"
+fi
+
+echo "[deploy] building web..."
+pnpm --filter @testmind/web build >/dev/null
+
+STAGE="$(mktemp -d)"
+git archive HEAD | tar -x -C "$STAGE"
+mkdir -p "$STAGE/apps/web/dist"
+cp -r apps/web/dist/. "$STAGE/apps/web/dist/"
+
+echo "[deploy] uploading to ${HOST}:${REMOTE_DIR}/app ..."
+tar -czf - -C "$STAGE" . | ssh -o BatchMode=yes "$HOST" 'cat > /tmp/testmind-deploy.tar.gz'
+
+echo "[deploy] installing, building and restarting service..."
+ssh -o BatchMode=yes "$HOST" "set -e
+  mkdir -p '${REMOTE_DIR}/app'
+  tar -xzf /tmp/testmind-deploy.tar.gz -C '${REMOTE_DIR}/app'
+  cd '${REMOTE_DIR}/app'
+  pnpm install --frozen-lockfile --store-dir '${REMOTE_DIR}/.pnpm-store' --cache-dir '${REMOTE_DIR}/.pnpm-cache' >/tmp/testmind-install.log 2>&1 || pnpm install --no-frozen-lockfile --store-dir '${REMOTE_DIR}/.pnpm-store' --cache-dir '${REMOTE_DIR}/.pnpm-cache' >/tmp/testmind-install.log 2>&1
+  pnpm --filter @testmind/server... build >/tmp/testmind-build.log 2>&1
+  systemctl restart testmind
+  sleep 2
+  systemctl is-active testmind
+  curl -fsS http://127.0.0.1:3100/api/readyz
+"
+
+echo "[deploy] done"
