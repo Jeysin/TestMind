@@ -28,6 +28,8 @@ tar -czf - -C "$STAGE" . | ssh -o BatchMode=yes "$HOST" 'cat > /tmp/testmind-dep
 echo "[deploy] installing, building and restarting service..."
 ssh -o BatchMode=yes "$HOST" "set -e
   mkdir -p '${REMOTE_DIR}/app'
+  # 清理旧版本源码与产物，避免已删除的文件残留在远端导致构建失败
+  find '${REMOTE_DIR}/app/apps' '${REMOTE_DIR}/app/packages' -maxdepth 3 -type d \( -name src -o -name dist \) -exec rm -rf {} + 2>/dev/null || true
   tar -xzf /tmp/testmind-deploy.tar.gz -C '${REMOTE_DIR}/app'
   cd '${REMOTE_DIR}/app'
   pnpm install --frozen-lockfile --store-dir '${REMOTE_DIR}/.pnpm-store' --cache-dir '${REMOTE_DIR}/.pnpm-cache' >/tmp/testmind-install.log 2>&1 || pnpm install --no-frozen-lockfile --store-dir '${REMOTE_DIR}/.pnpm-store' --cache-dir '${REMOTE_DIR}/.pnpm-cache' >/tmp/testmind-install.log 2>&1
