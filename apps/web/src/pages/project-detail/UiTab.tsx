@@ -14,6 +14,7 @@ import {
   message,
   Popconfirm,
   Row,
+  Segmented,
   Select,
   Space,
   Spin,
@@ -90,12 +91,28 @@ const STEP_ACTION_LABELS: Record<string, string> = {
   uncheck: '取消勾选',
   hover: '悬停',
   waitFor: '等待元素',
+  switchWindow: '切换窗口',
+  assertWindow: '断言窗口标题',
   assertVisible: '断言可见',
   assertHidden: '断言隐藏',
   assertText: '断言文本',
   assertValue: '断言输入值',
   assertUrl: '断言地址',
   assertEnabled: '断言可用',
+};
+
+type UiPlatformView = 'web' | 'electron' | 'windows';
+
+const PLATFORM_OPTIONS: Array<{ label: string; value: UiPlatformView }> = [
+  { label: 'Web', value: 'web' },
+  { label: 'Electron 桌面', value: 'electron' },
+  { label: 'Windows 原生', value: 'windows' },
+];
+
+const PLATFORM_META: Record<string, { label: string; color: string }> = {
+  web: { label: 'Web', color: 'blue' },
+  electron: { label: 'Electron', color: 'geekblue' },
+  windows: { label: 'Windows', color: 'purple' },
 };
 
 const SCENARIO_LABELS: Record<string, string> = {
@@ -128,6 +145,7 @@ function locatorLabel(locator?: UiLocatorView | null): string {
   }
   const value = locator.value ?? locator.name ?? '';
   if (locator.strategy === 'testid') return `testid="${value}"`;
+  if (locator.strategy === 'automationId') return `automationId="${value}"`;
   return `${locator.strategy}="${value}"`;
 }
 
@@ -401,6 +419,9 @@ function UiResultCard({ projectId, result }: { projectId: string; result: RunRes
   const suggestions = result.reviewSuggestions ?? [];
   const finalUrl = typeof response.finalUrl === 'string' ? response.finalUrl : '';
   const pageTitle = typeof response.pageTitle === 'string' ? response.pageTitle : '';
+  const platform = typeof response.platform === 'string' ? response.platform : 'web';
+  const windowTitle = typeof response.windowTitle === 'string' ? response.windowTitle : pageTitle;
+  const appTitle = typeof response.appTitle === 'string' ? response.appTitle : '';
   return (
     <Card
       size="small"
@@ -416,6 +437,11 @@ function UiResultCard({ projectId, result }: { projectId: string; result: RunRes
             {result.status === 'passed' ? '通过' : result.status === 'failed' ? '失败' : '错误'}
           </Tag>
           {result.healed && <Tag color="cyan">已自愈</Tag>}
+          {platform !== 'web' && (
+            <Tag color={PLATFORM_META[platform]?.color}>
+              {PLATFORM_META[platform]?.label ?? platform}
+            </Tag>
+          )}
           <Tag>v{result.caseVersion}</Tag>
           <Tag>{formatDuration(result.durationMs)}</Tag>
         </Space>
@@ -424,7 +450,7 @@ function UiResultCard({ projectId, result }: { projectId: string; result: RunRes
       {result.error && (
         <Alert type="error" showIcon message={result.error} style={{ marginBottom: 10 }} />
       )}
-      {(finalUrl || pageTitle) && (
+      {platform !== 'web' ? (
         <div
           style={{
             marginBottom: 8,
@@ -433,9 +459,24 @@ function UiResultCard({ projectId, result }: { projectId: string; result: RunRes
             wordBreak: 'break-all',
           }}
         >
-          最终页面：{pageTitle ? `${pageTitle} · ` : ''}
-          {finalUrl}
+          桌面应用：{platform === 'electron' ? 'Electron' : 'Windows 原生'}
+          {appTitle ? ` · 应用 ${appTitle}` : ''}
+          {windowTitle ? ` · 窗口 ${windowTitle}` : ''}
         </div>
+      ) : (
+        (finalUrl || pageTitle) && (
+          <div
+            style={{
+              marginBottom: 8,
+              fontSize: 12,
+              color: 'rgba(0,0,0,0.6)',
+              wordBreak: 'break-all',
+            }}
+          >
+            最终页面：{pageTitle ? `${pageTitle} · ` : ''}
+            {finalUrl}
+          </div>
+        )
       )}
       {steps.length > 0 && (
         <Table<UiStepResultView>
@@ -653,7 +694,15 @@ function MetricsCards({ metrics }: { metrics?: UiMetrics }) {
     <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
       <Col xs={12} md={6} xl={3}>
         <Card size="small">
-          <Statistic title="UI 用例" value={metrics.uiCaseCount} />
+          <Statistic
+            title="UI 用例"
+            value={metrics.uiCaseCount}
+            suffix={
+              metrics.desktopCaseCount !== undefined ? (
+                <span style={{ fontSize: 12 }}>桌面 {metrics.desktopCaseCount}</span>
+              ) : undefined
+            }
+          />
         </Card>
       </Col>
       <Col xs={12} md={6} xl={3}>
@@ -711,11 +760,13 @@ function GenerateCasesModal({
   open,
   onClose,
   environments,
+  platform,
 }: {
   projectId: string;
   open: boolean;
   onClose: () => void;
   environments: Array<{ id: string; name: string; baseUrl: string }>;
+  platform: UiPlatformView;
 }) {
   const [form] = Form.useForm();
   const queryClient = useQueryClient();
@@ -725,7 +776,7 @@ function GenerateCasesModal({
       prompt?: string;
       environmentId?: string;
       includePageContext?: boolean;
-    }) => uiApi.generateCases(projectId, values),
+    }) => uiApi.generateCases(projectId, { ...values, platform }),
     onSuccess: (data) => {
       message.success(
         `已生成 ${data.items.length} 条 UI 用例（来源：${data.source === 'ai' ? 'AI' : '确定性 fixture'}${data.pageContextUsed ? '，已使用页面上下文' : ''}）`,
@@ -733,7 +784,7 @@ function GenerateCasesModal({
       if (data.warnings && data.warnings.length > 0) {
         message.warning(data.warnings[0]);
       }
-      queryClient.invalidateQueries({ queryKey: ['ui-cases', projectId] });
+      queryClient.invalidateQueries({ queryKey: ['ui-cases', projectId, platform] });
       queryClient.invalidateQueries({ queryKey: ['ui-metrics', projectId] });
       form.resetFields();
       onClose();
@@ -757,27 +808,48 @@ function GenerateCasesModal({
         initialValues={{ includePageContext: true }}
         onFinish={(values) => mutation.mutate(values)}
       >
-        <Form.Item name="name" label="用例名称前缀（可选）">
-          <Input placeholder="例如：登录核心流程" maxLength={200} />
-        </Form.Item>
-        <Form.Item name="environmentId" label="环境（可选，用于采集页面上下文）">
-          <Select
-            allowClear
-            placeholder="默认使用第一个环境"
-            options={environments.map((item) => ({
-              label: `${item.name}（${item.baseUrl || '未配置 baseUrl'}）`,
-              value: item.id,
-            }))}
-          />
-        </Form.Item>
-        <Form.Item name="includePageContext" valuePropName="checked">
-          <Checkbox>采集环境首页的可访问性树作为 AI 生成上下文</Checkbox>
-        </Form.Item>
+        {platform === 'web' ? (
+          <>
+            <Form.Item name="name" label="用例名称前缀（可选）">
+              <Input placeholder="例如：登录核心流程" maxLength={200} />
+            </Form.Item>
+            <Form.Item name="environmentId" label="环境（可选，用于采集页面上下文）">
+              <Select
+                allowClear
+                placeholder="默认使用第一个环境"
+                options={environments.map((item) => ({
+                  label: `${item.name}（${item.baseUrl || '未配置 baseUrl'}）`,
+                  value: item.id,
+                }))}
+              />
+            </Form.Item>
+            <Form.Item name="includePageContext" valuePropName="checked">
+              <Checkbox>采集环境首页的可访问性树作为 AI 生成上下文</Checkbox>
+            </Form.Item>
+          </>
+        ) : (
+          <>
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 12 }}
+              message={`当前生成平台：${platform === 'electron' ? 'Electron 桌面应用' : 'Windows 原生桌面应用'}`}
+              description="桌面用例基于系统画像与桌面控件树约定生成（role / name / automationId / switchWindow / assertWindow）；未配置模型或 AI 不合规时回退确定性 fixture。应用入口可通过环境变量 APP_PATH 覆盖。"
+            />
+            <Form.Item name="name" label="用例名称前缀（可选）">
+              <Input placeholder="例如：桌面登录核心流程" maxLength={200} />
+            </Form.Item>
+          </>
+        )}
         <Form.Item name="prompt" label="补充要求（可选）">
           <Input.TextArea
             rows={3}
             maxLength={2000}
-            placeholder="例如：重点覆盖登录与待办核心 CRUD 流程，使用中文语义定位器"
+            placeholder={
+              platform === 'web'
+                ? '例如：重点覆盖登录与待办核心 CRUD 流程，使用中文语义定位器'
+                : '例如：重点覆盖登录、待办 CRUD 与多窗口切换流程'
+            }
           />
         </Form.Item>
       </Form>
@@ -795,36 +867,101 @@ const DEFAULT_STEPS: UiStepView[] = [
   { action: 'assertUrl', expected: '/todos', match: 'contains' },
 ];
 
+const DEFAULT_ELECTRON_STEPS: UiStepView[] = [
+  {
+    action: 'fill',
+    description: '填写邮箱',
+    target: { strategy: 'label', value: '邮箱' },
+    value: '{{email}}',
+  },
+  {
+    action: 'fill',
+    description: '填写密码',
+    target: { strategy: 'label', value: '密码' },
+    value: '{{password}}',
+  },
+  {
+    action: 'click',
+    description: '点击登录',
+    target: { strategy: 'role', role: 'button', name: '登录' },
+  },
+  {
+    action: 'assertText',
+    description: '显示待办页标题',
+    target: { strategy: 'role', role: 'heading', name: '待办事项' },
+    expected: '待办事项',
+  },
+];
+
+const DEFAULT_WINDOWS_STEPS: UiStepView[] = [
+  {
+    action: 'fill',
+    description: '填写邮箱',
+    target: { strategy: 'role', role: 'edit', name: '邮箱' },
+    value: '{{email}}',
+  },
+  {
+    action: 'fill',
+    description: '填写密码',
+    target: { strategy: 'role', role: 'edit', name: '密码' },
+    value: '{{password}}',
+  },
+  {
+    action: 'click',
+    description: '点击登录',
+    target: { strategy: 'role', role: 'button', name: '登录' },
+  },
+  {
+    action: 'assertText',
+    description: '显示待办页标题',
+    target: { strategy: 'role', role: 'text', name: '待办事项' },
+    expected: '待办事项',
+  },
+];
+
+function defaultStepsForPlatform(platform: string): UiStepView[] {
+  if (platform === 'electron') return DEFAULT_ELECTRON_STEPS;
+  if (platform === 'windows') return DEFAULT_WINDOWS_STEPS;
+  return DEFAULT_STEPS;
+}
+
 function CaseEditorModal({
   projectId,
   open,
   onClose,
   caseItem,
+  platform,
 }: {
   projectId: string;
   open: boolean;
   onClose: () => void;
   caseItem: UiCaseItem | null;
+  platform: UiPlatformView;
 }) {
   const [form] = Form.useForm();
   const queryClient = useQueryClient();
   useEffect(() => {
     if (!open) return;
+    const formPlatform = (caseItem?.platform || platform) as UiPlatformView;
     form.setFieldsValue({
       name: caseItem?.name ?? '',
       description: caseItem?.description ?? '',
-      path: caseItem?.path ?? '/login',
+      path: caseItem?.path ?? (formPlatform === 'web' ? '/login' : ''),
       scenario: caseItem?.scenario ?? 'smoke',
+      platform: formPlatform,
       variablesJson: JSON.stringify(caseItem?.request?.variables ?? {}, null, 2),
-      stepsJson: JSON.stringify(caseItem?.steps ?? DEFAULT_STEPS, null, 2),
+      stepsJson: JSON.stringify(caseItem?.steps ?? defaultStepsForPlatform(formPlatform), null, 2),
     });
-  }, [open, caseItem, form]);
+  }, [open, caseItem, platform, form]);
+  const watchedPlatform = Form.useWatch('platform', form) as string | undefined;
+  const effectivePlatform = watchedPlatform || caseItem?.platform || platform;
   const mutation = useMutation({
     mutationFn: async (values: {
       name: string;
       description?: string;
       path?: string;
       scenario?: string;
+      platform?: string;
       variablesJson?: string;
       stepsJson: string;
     }) => {
@@ -847,6 +984,7 @@ function CaseEditorModal({
         description: values.description,
         path: values.path,
         scenario: values.scenario,
+        platform: values.platform,
         steps,
         variables,
       };
@@ -877,7 +1015,7 @@ function CaseEditorModal({
     >
       <Form form={form} layout="vertical" onFinish={(values) => mutation.mutate(values)}>
         <Row gutter={12}>
-          <Col span={12}>
+          <Col span={10}>
             <Form.Item
               name="name"
               label="用例名称"
@@ -886,12 +1024,28 @@ function CaseEditorModal({
               <Input maxLength={300} />
             </Form.Item>
           </Col>
-          <Col span={6}>
-            <Form.Item name="path" label="启动路径">
-              <Input placeholder="/login" />
+          <Col span={5}>
+            <Form.Item name="platform" label="平台">
+              <Select options={PLATFORM_OPTIONS} />
             </Form.Item>
           </Col>
-          <Col span={6}>
+          <Col span={5}>
+            <Form.Item
+              name="path"
+              label={effectivePlatform === 'web' ? '启动路径' : '应用入口（APP_PATH 可覆盖）'}
+            >
+              <Input
+                placeholder={
+                  effectivePlatform === 'web'
+                    ? '/login'
+                    : effectivePlatform === 'electron'
+                      ? 'examples/sample-electron-app/main.cjs'
+                      : 'SampleWindowsApp.exe'
+                }
+              />
+            </Form.Item>
+          </Col>
+          <Col span={4}>
             <Form.Item name="scenario" label="场景">
               <Select
                 options={[
@@ -912,7 +1066,13 @@ function CaseEditorModal({
         </Form.Item>
         <Form.Item
           name="stepsJson"
-          label="步骤（JSON，语义定位器：role / label / placeholder / text / testid）"
+          label={
+            effectivePlatform === 'web'
+              ? '步骤（JSON，语义定位器：role / label / placeholder / text / testid）'
+              : effectivePlatform === 'electron'
+                ? '步骤（JSON，Electron 复用 Web 语义定位器，支持 switchWindow / assertWindow）'
+                : '步骤（JSON，Windows 控件树定位器：role / name / automationId / text，支持 switchWindow / assertWindow）'
+          }
           rules={[{ required: true, message: '请输入步骤 JSON' }]}
         >
           <Input.TextArea rows={14} style={{ fontFamily: 'monospace', fontSize: 12 }} />
@@ -996,6 +1156,7 @@ function CasesPane({
   cases,
   loading,
   environments,
+  platform,
   onOpenRun,
 }: {
   projectId: string;
@@ -1003,6 +1164,7 @@ function CasesPane({
   cases: UiCaseItem[];
   loading: boolean;
   environments: Array<{ id: string; name: string; baseUrl: string }>;
+  platform: UiPlatformView;
   onOpenRun: (runId: string) => void;
 }) {
   const queryClient = useQueryClient();
@@ -1083,6 +1245,11 @@ function CasesPane({
                   <Tag color={CASE_STATUS_META[record.status]?.color}>
                     {CASE_STATUS_META[record.status]?.label ?? record.status}
                   </Tag>
+                  {record.platform && record.platform !== 'web' && (
+                    <Tag color={PLATFORM_META[record.platform]?.color}>
+                      {PLATFORM_META[record.platform]?.label ?? record.platform}
+                    </Tag>
+                  )}
                   <Tag>{scenarioLabel(record.scenario)}</Tag>
                   <Tag>v{record.version}</Tag>
                   <Tag>{record.steps?.length ?? 0} 步</Tag>
@@ -1194,6 +1361,7 @@ function CasesPane({
         open={generateOpen}
         onClose={() => setGenerateOpen(false)}
         environments={environments}
+        platform={platform}
       />
       <CaseEditorModal
         projectId={projectId}
@@ -1203,6 +1371,7 @@ function CasesPane({
           setEditingCase(null);
         }}
         caseItem={editingCase}
+        platform={platform}
       />
       <RunCaseModal
         projectId={projectId}
@@ -1641,10 +1810,11 @@ function HealEventsPane({ projectId, cases }: { projectId: string; cases: UiCase
 
 export function UiTab({ projectId, role }: { projectId: string; role: string }) {
   const [activeKey, setActiveKey] = useState('cases');
+  const [platform, setPlatform] = useState<UiPlatformView>('web');
   const [drawerRunId, setDrawerRunId] = useState<string | null>(null);
   const casesQuery = useQuery({
-    queryKey: ['ui-cases', projectId],
-    queryFn: () => uiApi.listCases(projectId),
+    queryKey: ['ui-cases', projectId, platform],
+    queryFn: () => uiApi.listCases(projectId, { platform }),
   });
   const metricsQuery = useQuery({
     queryKey: ['ui-metrics', projectId],
@@ -1658,6 +1828,21 @@ export function UiTab({ projectId, role }: { projectId: string; role: string }) 
   const environments = environmentsQuery.data?.items ?? [];
   return (
     <div>
+      <Space wrap style={{ marginBottom: 12 }} align="center">
+        <span style={{ fontWeight: 600 }}>运行平台：</span>
+        <Segmented
+          value={platform}
+          onChange={(value) => setPlatform(value as UiPlatformView)}
+          options={PLATFORM_OPTIONS}
+        />
+        <span style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+          {platform === 'web'
+            ? 'Playwright Chromium 执行，支持截图/录屏/Trace 与三层自愈'
+            : platform === 'electron'
+              ? 'Playwright Electron 执行（需在 Worker 主机安装 Electron 与应用），支持多窗口、截图/录屏/Trace 与三层自愈'
+              : '通过独立 Windows Agent（FlaUI/UIA3）执行 Windows 原生应用，支持控件树快照脱敏、多窗口与三层自愈'}
+        </span>
+      </Space>
       <MetricsCards metrics={metricsQuery.data} />
       <Tabs
         activeKey={activeKey}
@@ -1673,6 +1858,7 @@ export function UiTab({ projectId, role }: { projectId: string; role: string }) 
                 cases={cases}
                 loading={casesQuery.isLoading}
                 environments={environments}
+                platform={platform}
                 onOpenRun={(runId) => setDrawerRunId(runId)}
               />
             ),

@@ -1,11 +1,14 @@
 import {
   ALL_LOCATOR_STRATEGIES,
+  DESKTOP_LOCATOR_STRATEGIES,
   SEMANTIC_LOCATOR_STRATEGIES,
   UI_ASSERTION_ACTIONS,
+  UI_DESKTOP_ONLY_ACTIONS,
   UI_STEP_ACTIONS,
   type UiCaseDefinition,
   type UiLocator,
   type UiLocatorStrategy,
+  type UiPlatform,
   type UiStep,
   type UiStepAction,
   type UiValidationResult,
@@ -14,15 +17,30 @@ import {
 export const DEFAULT_LAYER2_THRESHOLD = 0.45;
 
 const STRATEGY_PRIORITY: Record<UiLocatorStrategy, number> = {
-  role: 1,
-  label: 2,
-  placeholder: 3,
-  testid: 4,
-  text: 5,
-  altText: 6,
-  title: 7,
-  css: 9,
+  automationId: 1,
+  role: 2,
+  name: 3,
+  label: 4,
+  placeholder: 5,
+  testid: 6,
+  text: 7,
+  altText: 8,
+  title: 9,
+  css: 10,
 };
+
+export const UI_PLATFORMS: UiPlatform[] = ['web', 'electron', 'windows'];
+
+export function isDesktopPlatform(
+  platform: UiPlatform | string,
+): platform is 'electron' | 'windows' {
+  return platform === 'electron' || platform === 'windows';
+}
+
+export function allowedLocatorStrategies(platform: UiPlatform): UiLocatorStrategy[] {
+  if (platform === 'windows') return [...DESKTOP_LOCATOR_STRATEGIES];
+  return [...SEMANTIC_LOCATOR_STRATEGIES, 'css'];
+}
 
 export function normalizeText(value: string): string {
   return value.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -63,7 +81,10 @@ export function diceSimilarity(a: string, b: string): number {
 }
 
 export function isSemanticLocator(locator: UiLocator): boolean {
-  return SEMANTIC_LOCATOR_STRATEGIES.includes(locator.strategy);
+  return (
+    SEMANTIC_LOCATOR_STRATEGIES.includes(locator.strategy) ||
+    DESKTOP_LOCATOR_STRATEGIES.includes(locator.strategy)
+  );
 }
 
 export function locatorText(locator: UiLocator): string {
@@ -95,6 +116,10 @@ export function describeLocator(locator: UiLocator | null | undefined): string {
       return `testid="${locatorText(locator)}"${nthSuffix}`;
     case 'css':
       return `css="${locatorText(locator)}"${nthSuffix}`;
+    case 'automationId':
+      return `automationId="${locatorText(locator)}"${nthSuffix}`;
+    case 'name':
+      return `name="${locatorText(locator)}"${exactSuffix}${nthSuffix}`;
     default:
       return `${locator.strategy}="${locatorText(locator)}"${exactSuffix}${nthSuffix}`;
   }
@@ -303,13 +328,14 @@ export function isValidLocatorStrategy(value: unknown): value is UiLocatorStrate
 /** Sanitizes untrusted (e.g. AI) locator candidates; drops CSS unless explicitly allowed. */
 export function normalizeUiLocator(
   raw: unknown,
-  options: { allowCss?: boolean } = {},
+  options: { allowCss?: boolean; allowedStrategies?: UiLocatorStrategy[] } = {},
 ): UiLocator | null {
   if (!raw || typeof raw !== 'object') return null;
   const record = raw as Record<string, unknown>;
   const strategy = record.strategy;
   if (!isValidLocatorStrategy(strategy)) return null;
   if (strategy === 'css' && !options.allowCss) return null;
+  if (options.allowedStrategies && !options.allowedStrategies.includes(strategy)) return null;
   const locator: UiLocator = { strategy };
   if (typeof record.role === 'string' && record.role.trim()) {
     locator.role = record.role.trim().toLowerCase();
@@ -350,7 +376,14 @@ export function validateUiCaseDefinition(definition: UiCaseDefinition): UiValida
   const errors: string[] = [];
   const warnings: string[] = [];
   if (!definition.name?.trim()) errors.push('用例名称不能为空');
-  if (definition.platform !== 'web') errors.push('平台必须为 web');
+  if (!UI_PLATFORMS.includes(definition.platform)) {
+    errors.push('平台必须为 web、electron 或 windows');
+  }
+  const platform: UiPlatform = UI_PLATFORMS.includes(definition.platform)
+    ? definition.platform
+    : 'web';
+  const isDesktop = isDesktopPlatform(platform);
+  const allowed = allowedLocatorStrategies(platform);
   if (!Array.isArray(definition.steps) || definition.steps.length === 0) {
     errors.push('UI 用例至少需要一个步骤');
   }
@@ -361,24 +394,52 @@ export function validateUiCaseDefinition(definition: UiCaseDefinition): UiValida
       errors.push(`${prefix} 的动作不受支持: ${String(step.action)}`);
       return;
     }
+    if (!isDesktop && UI_DESKTOP_ONLY_ACTIONS.includes(step.action)) {
+      errors.push(`${prefix} ${step.action} 仅支持桌面端用例`);
+      return;
+    }
     if (step.action === 'goto') {
+      if (isDesktop) {
+        errors.push(`${prefix} 桌面端用例不支持 goto`);
+        return;
+      }
       if (!step.path && !definition.path) errors.push(`${prefix} goto 缺少 path`);
       return;
     }
     if (step.action === 'assertUrl') {
+      if (isDesktop) {
+        errors.push(`${prefix} 桌面端用例不支持 assertUrl，请使用 assertWindow`);
+        return;
+      }
       if (!step.expected) errors.push(`${prefix} assertUrl 缺少 expected`);
+      return;
+    }
+    if (step.action === 'switchWindow') {
+      if (!step.value && !step.path) {
+        errors.push(`${prefix} switchWindow 缺少窗口标题（value）`);
+      }
+      return;
+    }
+    if (step.action === 'assertWindow') {
+      if (!step.expected) errors.push(`${prefix} assertWindow 缺少 expected`);
       return;
     }
     if (!step.target) {
       errors.push(`${prefix} 缺少 target 定位器`);
       return;
     }
-    errors.push(...validateUiLocator(step.target).map((error) => `${prefix}: ${error}`));
-    if (!isSemanticLocator(step.target)) {
-      warnings.push(`${prefix} 使用了非语义定位器（${step.target.strategy}），建议改为语义定位器`);
-    }
+    const validateForPlatform = (locator: UiLocator, label: string) => {
+      errors.push(...validateUiLocator(locator).map((error) => `${label}: ${error}`));
+      if (!allowed.includes(locator.strategy)) {
+        errors.push(`${label}: 平台 ${platform} 不支持定位策略 ${locator.strategy}`);
+      }
+      if (!isSemanticLocator(locator) && locator.strategy === 'css') {
+        warnings.push(`${label} 使用了非语义定位器（css），建议改为语义定位器`);
+      }
+    };
+    validateForPlatform(step.target, prefix);
     for (const fallback of step.fallbacks ?? []) {
-      errors.push(...validateUiLocator(fallback).map((error) => `${prefix} fallback: ${error}`));
+      validateForPlatform(fallback, `${prefix} fallback`);
     }
     if (step.action === 'fill' && step.value === undefined) {
       errors.push(`${prefix} fill 缺少 value`);

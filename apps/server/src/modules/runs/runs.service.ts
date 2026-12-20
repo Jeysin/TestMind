@@ -30,6 +30,7 @@ import { QueueService } from '../../infra/queue/queue.service';
 import { OBJECT_STORAGE, type ObjectStorage } from '../../infra/storage/object-storage';
 import { logger } from '../../logger';
 import { SystemModelService } from '../system-model/system-model.service';
+import { UiDesktopExecutorService } from '../ui/ui-desktop-executor.service';
 import { type UiExecutionOutcome, UiWebExecutorService } from '../ui/ui-web-executor.service';
 import {
   type AssertionLike,
@@ -100,6 +101,7 @@ export class RunsService {
     private readonly systemModel: SystemModelService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly uiWeb: UiWebExecutorService,
+    private readonly uiDesktop: UiDesktopExecutorService,
   ) {}
 
   // ---------- Suites ----------
@@ -274,6 +276,14 @@ export class RunsService {
         'No runnable test cases selected (cases may be archived or deleted)',
       );
     }
+    const hasUiWeb = orderedIds.some((id) => runnable.get(id)?.type === 'ui_web');
+    const hasUiDesktop = orderedIds.some((id) => runnable.get(id)?.type === 'ui_desktop');
+    const hasUiCase = hasUiWeb || hasUiDesktop;
+    const allUiCases = orderedIds.every((id) => {
+      const type = runnable.get(id)?.type;
+      return type === 'ui_web' || type === 'ui_desktop';
+    });
+    const requiresBaseUrl = orderedIds.some((id) => runnable.get(id)?.type !== 'ui_desktop');
 
     let environment: typeof environments.$inferSelect | undefined;
     if (input.environmentId) {
@@ -299,7 +309,7 @@ export class RunsService {
         );
       }
     }
-    if (!environment.baseUrl) {
+    if (!environment.baseUrl && requiresBaseUrl) {
       throw validationError(
         undefined,
         `Environment "${environment.name}" has no baseUrl configured`,
@@ -315,8 +325,6 @@ export class RunsService {
     const retries = input.retries ?? 0;
 
     const runId = uuidv7();
-    const hasUiCase = orderedIds.some((id) => runnable.get(id)?.type === 'ui_web');
-    const allUiCases = orderedIds.every((id) => runnable.get(id)?.type === 'ui_web');
     const runType = suite ? 'suite' : allUiCases ? 'ui' : 'adhoc';
     const [run] = await this.db.db
       .insert(testRuns)
@@ -348,7 +356,12 @@ export class RunsService {
       })
       .returning();
 
-    await this.scheduleRun(runId, hasUiCase ? QUEUE_NAMES.uiWeb : QUEUE_NAMES.api);
+    const queueName = hasUiDesktop
+      ? QUEUE_NAMES.uiDesktop
+      : hasUiCase
+        ? QUEUE_NAMES.uiWeb
+        : QUEUE_NAMES.api;
+    await this.scheduleRun(runId, queueName);
     return run;
   }
 
@@ -361,15 +374,21 @@ export class RunsService {
       });
       return;
     }
-    const isUi = queueName === QUEUE_NAMES.uiWeb;
-    const jobName = isUi ? 'execute-ui-run' : 'execute-api-run';
+    const isUiWeb = queueName === QUEUE_NAMES.uiWeb;
+    const isUiDesktop = queueName === QUEUE_NAMES.uiDesktop;
+    const jobName = isUiDesktop
+      ? 'execute-desktop-ui-run'
+      : isUiWeb
+        ? 'execute-ui-run'
+        : 'execute-api-run';
+    const jobPrefix = isUiDesktop ? 'desktop-ui' : isUiWeb ? 'ui' : 'api';
     try {
       await this.queue.add(
         queueName,
         jobName,
         { runId },
         {
-          jobId: `${isUi ? 'ui' : 'api'}-run-${runId}`,
+          jobId: `${jobPrefix}-run-${runId}`,
           attempts: 1,
           removeOnComplete: 500,
           removeOnFail: 1000,
@@ -441,7 +460,7 @@ export class RunsService {
       uiHealthStatus: string;
       lastHealedAt: Date | null;
     }> = {};
-    if (row.type === 'ui_web') {
+    if (row.type === 'ui_web' || row.type === 'ui_desktop') {
       const healedPassed = healed && result.status === 'passed';
       if (healedPassed) {
         healCount += 1;
@@ -480,7 +499,7 @@ export class RunsService {
     row.stabilityScore = stabilityScore;
     row.lastRunStatus = result.status;
     row.lastVerifiedAt = lastVerifiedAt;
-    if (row.type === 'ui_web') {
+    if (row.type === 'ui_web' || row.type === 'ui_desktop') {
       row.healCount = healCount;
       row.consecutiveHealCount = consecutiveHealCount;
       row.uiHealthStatus = uiHealthStatus;
@@ -569,15 +588,25 @@ export class RunsService {
           const resultId = uuidv7();
           let result: ExecutionResult;
           let uiOutcome: UiExecutionOutcome | null = null;
-          if (testCase.type === 'ui_web') {
-            uiOutcome = await this.uiWeb.executeCase({
-              projectId: run.projectId,
-              runId,
-              resultId,
-              caseRow: testCase,
-              environment,
-              userId: run.createdBy,
-            });
+          if (testCase.type === 'ui_web' || testCase.type === 'ui_desktop') {
+            uiOutcome =
+              testCase.type === 'ui_desktop'
+                ? await this.uiDesktop.executeCase({
+                    projectId: run.projectId,
+                    runId,
+                    resultId,
+                    caseRow: testCase,
+                    environment,
+                    userId: run.createdBy,
+                  })
+                : await this.uiWeb.executeCase({
+                    projectId: run.projectId,
+                    runId,
+                    resultId,
+                    caseRow: testCase,
+                    environment,
+                    userId: run.createdBy,
+                  });
             result = {
               status: uiOutcome.status,
               durationMs: uiOutcome.durationMs,

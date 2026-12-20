@@ -6,7 +6,7 @@ TestMind 面向中小企业与独立开发者：连接代码仓库与接口定�
 
 ## 当前状态
 
-**M7（Web UI/E2E 与自愈）已完成**：扩展 `test_cases` 支持 `ui_web` 语义步骤用例（role/name、label、placeholder、testid、text，不默认存 CSS）；AI 生成 Web 核心流程用例（可采集页面可访问性树作为上下文，未配置模型回退确定性 fixture）；`packages/runner-ui-web` 基于 Playwright（Chromium、BrowserContext 隔离）执行并上传截图、录屏、Trace 与失败快照（精简 DOM + 可访问性树 + 截图）；三层自愈（候选回退 → 可访问性树结构化重提取 → AI 语义候选 + 真实页面验证）与护栏（只修定位器，断言/步骤变更必须人工确认）；自愈建议接受/拒绝与 `UI_HEAL_AUTO_APPLY` 策略、连续自愈 flaky/需维护标记、自愈成功率与误修复率指标；项目「UI 自动化」控制台（UI 用例/运行记录/自愈建议/自愈记录/运行报告）。下一步进入 **M8 桌面端 UI 自动化与自愈**，详见 [实施路线图](./docs/roadmap/0001-实施路线图.md)。
+**M8（桌面端 UI 自动化与自愈）已完成**：在 M7 Web UI 能力基础上，`packages/runner-ui-desktop` 支持 `platform=electron`（Playwright `_electron`，复用 Web 定位器/aria 快照/三层自愈与护栏，支持多窗口切换、截图、录屏、Trace、应用清理）与 `platform=windows`（通过本地 HTTP 协议对接独立 Windows Agent：.NET 8 + FlaUI 5 / UIA3，支持控件树读取、点击/输入/断言/截图/多窗口/进程树清理与令牌鉴权）；桌面控件树快照序列化与脱敏（密码值丢弃、密钥/Bearer/邮箱屏蔽）；桌面用例生成（AI 桌面 Prompt + 确定性 fixture）、`ui-desktop` 队列与 Worker、自愈建议/指标复用；前端「UI 自动化」支持 Web / Electron / Windows 平台切换；新增 Electron 与 WinForms 示例应用（多变体 + 多窗口）、Windows Agent 模拟器与部署指南（安装/配置/权限/隔离/排障）。下一步进入 **M9 稳定化与 v1.0 开源发布**，详见 [实施路线图](./docs/roadmap/0001-实施路线图.md)。
 
 ## 文档导航
 
@@ -25,6 +25,7 @@ TestMind 面向中小企业与独立开发者：连接代码仓库与接口定�
 | 变更感知与用例同步指南 | [docs/guides/0004-变更感知与用例同步.md](./docs/guides/0004-变更感知与用例同步.md) |
 | 性能测试与基线管理指南 | [docs/guides/0005-性能测试与基线管理.md](./docs/guides/0005-性能测试与基线管理.md) |
 | Web UI 自动化与自愈指南 | [docs/guides/0006-Web-UI自动化与自愈.md](./docs/guides/0006-Web-UI自动化与自愈.md) |
+| 桌面端 UI 自动化与 Windows Agent 部署指南 | [docs/guides/0007-桌面端UI自动化与Windows-Agent.md](./docs/guides/0007-桌面端UI自动化与Windows-Agent.md) |
 | 架构决策记录（ADR） | [docs/adr/README.md](./docs/adr/README.md) |
 
 ## 仓库结构

@@ -37,6 +37,10 @@ export interface AppConfig {
   uiRecordVideo: boolean;
   uiTrace: boolean;
   uiWebWorkerConcurrency: number;
+  uiDesktopWorkerConcurrency: number;
+  windowsAgentUrl: string;
+  windowsAgentToken: string;
+  electronPath: string;
 }
 
 export function getDatabaseUrl(): string {
@@ -90,5 +94,9 @@ export function loadConfig(): AppConfig {
     uiRecordVideo: process.env.UI_RECORD_VIDEO !== 'false',
     uiTrace: process.env.UI_TRACE !== 'false',
     uiWebWorkerConcurrency: Number(process.env.UI_WEB_WORKER_CONCURRENCY ?? 1),
+    uiDesktopWorkerConcurrency: Number(process.env.UI_DESKTOP_WORKER_CONCURRENCY ?? 1),
+    windowsAgentUrl: process.env.WINDOWS_AGENT_URL ?? 'http://127.0.0.1:8765',
+    windowsAgentToken: process.env.WINDOWS_AGENT_TOKEN ?? '',
+    electronPath: process.env.ELECTRON_PATH ?? '',
   };
 }

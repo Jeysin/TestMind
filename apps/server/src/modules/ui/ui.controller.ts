@@ -19,6 +19,8 @@ import { ProjectRoleGuard } from '../../common/project-role.guard';
 import { parseInput } from '../../common/validation';
 import { UiService } from './ui.service';
 
+const platformSchema = z.enum(['web', 'electron', 'windows']);
+
 const generateSchema = z.object({
   name: z.string().min(1).max(200).optional(),
   description: z.string().max(2000).optional(),
@@ -26,6 +28,7 @@ const generateSchema = z.object({
   scenario: z.string().max(40).optional(),
   environmentId: z.string().uuid().optional(),
   includePageContext: z.boolean().optional(),
+  platform: platformSchema.optional(),
 });
 
 const stepsSchema = z.array(z.record(z.string(), z.unknown())).min(1).max(200);
@@ -36,6 +39,7 @@ const createCaseSchema = z.object({
   description: z.string().max(5000).optional(),
   path: z.string().max(500).optional(),
   scenario: z.string().max(40).optional(),
+  platform: platformSchema.optional(),
   steps: stepsSchema,
   variables: variablesSchema.optional(),
   tags: z.array(z.string().min(1).max(60)).max(30).optional(),
@@ -46,6 +50,7 @@ const updateCaseSchema = z.object({
   description: z.string().max(5000).optional(),
   path: z.string().max(500).optional(),
   scenario: z.string().max(40).optional(),
+  platform: platformSchema.optional(),
   steps: stepsSchema.optional(),
   variables: variablesSchema.optional(),
   tags: z.array(z.string().min(1).max(60)).max(30).optional(),
@@ -87,8 +92,9 @@ export class UiController {
         status: z.string().optional(),
         scenario: z.string().optional(),
         q: z.string().max(200).optional(),
+        platform: z.enum(['web', 'electron', 'windows', 'desktop', 'all']).optional(),
       }),
-      { status: query.status, scenario: query.scenario, q: query.q },
+      { status: query.status, scenario: query.scenario, q: query.q, platform: query.platform },
     );
     return { items: await this.ui.listCases(projectId, filters) };
   }

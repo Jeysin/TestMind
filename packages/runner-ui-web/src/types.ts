@@ -1,9 +1,18 @@
-export type UiPlatform = 'web';
+export type UiPlatform = 'web' | 'electron' | 'windows';
 
 export type UiLocatorStrategy =
-  'role' | 'label' | 'placeholder' | 'text' | 'testid' | 'altText' | 'title' | 'css';
+  | 'role'
+  | 'label'
+  | 'placeholder'
+  | 'text'
+  | 'testid'
+  | 'altText'
+  | 'title'
+  | 'automationId'
+  | 'name'
+  | 'css';
 
-/** Semantic locator strategies recommended for UI test cases (CSS/XPath is not stored by default). */
+/** Semantic locator strategies recommended for Web / Electron UI test cases (CSS/XPath is not stored by default). */
 export const SEMANTIC_LOCATOR_STRATEGIES: UiLocatorStrategy[] = [
   'role',
   'label',
@@ -14,7 +23,21 @@ export const SEMANTIC_LOCATOR_STRATEGIES: UiLocatorStrategy[] = [
   'title',
 ];
 
-export const ALL_LOCATOR_STRATEGIES: UiLocatorStrategy[] = [...SEMANTIC_LOCATOR_STRATEGIES, 'css'];
+/** Semantic locator strategies for Windows native desktop controls (UIA control tree). */
+export const DESKTOP_LOCATOR_STRATEGIES: UiLocatorStrategy[] = [
+  'role',
+  'name',
+  'automationId',
+  'text',
+];
+
+export const ALL_LOCATOR_STRATEGIES: UiLocatorStrategy[] = [
+  ...new Set<UiLocatorStrategy>([
+    ...SEMANTIC_LOCATOR_STRATEGIES,
+    ...DESKTOP_LOCATOR_STRATEGIES,
+    'css',
+  ]),
+];
 
 export interface UiLocator {
   strategy: UiLocatorStrategy;
@@ -42,6 +65,8 @@ export type UiStepAction =
   | 'uncheck'
   | 'hover'
   | 'waitFor'
+  | 'switchWindow'
+  | 'assertWindow'
   | 'assertVisible'
   | 'assertHidden'
   | 'assertText'
@@ -59,6 +84,8 @@ export const UI_STEP_ACTIONS: UiStepAction[] = [
   'uncheck',
   'hover',
   'waitFor',
+  'switchWindow',
+  'assertWindow',
   'assertVisible',
   'assertHidden',
   'assertText',
@@ -74,7 +101,11 @@ export const UI_ASSERTION_ACTIONS: UiStepAction[] = [
   'assertValue',
   'assertUrl',
   'assertEnabled',
+  'assertWindow',
 ];
+
+/** Actions only available to desktop platforms (electron / windows). */
+export const UI_DESKTOP_ONLY_ACTIONS: UiStepAction[] = ['switchWindow', 'assertWindow'];
 
 export interface UiStep {
   id?: string;
@@ -206,6 +237,7 @@ export interface UiHealAiRequest {
   previousAttempts: UiHealAttempt[];
   action: UiStepAction;
   description?: string;
+  platform?: UiPlatform;
 }
 
 export interface UiHealAiResponse {
@@ -234,6 +266,8 @@ export interface UiSnapshotInfo {
   screenshotPath?: string;
   ariaPath?: string;
   domPath?: string;
+  windowTitle?: string;
+  platform?: UiPlatform;
 }
 
 export interface UiCaseResult {
@@ -249,6 +283,10 @@ export interface UiCaseResult {
   error?: string;
   artifacts: UiArtifactFile[];
   snapshot?: UiSnapshotInfo;
+  platform?: UiPlatform;
+  windowTitle?: string;
+  appTitle?: string;
+  windows?: string[];
 }
 
 export interface UiRunOptions {
@@ -263,6 +301,9 @@ export interface UiRunOptions {
   aiHeal?: UiHealAiProvider;
   aiHealMinConfidence?: number;
   shouldCancel?: () => Promise<boolean>;
+  platform?: UiPlatform;
+  /** Optional transform applied to aria/DOM snapshot text before persisting evidence (e.g. masking). */
+  maskSnapshotText?: (text: string) => string;
 }
 
 export interface UiPageContext {

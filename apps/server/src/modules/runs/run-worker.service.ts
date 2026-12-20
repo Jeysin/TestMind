@@ -10,6 +10,7 @@ import { RunsService } from './runs.service';
 export class RunWorkerService implements OnModuleInit, OnModuleDestroy {
   private worker?: Worker;
   private uiWebWorker?: Worker;
+  private uiDesktopWorker?: Worker;
 
   constructor(
     private readonly queue: QueueService,
@@ -62,9 +63,32 @@ export class RunWorkerService implements OnModuleInit, OnModuleDestroy {
     } else {
       logger.info('ui-web worker disabled (UI_WEB_WORKER_DISABLED=true)');
     }
+
+    if (process.env.UI_DESKTOP_WORKER_DISABLED !== 'true') {
+      const desktopConcurrency = Number.isFinite(config.uiDesktopWorkerConcurrency)
+        ? Math.max(1, config.uiDesktopWorkerConcurrency)
+        : 1;
+      this.uiDesktopWorker = this.queue.createWorker(
+        QUEUE_NAMES.uiDesktop,
+        async (job) => {
+          if (job.name !== 'execute-desktop-ui-run') return;
+          const runId = (job.data as { runId?: string }).runId;
+          if (!runId) return;
+          await this.runs.executeRun(runId);
+        },
+        desktopConcurrency,
+      );
+      logger.info(
+        { queue: QUEUE_NAMES.uiDesktop, concurrency: desktopConcurrency },
+        'ui-desktop worker started',
+      );
+    } else {
+      logger.info('ui-desktop worker disabled (UI_DESKTOP_WORKER_DISABLED=true)');
+    }
   }
 
   async onModuleDestroy(): Promise<void> {
+    await this.uiDesktopWorker?.close().catch(() => undefined);
     await this.uiWebWorker?.close().catch(() => undefined);
     await this.worker?.close().catch(() => undefined);
   }

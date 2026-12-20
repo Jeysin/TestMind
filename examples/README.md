@@ -14,6 +14,8 @@
 | `sample-openapi/bookstore-api.yaml` | 示例 OpenAPI 3.1 规范（Book / Order 资源） |
 | `sample-repo/` | 最小示例代码仓库（路由与数据模型） |
 | `sample-web-app/` | 零依赖示例 Web 应用（登录 + 待办 CRUD，支持 `normal` / `renamed` / `assert_changed` / `ai` 页面变体用于自愈演示） |
+| `sample-electron-app/` | 示例 Electron 桌面应用（登录 + 待办 CRUD + 多窗口详情，支持 `normal` / `renamed` / `hierarchy_changed` / `ai` / `assert_changed` 变体；在目录内执行 `npm install` 安装 Electron） |
+| `sample-windows-app/` | 示例 Windows 原生 WinForms 应用（.NET 8，登录 + 待办 CRUD + 多窗口详情，支持同样变体；`dotnet build -c Release` 构建，配合 Windows Agent 或模拟器使用） |
 | `golden/eval-set.json` | golden 评测集：最低用例数、覆盖率与场景要求 |
 
 ## 验证脚本

@@ -6,6 +6,8 @@ node_modules/
 # build outputs
 dist/
 build/
+bin/
+obj/
 .turbo/
 .umi/
 .umi-production/

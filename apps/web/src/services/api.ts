@@ -1909,6 +1909,10 @@ export interface UiHealEventItem {
 
 export interface UiMetrics {
   uiCaseCount: number;
+  webCaseCount?: number;
+  electronCaseCount?: number;
+  windowsCaseCount?: number;
+  desktopCaseCount?: number;
   healAttempts: number;
   healedEvents: number;
   failedHealEvents: number;
@@ -1937,6 +1941,7 @@ export const uiApi = {
       prompt?: string;
       environmentId?: string;
       includePageContext?: boolean;
+      platform?: string;
     } = {},
   ) =>
     apiRequest<UiCaseGenerateResult>(`/projects/${projectId}/ui/cases/generate`, {
@@ -1945,12 +1950,13 @@ export const uiApi = {
     }),
   listCases: (
     projectId: string,
-    filters: { status?: string; scenario?: string; q?: string } = {},
+    filters: { status?: string; scenario?: string; q?: string; platform?: string } = {},
   ) => {
     const params = new URLSearchParams();
     if (filters.status) params.set('status', filters.status);
     if (filters.scenario) params.set('scenario', filters.scenario);
     if (filters.q) params.set('q', filters.q);
+    if (filters.platform) params.set('platform', filters.platform);
     const suffix = params.toString() ? `?${params.toString()}` : '';
     return apiRequest<{ items: UiCaseItem[] }>(`/projects/${projectId}/ui/cases${suffix}`);
   },
@@ -1963,6 +1969,7 @@ export const uiApi = {
       description?: string;
       path?: string;
       scenario?: string;
+      platform?: string;
       steps: UiStepView[];
       variables?: Record<string, string>;
       tags?: string[];
@@ -1980,6 +1987,7 @@ export const uiApi = {
       description: string;
       path: string;
       scenario: string;
+      platform: string;
       steps: UiStepView[];
       variables: Record<string, string>;
       tags: string[];

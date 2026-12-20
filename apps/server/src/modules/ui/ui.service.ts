@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { buildUiCasesMessages, PROMPT_VERSIONS } from '@testmind/ai';
+import { buildDesktopUiCasesMessages, buildUiCasesMessages, PROMPT_VERSIONS } from '@testmind/ai';
 import {
   capturePageSnapshot,
   describeLocator,
@@ -9,11 +9,12 @@ import {
   type UiCaseDefinition,
   type UiLocator,
   type UiPageContext,
+  type UiPlatform,
   type UiStep,
   validateUiCaseDefinition,
 } from '@testmind/runner-ui-web';
 import { uuidv7 } from '@testmind/shared';
-import { and, desc, eq, getTableColumns, ilike } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, ilike, inArray } from 'drizzle-orm';
 import { conflict, notFound, validationError } from '../../common/errors';
 import { loadConfig } from '../../config';
 import { DbService } from '../../db/db.service';
@@ -30,6 +31,7 @@ import { logger } from '../../logger';
 import { AiService } from '../ai/ai.service';
 import { buildCaseSnapshot, diffSnapshots, summarizeChanges } from '../generation/case-versions';
 import { SystemModelService } from '../system-model/system-model.service';
+import { buildFixtureDesktopCases, normalizeAiDesktopUiCase } from './ui-desktop-fixture';
 import {
   buildFixtureUiCases,
   normalizeAiUiCase,
@@ -41,6 +43,20 @@ type CaseRow = typeof testCases.$inferSelect;
 type ProposalRow = typeof uiHealProposals.$inferSelect;
 type EnvironmentRow = typeof environments.$inferSelect;
 
+function normalizePlatform(value?: string): UiPlatform {
+  if (value === 'electron' || value === 'windows') return value;
+  return 'web';
+}
+
+function caseTypeForPlatform(platform: UiPlatform): 'ui_web' | 'ui_desktop' {
+  return platform === 'web' ? 'ui_web' : 'ui_desktop';
+}
+
+function platformFromRow(row: CaseRow): UiPlatform {
+  if (row.platform === 'electron' || row.platform === 'windows') return row.platform;
+  return 'web';
+}
+
 export interface GenerateUiCasesInput {
   name?: string;
   description?: string;
@@ -48,6 +64,7 @@ export interface GenerateUiCasesInput {
   scenario?: string;
   environmentId?: string;
   includePageContext?: boolean;
+  platform?: UiPlatform;
 }
 
 export interface UiCaseInput {
@@ -55,6 +72,7 @@ export interface UiCaseInput {
   description?: string;
   path?: string;
   scenario?: string;
+  platform?: UiPlatform;
   steps: UiStep[];
   variables?: Record<string, string>;
   tags?: string[];
@@ -66,6 +84,7 @@ export interface UiCaseUpdateInput {
   description?: string;
   path?: string;
   scenario?: string;
+  platform?: UiPlatform;
   steps?: UiStep[];
   variables?: Record<string, string>;
   tags?: string[];
@@ -76,6 +95,7 @@ export interface UiCaseFilters {
   status?: string;
   scenario?: string;
   q?: string;
+  platform?: string;
 }
 
 export interface ProposalFilters {
@@ -108,7 +128,16 @@ export class UiService {
   // ---------- Cases ----------
 
   async listCases(projectId: string, filters: UiCaseFilters = {}) {
-    const conditions = [eq(testCases.projectId, projectId), eq(testCases.type, 'ui_web')];
+    const conditions = [eq(testCases.projectId, projectId)];
+    if (filters.platform === 'electron' || filters.platform === 'windows') {
+      conditions.push(eq(testCases.type, 'ui_desktop'), eq(testCases.platform, filters.platform));
+    } else if (filters.platform === 'desktop') {
+      conditions.push(eq(testCases.type, 'ui_desktop'));
+    } else if (filters.platform === 'all') {
+      conditions.push(inArray(testCases.type, ['ui_web', 'ui_desktop']));
+    } else {
+      conditions.push(eq(testCases.type, 'ui_web'));
+    }
     if (filters.status) conditions.push(eq(testCases.status, filters.status));
     if (filters.scenario) conditions.push(eq(testCases.scenario, filters.scenario));
     if (filters.q) conditions.push(ilike(testCases.name, `%${filters.q}%`));
@@ -131,7 +160,9 @@ export class UiService {
 
   async getCase(projectId: string, caseId: string) {
     const row = await this.getCaseRow(projectId, caseId);
-    if (row.type !== 'ui_web') throw notFound('UI test case not found');
+    if (row.type !== 'ui_web' && row.type !== 'ui_desktop') {
+      throw notFound('UI test case not found');
+    }
     const versions = await this.db.db
       .select({
         id: testCaseVersions.id,
@@ -161,7 +192,7 @@ export class UiService {
       description: overrides.description ?? row.description,
       path: overrides.path ?? row.path,
       scenario: overrides.scenario ?? row.scenario,
-      platform: 'web',
+      platform: overrides.platform ?? platformFromRow(row),
       steps: overrides.steps ?? ((row.steps ?? []) as UiStep[]),
       variables,
       tags: overrides.tags ?? row.tags,
@@ -210,79 +241,116 @@ export class UiService {
         endpointRefs: flow.endpointRefs,
       })),
     };
-    let drafts: UiCaseDraft[] = buildFixtureUiCases(modelLike);
+    const platform = normalizePlatform(input.platform);
+    let drafts: UiCaseDraft[] =
+      platform === 'web'
+        ? buildFixtureUiCases(modelLike)
+        : buildFixtureDesktopCases(platform, modelLike);
     let source: 'ai' | 'fixture' = 'fixture';
     let provider = 'fixture';
     let model = 'deterministic-fixture';
     let promptVersion = 'fixture-v1';
     let pageContextUsed = false;
     const warnings: string[] = [];
+    const systemContext = {
+      title: latest.title,
+      version: latest.version,
+      summary: latest.summary,
+      endpoints: latest.endpoints.map((endpoint) => ({
+        ref: `${endpoint.method.toUpperCase()} ${endpoint.path}`,
+        method: endpoint.method.toUpperCase(),
+        path: endpoint.path,
+        summary: endpoint.summary,
+        tags: endpoint.tags,
+        requiresAuth: endpoint.requiresAuth,
+      })),
+      flows: latest.flows.map((flow) => ({
+        name: flow.name,
+        description: flow.description,
+        endpointRefs: flow.endpointRefs,
+      })),
+      schemas: latest.schemas,
+    };
 
     try {
       const ai = await this.ai.createGateway(projectId);
       if (!ai.isFixture && ai.gateway) {
-        const environment = await this.resolveEnvironment(projectId, input.environmentId);
-        let pageContext: UiPageContext | null = null;
-        if (environment?.baseUrl && input.includePageContext !== false) {
-          try {
-            pageContext = await capturePageSnapshot(environment.baseUrl, { timeoutMs: 15000 });
-            pageContextUsed = true;
-          } catch (error) {
+        if (platform === 'web') {
+          const environment = await this.resolveEnvironment(projectId, input.environmentId);
+          let pageContext: UiPageContext | null = null;
+          if (environment?.baseUrl && input.includePageContext !== false) {
+            try {
+              pageContext = await capturePageSnapshot(environment.baseUrl, { timeoutMs: 15000 });
+              pageContextUsed = true;
+            } catch (error) {
+              warnings.push(
+                `页面上下文采集失败：${error instanceof Error ? error.message : String(error)}`,
+              );
+            }
+          }
+          const existing = await this.listCases(projectId, { platform: 'web' });
+          const messages = buildUiCasesMessages({
+            context: systemContext,
+            environment: environment?.baseUrl ? { baseUrl: environment.baseUrl } : null,
+            pageContext: pageContext
+              ? {
+                  url: pageContext.url,
+                  title: pageContext.title,
+                  ariaSnapshot: pageContext.ariaSnapshot.slice(0, MAX_PAGE_CONTEXT_ARIA),
+                  domSnippet: pageContext.domSnippet.slice(0, MAX_PAGE_CONTEXT_DOM),
+                }
+              : null,
+            ...(input.prompt ? { prompt: input.prompt } : {}),
+            existingCases: existing.map((item) => item.name),
+          });
+          const response = await ai.gateway.completeJson<{ cases?: unknown[] }>({
+            messages,
+            purpose: 'ui_cases',
+            temperature: 0.2,
+          });
+          const rawCases = Array.isArray(response.data?.cases) ? response.data.cases : [];
+          const aiDrafts = rawCases
+            .map((item) => normalizeAiUiCase(item))
+            .filter((item): item is UiCaseDraft => Boolean(item));
+          if (aiDrafts.length > 0) {
+            drafts = aiDrafts;
+            source = 'ai';
+            provider = ai.provider;
+            model = ai.model;
+            promptVersion = PROMPT_VERSIONS.uiCases;
+          } else {
             warnings.push(
-              `页面上下文采集失败：${error instanceof Error ? error.message : String(error)}`,
+              'AI 未返回合规的 UI 用例（已过滤非语义定位器/无断言步骤），已回退 fixture',
             );
           }
-        }
-        const existing = await this.listCases(projectId);
-        const messages = buildUiCasesMessages({
-          context: {
-            title: latest.title,
-            version: latest.version,
-            summary: latest.summary,
-            endpoints: latest.endpoints.map((endpoint) => ({
-              ref: `${endpoint.method.toUpperCase()} ${endpoint.path}`,
-              method: endpoint.method.toUpperCase(),
-              path: endpoint.path,
-              summary: endpoint.summary,
-              tags: endpoint.tags,
-              requiresAuth: endpoint.requiresAuth,
-            })),
-            flows: latest.flows.map((flow) => ({
-              name: flow.name,
-              description: flow.description,
-              endpointRefs: flow.endpointRefs,
-            })),
-            schemas: latest.schemas,
-          },
-          environment: environment?.baseUrl ? { baseUrl: environment.baseUrl } : null,
-          pageContext: pageContext
-            ? {
-                url: pageContext.url,
-                title: pageContext.title,
-                ariaSnapshot: pageContext.ariaSnapshot.slice(0, MAX_PAGE_CONTEXT_ARIA),
-                domSnippet: pageContext.domSnippet.slice(0, MAX_PAGE_CONTEXT_DOM),
-              }
-            : null,
-          ...(input.prompt ? { prompt: input.prompt } : {}),
-          existingCases: existing.map((item) => item.name),
-        });
-        const response = await ai.gateway.completeJson<{ cases?: unknown[] }>({
-          messages,
-          purpose: 'ui_cases',
-          temperature: 0.2,
-        });
-        const rawCases = Array.isArray(response.data?.cases) ? response.data.cases : [];
-        const aiDrafts = rawCases
-          .map((item) => normalizeAiUiCase(item))
-          .filter((item): item is UiCaseDraft => Boolean(item));
-        if (aiDrafts.length > 0) {
-          drafts = aiDrafts;
-          source = 'ai';
-          provider = ai.provider;
-          model = ai.model;
-          promptVersion = PROMPT_VERSIONS.uiCases;
         } else {
-          warnings.push('AI 未返回合规的 UI 用例（已过滤非语义定位器/无断言步骤），已回退 fixture');
+          const existing = await this.listCases(projectId, { platform });
+          const messages = buildDesktopUiCasesMessages({
+            context: systemContext,
+            platform,
+            ...(input.prompt ? { prompt: input.prompt } : {}),
+            existingCases: existing.map((item) => item.name),
+          });
+          const response = await ai.gateway.completeJson<{ cases?: unknown[] }>({
+            messages,
+            purpose: 'desktop_ui_cases',
+            temperature: 0.2,
+          });
+          const rawCases = Array.isArray(response.data?.cases) ? response.data.cases : [];
+          const aiDrafts = rawCases
+            .map((item) => normalizeAiDesktopUiCase(item, platform))
+            .filter((item): item is UiCaseDraft => Boolean(item));
+          if (aiDrafts.length > 0) {
+            drafts = aiDrafts;
+            source = 'ai';
+            provider = ai.provider;
+            model = ai.model;
+            promptVersion = PROMPT_VERSIONS.desktopUiCases;
+          } else {
+            warnings.push(
+              'AI 未返回合规的桌面 UI 用例（已过滤非语义定位器/无断言步骤），已回退 fixture',
+            );
+          }
         }
       }
     } catch (error) {
@@ -316,7 +384,7 @@ export class UiService {
           projectId,
           planId: null,
           modelId: latest.id,
-          type: 'ui_web',
+          type: caseTypeForPlatform(platform),
           name: draft.name,
           description: input.description?.trim() || draft.description,
           method: 'UI',
@@ -341,6 +409,7 @@ export class UiService {
             promptVersion,
             generatorSource: draft.source,
             rationale: draft.rationale,
+            platform,
             ...(pageContextUsed ? { pageContextUsed: true } : {}),
           },
           status: 'draft',
@@ -351,7 +420,7 @@ export class UiService {
           scripts: {},
           extractions: [],
           steps: draft.steps,
-          platform: 'web',
+          platform,
         })
         .returning();
       await this.db.db.insert(testCaseVersions).values({
@@ -378,15 +447,20 @@ export class UiService {
   }
 
   async createCase(projectId: string, userId: string, input: UiCaseInput) {
+    const platform = normalizePlatform(input.platform);
     const definition: UiCaseDefinition = {
       name: input.name.trim(),
       description: input.description ?? '',
-      path: input.path?.trim() || '/',
+      path: input.path?.trim() || (platform === 'web' ? '/' : ''),
       scenario: input.scenario?.trim() || 'smoke',
-      platform: 'web',
+      platform,
       steps: input.steps,
       variables: input.variables ?? {},
-      tags: input.tags ?? ['ui_web', input.scenario?.trim() || 'smoke'],
+      tags:
+        input.tags ??
+        (platform === 'web'
+          ? ['ui_web', input.scenario?.trim() || 'smoke']
+          : ['ui_desktop', platform, input.scenario?.trim() || 'smoke']),
     };
     const validation = validateUiCaseDefinition(definition);
     if (!validation.valid) {
@@ -412,11 +486,11 @@ export class UiService {
           projectId,
           planId: null,
           modelId: null,
-          type: 'ui_web',
+          type: caseTypeForPlatform(platform),
           name: definition.name,
           description: definition.description ?? '',
           method: 'UI',
-          path: definition.path ?? '/',
+          path: definition.path ?? '',
           scenario: definition.scenario ?? 'smoke',
           request: { variables: definition.variables ?? {}, rationale: '手动创建' },
           assertions: stepAssertions,
@@ -424,16 +498,21 @@ export class UiService {
           source: 'human',
           confidence: 1,
           assertionStrength: stepAssertions.length,
-          validationReport: { valid: true, warnings: validation.warnings, errors: [] },
+          validationReport: {
+            valid: true,
+            warnings: validation.warnings,
+            errors: [],
+            platform,
+          },
           status: 'draft',
           taskId: null,
           createdBy: userId,
           version: 1,
-          tags: definition.tags ?? ['ui_web'],
+          tags: definition.tags ?? [],
           scripts: {},
           extractions: [],
           steps: definition.steps,
-          platform: 'web',
+          platform,
         })
         .returning();
       await tx.insert(testCaseVersions).values({
@@ -442,7 +521,7 @@ export class UiService {
         projectId,
         version: row.version,
         snapshot: buildCaseSnapshot(row as unknown as Record<string, unknown>),
-        changeSummary: '手动创建 UI 用例',
+        changeSummary: platform === 'web' ? '手动创建 UI 用例' : '手动创建桌面 UI 用例',
         createdBy: userId,
       });
       return row;
@@ -451,7 +530,9 @@ export class UiService {
 
   async updateCase(projectId: string, caseId: string, input: UiCaseUpdateInput, userId?: string) {
     const existing = await this.getCaseRow(projectId, caseId);
-    if (existing.type !== 'ui_web') throw validationError(undefined, '仅支持编辑 UI 用例');
+    if (existing.type !== 'ui_web' && existing.type !== 'ui_desktop') {
+      throw validationError(undefined, '仅支持编辑 UI 用例');
+    }
     const request = (existing.request ?? {}) as Record<string, unknown>;
     const nextSteps = input.steps ?? ((existing.steps ?? []) as UiStep[]);
     const nextVariables =
@@ -461,15 +542,19 @@ export class UiService {
         : {});
     const nextName = input.name?.trim() || existing.name;
     const nextDescription = input.description ?? existing.description;
-    const nextPath = input.path?.trim() || existing.path;
+    const nextPath = input.path !== undefined ? input.path.trim() : existing.path;
     const nextScenario = input.scenario?.trim() || existing.scenario;
+    const nextPlatform = input.platform
+      ? normalizePlatform(input.platform)
+      : platformFromRow(existing);
+    const nextType = caseTypeForPlatform(nextPlatform);
     const nextTags = input.tags ?? existing.tags;
     const definition: UiCaseDefinition = {
       name: nextName,
       description: nextDescription,
       path: nextPath,
       scenario: nextScenario,
-      platform: 'web',
+      platform: nextPlatform,
       steps: nextSteps,
       variables: nextVariables,
       tags: nextTags,
@@ -488,6 +573,8 @@ export class UiService {
       description: nextDescription,
       path: nextPath,
       scenario: nextScenario,
+      platform: nextPlatform,
+      type: nextType,
       steps: nextSteps,
       tags: nextTags,
       request: nextRequest,
@@ -506,6 +593,8 @@ export class UiService {
           description: nextDescription,
           path: nextPath,
           scenario: nextScenario,
+          platform: nextPlatform,
+          type: nextType,
           steps: nextSteps,
           tags: nextTags,
           request: nextRequest,
@@ -529,7 +618,9 @@ export class UiService {
 
   async setCaseStatus(projectId: string, caseId: string, status: string) {
     const existing = await this.getCaseRow(projectId, caseId);
-    if (existing.type !== 'ui_web') throw notFound('UI test case not found');
+    if (existing.type !== 'ui_web' && existing.type !== 'ui_desktop') {
+      throw notFound('UI test case not found');
+    }
     const [updated] = await this.db.db
       .update(testCases)
       .set({ status, updatedAt: new Date() })
@@ -540,7 +631,9 @@ export class UiService {
 
   async deleteCase(projectId: string, caseId: string) {
     const existing = await this.getCaseRow(projectId, caseId);
-    if (existing.type !== 'ui_web') throw notFound('UI test case not found');
+    if (existing.type !== 'ui_web' && existing.type !== 'ui_desktop') {
+      throw notFound('UI test case not found');
+    }
     await this.db.db.delete(testCases).where(eq(testCases.id, caseId));
   }
 
@@ -801,12 +894,20 @@ export class UiService {
       healedResults.length > 0 ? Math.min(1, misRepairs / healedResults.length) : 0;
 
     const uiCases = await this.db.db
-      .select({ uiHealthStatus: testCases.uiHealthStatus })
+      .select({ uiHealthStatus: testCases.uiHealthStatus, platform: testCases.platform })
       .from(testCases)
-      .where(and(eq(testCases.projectId, projectId), eq(testCases.type, 'ui_web')));
+      .where(
+        and(eq(testCases.projectId, projectId), inArray(testCases.type, ['ui_web', 'ui_desktop'])),
+      );
 
     return {
       uiCaseCount: uiCases.length,
+      webCaseCount: uiCases.filter((item) => item.platform === 'web' || !item.platform).length,
+      electronCaseCount: uiCases.filter((item) => item.platform === 'electron').length,
+      windowsCaseCount: uiCases.filter((item) => item.platform === 'windows').length,
+      desktopCaseCount: uiCases.filter(
+        (item) => item.platform === 'electron' || item.platform === 'windows',
+      ).length,
       healAttempts: attempts,
       healedEvents: healedEvents.length,
       failedHealEvents: failedEvents.length,

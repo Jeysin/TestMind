@@ -9,6 +9,8 @@ export const PROMPT_VERSIONS = {
   perfInterpretation: 'v1',
   uiCases: 'v1',
   uiHeal: 'v1',
+  desktopUiCases: 'v1',
+  desktopUiHeal: 'v1',
 } as const;
 
 export function buildTestPlanMessages(context: SystemContext): ChatMessage[] {
@@ -242,6 +244,93 @@ Rules:
 - Choose the most specific accessible locator that uniquely identifies the element in the ariaSnapshot; copy role and name exactly as shown in the snapshot.
 - Confidence must be between 0 and 1; use <= 0.7 when uncertain.
 - If the element appears to be gone, or the page content/logic changed such that the assertion expected value or the step itself must change, set requiresAssertionChange or requiresStepChange to true, return an empty candidates array, and explain in note. Those changes require human review and must not be applied automatically.
+- Do not include markdown fences.`;
+  const user = JSON.stringify(input, null, 2);
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
+export function buildDesktopUiCasesMessages(input: {
+  context: Record<string, unknown>;
+  platform: 'electron' | 'windows';
+  prompt?: string;
+  existingCases?: string[];
+  desktopTree?: string | null;
+}): ChatMessage[] {
+  const platformRule =
+    input.platform === 'windows'
+      ? 'Windows native app (UIA control tree). Allowed locators: {"strategy":"role","role":"edit|button|text|hyperlink|checkbox|combobox","name":"..."} or {"strategy":"name","value":"..."} or {"strategy":"automationId","value":"..."} or {"strategy":"text","value":"..."}.'
+      : 'Electron app (Chromium DOM, same semantics as Web). Allowed locators: {"strategy":"role","role":"button","name":"登录"} or {"strategy":"label","value":"邮箱"} or {"strategy":"placeholder","value":"..."} or {"strategy":"text","value":"..."} or {"strategy":"testid","value":"..."}.';
+  const system = `You are a senior desktop UI test engineer. Generate executable end-to-end desktop UI test cases for core user journeys (login, core CRUD, multi-window, critical path) based on the API system model and the optional desktop control tree snapshot.
+Platform: ${input.platform}. ${platformRule}
+Return JSON only with this shape:
+{
+  "cases": [
+    {
+      "name": string,
+      "description": string,
+      "path": string,
+      "scenario": "login" | "crud" | "critical_path" | "smoke",
+      "steps": [
+        { "action": "fill", "description": string, "target": { ...locator }, "value": "{{email}}" },
+        { "action": "click", "description": string, "target": { ...locator } },
+        { "action": "assertText", "description": string, "target": { ...locator }, "expected": "..." }
+      ],
+      "variables": { "email": "demo@example.com" },
+      "confidence": number,
+      "rationale": string
+    }
+  ]
+}
+Rules:
+- Allowed actions: click, fill, select, press, check, uncheck, hover, waitFor, switchWindow, assertWindow, assertVisible, assertHidden, assertText, assertValue, assertEnabled. NEVER use goto or assertUrl (desktop apps have no URL navigation).
+- Use semantic locators ONLY. NEVER use css or xpath selectors.
+- For switchWindow use {"action":"switchWindow","value":"窗口标题关键字"}; for assertWindow use {"action":"assertWindow","expected":"窗口标题"}.
+- When desktopTree is provided, copy control types/names/automationIds exactly from the snapshot.
+- Every case must include at least one explicit assertion step.
+- Variables referenced as {{name}} must be declared in variables.
+- Keep each case focused on one core journey and avoid duplicating existingCases.
+- Do not include markdown fences.`;
+  const user = JSON.stringify(input, null, 2);
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
+export function buildDesktopUiHealMessages(input: {
+  step: Record<string, unknown>;
+  action: string;
+  description?: string;
+  platform: 'electron' | 'windows';
+  windowTitle: string;
+  treeSnapshot: string;
+  previousAttempts: Array<Record<string, unknown>>;
+}): ChatMessage[] {
+  const locatorRule =
+    input.platform === 'windows'
+      ? 'Allowed locator strategies: role (with role + name, role is lower-case UIA control type such as button/edit/text/hyperlink/checkbox/combobox), name, automationId, text. NEVER propose css or xpath.'
+      : 'Allowed locator strategies: role (with role + name), label, placeholder, text, testid. NEVER propose css or xpath.';
+  const system = `You are a senior desktop UI test engineer performing semantic locator self-healing. A step failed to locate its control in a desktop app window, and you must propose candidate locators for the SAME step intent using the live UI tree snapshot.
+Platform: ${input.platform}. ${locatorRule}
+The treeSnapshot is a serialized control tree: each line is "- <role> \\"<name>\\" automationId=\\"...\\" [flags]" with indentation for hierarchy. Sensitive values are masked.
+Return JSON only with this shape:
+{
+  "candidates": [
+    { "locator": { "strategy": "role", "role": "button", "name": "登录系统" }, "confidence": number, "reason": string }
+  ],
+  "requiresAssertionChange": boolean,
+  "requiresStepChange": boolean,
+  "note": string
+}
+Rules:
+- Propose locators ONLY for the same user action/assertion intent; never change the step action or business flow.
+- Copy role/control type, name and automationId exactly as shown in the snapshot.
+- Choose the most specific semantic locator that uniquely identifies the control in the snapshot.
+- Confidence must be between 0 and 1; use <= 0.7 when uncertain.
+- If the control appears to be gone, or the assertion expected value / business step must change, set requiresAssertionChange or requiresStepChange to true, return an empty candidates array, and explain in note. Those changes require human review and must not be applied automatically.
 - Do not include markdown fences.`;
   const user = JSON.stringify(input, null, 2);
   return [

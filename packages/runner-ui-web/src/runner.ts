@@ -32,7 +32,7 @@ const DEFAULT_STEP_TIMEOUT_MS = 10_000;
 const DEFAULT_CASE_TIMEOUT_MS = 60_000;
 const DEFAULT_AI_MIN_CONFIDENCE = 0.5;
 
-interface RunContext {
+export interface RunContext {
   page: Page;
   options: UiRunOptions;
   artifactsDir: string;
@@ -44,7 +44,7 @@ interface RunContext {
   artifacts: UiArtifactFile[];
 }
 
-function trimDom(html: string, maxLength = MAX_DOM_LENGTH): string {
+export function trimDom(html: string, maxLength = MAX_DOM_LENGTH): string {
   return html
     .replace(/<script[\s\S]*?<\/script>/gi, '')
     .replace(/<style[\s\S]*?<\/style>/gi, '')
@@ -282,12 +282,19 @@ async function attemptLocator(
   };
 }
 
-async function captureSnapshot(page: Page, ctx: RunContext, name: string): Promise<UiSnapshotInfo> {
-  const aria = await page
-    .locator('body')
-    .ariaSnapshot()
-    .catch(() => '');
-  const dom = trimDom(await page.content().catch(() => ''));
+export async function captureSnapshot(
+  page: Page,
+  ctx: RunContext,
+  name: string,
+): Promise<UiSnapshotInfo> {
+  const mask = ctx.options.maskSnapshotText ?? ((value: string) => value);
+  const aria = mask(
+    await page
+      .locator('body')
+      .ariaSnapshot()
+      .catch(() => ''),
+  );
+  const dom = mask(trimDom(await page.content().catch(() => '')));
   const url = page.url();
   const title = await page.title().catch(() => '');
   const ariaPath = join(ctx.artifactsDir, `${name}.aria.txt`);
@@ -445,6 +452,7 @@ async function resolveWithHealing(
         previousAttempts: [...attempts],
         action: step.action,
         description: step.description,
+        ...(ctx.options.platform ? { platform: ctx.options.platform } : {}),
       });
       const providerMeta = {
         ...(response.provider ? { provider: response.provider } : {}),
@@ -683,7 +691,7 @@ function compareText(actual: string, expected: string, match: 'exact' | 'contain
   return match === 'contains' ? left.includes(right) : left === right;
 }
 
-function recordAssertionMismatch(
+export function recordAssertionMismatch(
   step: UiStep,
   stepIndex: number,
   ctx: RunContext,
@@ -725,7 +733,11 @@ function recordAssertionMismatch(
   });
 }
 
-async function runStep(step: UiStep, stepIndex: number, ctx: RunContext): Promise<UiStepResult> {
+export async function runStep(
+  step: UiStep,
+  stepIndex: number,
+  ctx: RunContext,
+): Promise<UiStepResult> {
   const startedAt = Date.now();
   const base: UiStepResult = {
     index: stepIndex,

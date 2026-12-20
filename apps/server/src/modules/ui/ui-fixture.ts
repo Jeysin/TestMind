@@ -3,6 +3,7 @@ import {
   UI_ASSERTION_ACTIONS,
   UI_STEP_ACTIONS,
   type UiLocator,
+  type UiPlatform,
   type UiStep,
   validateUiCaseDefinition,
 } from '@testmind/runner-ui-web';
@@ -12,7 +13,7 @@ export interface UiCaseDraft {
   description: string;
   path: string;
   scenario: string;
-  platform: 'web';
+  platform: UiPlatform;
   steps: UiStep[];
   variables: Record<string, string>;
   tags: string[];
@@ -34,13 +35,13 @@ export interface UiModelLike {
   flows: Array<{ name: string; description?: string; endpointRefs: string[] }>;
 }
 
-function clampConfidence(value: unknown): number {
+export function clampConfidence(value: unknown): number {
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return 0.75;
   return Math.max(0, Math.min(1, numeric));
 }
 
-function normalizeSteps(rawSteps: unknown): UiStep[] {
+export function normalizeSteps(rawSteps: unknown): UiStep[] {
   if (!Array.isArray(rawSteps)) return [];
   const steps: UiStep[] = [];
   for (const raw of rawSteps) {
@@ -87,7 +88,7 @@ function normalizeSteps(rawSteps: unknown): UiStep[] {
   return steps;
 }
 
-function normalizeVariables(raw: unknown): Record<string, string> {
+export function normalizeVariables(raw: unknown): Record<string, string> {
   const variables: Record<string, string> = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return variables;
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
