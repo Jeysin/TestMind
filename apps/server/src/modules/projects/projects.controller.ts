@@ -12,11 +12,15 @@ import { ProjectsService } from './projects.service';
 const createProjectSchema = z.object({
   name: z.string().min(1).max(120),
   description: z.string().max(2000).optional(),
+  repoUrl: z.string().max(500).optional(),
+  modelConfigId: z.string().uuid().nullable().optional(),
 });
 
 const updateProjectSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   description: z.string().max(2000).optional(),
+  repoUrl: z.string().max(500).optional(),
+  modelConfigId: z.string().uuid().nullable().optional(),
 });
 
 @ApiTags('projects')
@@ -54,17 +58,5 @@ export class ProjectsController {
   @RequireRole('admin')
   async update(@Param('projectId') projectId: string, @Body() body: unknown) {
     return this.projects.update(projectId, parseInput(updateProjectSchema, body));
-  }
-
-  @Post(':projectId/archive')
-  @RequireRole('admin')
-  async archive(@Param('projectId') projectId: string) {
-    return this.projects.setStatus(projectId, 'archived');
-  }
-
-  @Post(':projectId/restore')
-  @RequireRole('admin')
-  async restore(@Param('projectId') projectId: string) {
-    return this.projects.setStatus(projectId, 'active');
   }
 }

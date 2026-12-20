@@ -1,5 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { App as AntdApp, theme as antdTheme, ConfigProvider } from 'antd';
 import type { ReactNode } from 'react';
+import { LayoutRight } from '@/components/LayoutRight';
+import { ThemeModeProvider, useThemeMode } from '@/theme';
+import './global.css';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -11,6 +15,37 @@ const queryClient = new QueryClient({
   },
 });
 
-export function rootContainer(container: ReactNode) {
-  return <QueryClientProvider client={queryClient}>{container}</QueryClientProvider>;
+function ThemedRoot({ children }: { children: ReactNode }) {
+  const { mode } = useThemeMode();
+  return (
+    <ConfigProvider
+      theme={{
+        algorithm: mode === 'dark' ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+        token: {
+          colorPrimary: '#1677ff',
+          borderRadius: 8,
+        },
+      }}
+    >
+      <AntdApp>{children}</AntdApp>
+    </ConfigProvider>
+  );
 }
+
+export function rootContainer(container: ReactNode) {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ThemeModeProvider>
+        <ThemedRoot>{container}</ThemedRoot>
+      </ThemeModeProvider>
+    </QueryClientProvider>
+  );
+}
+
+export const layout = () => ({
+  title: 'TestMind',
+  navTheme: 'light',
+  siderWidth: 216,
+  fixedHeader: true,
+  menuFooterRender: () => <LayoutRight />,
+});

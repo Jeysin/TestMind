@@ -24,6 +24,7 @@ async function freePort(): Promise<number> {
 }
 
 async function openProjectTab(page: Page, name: string) {
+  await expect(page.locator('.ant-tabs-tab').first()).toBeVisible({ timeout: 15000 });
   const tab = page.getByRole('tab', { name });
   if (await tab.isVisible().catch(() => false)) {
     await tab.click();

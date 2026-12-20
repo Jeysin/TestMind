@@ -12,9 +12,21 @@ export default defineConfig({
     { path: '/login', component: '@/pages/login', layout: false },
     { path: '/share/runs/:token', component: '@/pages/share-runs', layout: false },
     {
-      name: '项目',
+      name: '项目管理',
       path: '/projects',
       component: '@/pages/projects',
+      wrappers: ['@/components/AuthGuard'],
+    },
+    {
+      name: '成员管理',
+      path: '/members',
+      component: '@/pages/members',
+      wrappers: ['@/components/AuthGuard'],
+    },
+    {
+      name: '设置',
+      path: '/settings',
+      component: '@/pages/settings',
       wrappers: ['@/components/AuthGuard'],
     },
     {

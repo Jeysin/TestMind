@@ -120,7 +120,7 @@ function MetricChart({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: 'rgba(0,0,0,0.45)',
+            color: 'var(--tm-text-tertiary)',
           }}
         >
           暂无趋势数据
@@ -149,7 +149,7 @@ function MetricChart({
       size="small"
       title={title}
       extra={
-        <span style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+        <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
           最新 {formatMetric(last, unit)}
         </span>
       }
@@ -164,13 +164,19 @@ function MetricChart({
           const y = padTop + plotH - ratio * plotH;
           return (
             <g key={ratio}>
-              <line x1={padLeft} y1={y} x2={width - padRight} y2={y} stroke="#f0f0f0" />
+              <line
+                x1={padLeft}
+                y1={y}
+                x2={width - padRight}
+                y2={y}
+                stroke="var(--tm-border-subtle)"
+              />
               <text
                 x={padLeft - 6}
                 y={y + 4}
                 textAnchor="end"
                 fontSize="10"
-                fill="rgba(0,0,0,0.45)"
+                fill="var(--tm-text-tertiary)"
               >
                 {formatMetric(max * ratio, unit)}
               </text>
@@ -182,7 +188,7 @@ function MetricChart({
         ) : (
           <circle cx={coords[0][0]} cy={coords[0][1]} r="3" fill={color} />
         )}
-        <text x={padLeft} y={height - 4} fontSize="10" fill="rgba(0,0,0,0.45)">
+        <text x={padLeft} y={height - 4} fontSize="10" fill="var(--tm-text-tertiary)">
           0s
         </text>
         <text
@@ -190,7 +196,7 @@ function MetricChart({
           y={height - 4}
           textAnchor="end"
           fontSize="10"
-          fill="rgba(0,0,0,0.45)"
+          fill="var(--tm-text-tertiary)"
         >
           {points[points.length - 1].second}s
         </text>
@@ -539,7 +545,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                     新建性能场景
                   </Button>
                   <Button onClick={() => refreshPerf()}>刷新</Button>
-                  <span style={{ color: 'rgba(0,0,0,0.45)' }}>
+                  <span style={{ color: 'var(--tm-text-tertiary)' }}>
                     场景生成后为草稿，确认（approve）后才能运行；编辑内容会生成新版本并需重新确认
                   </span>
                 </Space>
@@ -555,7 +561,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                       render: (_, record) => (
                         <div>
                           <div style={{ fontWeight: 600 }}>{record.name}</div>
-                          <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+                          <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                             {record.rationale}
                           </div>
                         </div>
@@ -609,7 +615,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                             最大 {record.loadProfile?.maxVus ?? 0} VU ·{' '}
                             {record.loadProfile?.totalDurationSec ?? 0}s
                           </div>
-                          <div style={{ color: 'rgba(0,0,0,0.45)' }}>
+                          <div style={{ color: 'var(--tm-text-tertiary)' }}>
                             {record.loadProfile?.stages?.length ?? 0} 个阶段
                           </div>
                         </div>
@@ -698,7 +704,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
               <div>
                 <Space wrap style={{ marginBottom: 16 }}>
                   <Button onClick={() => refreshPerf()}>刷新</Button>
-                  <span style={{ color: 'rgba(0,0,0,0.45)' }}>
+                  <span style={{ color: 'var(--tm-text-tertiary)' }}>
                     运行由独立 perf 队列 Worker 执行 k6 子进程；阈值不达标会标记为失败
                   </span>
                 </Space>
@@ -714,7 +720,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                       render: (_, record) => (
                         <div>
                           <div style={{ fontWeight: 600 }}>{record.name}</div>
-                          <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+                          <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                             {record.scenarioName} · v{record.scenarioVersion} ·{' '}
                             {record.environmentName ?? '-'}
                           </div>
@@ -856,7 +862,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                       render: (_, record) => (
                         <div>
                           <div style={{ fontWeight: 600 }}>{record.name}</div>
-                          <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+                          <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                             {record.scenarioName ?? record.scenarioId} · v{record.scenarioVersion} ·{' '}
                             {record.environmentName ?? '-'}
                           </div>
@@ -916,7 +922,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                       render: (_, record) => (
                         <div style={{ fontSize: 12 }}>
                           <div>{formatTime(record.createdAt)}</div>
-                          <div style={{ color: 'rgba(0,0,0,0.45)' }}>
+                          <div style={{ color: 'var(--tm-text-tertiary)' }}>
                             {formatTime(record.activatedAt)}
                           </div>
                         </div>
@@ -1357,7 +1363,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                       }
                     </Tag>
                     <Tag>置信度 {Math.round((interpretation.confidence ?? 0) * 100)}%</Tag>
-                    <span style={{ fontSize: 12, color: 'rgba(0,0,0,0.45)' }}>
+                    <span style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
                       来源：{interpretation.provider}/{interpretation.model} ·{' '}
                       {interpretation.promptVersion} · {formatTime(interpretation.generatedAt)}
                     </span>
@@ -1430,7 +1436,13 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
 
             {runDetail.artifacts && Object.keys(runDetail.artifacts).length > 0 && (
               <Card size="small" title="产物（RustFS）">
-                <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)', wordBreak: 'break-all' }}>
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: 'var(--tm-text-secondary)',
+                    wordBreak: 'break-all',
+                  }}
+                >
                   {Object.entries(runDetail.artifacts).map(([key, value]) => (
                     <div key={key}>
                       {key}: {String(value)}

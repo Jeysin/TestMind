@@ -219,9 +219,9 @@ function ArtifactImage({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: '#fafafa',
+          background: 'var(--tm-bg-subtle)',
           borderRadius: 6,
-          color: 'rgba(0,0,0,0.45)',
+          color: 'var(--tm-text-tertiary)',
           fontSize: 12,
         }}
       >
@@ -238,7 +238,7 @@ function ArtifactImage({
           maxWidth: '100%',
           maxHeight: height,
           borderRadius: 6,
-          border: '1px solid #f0f0f0',
+          border: '1px solid var(--tm-border-subtle)',
         }}
       />
     </a>
@@ -280,9 +280,9 @@ function KeyImage({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: '#fafafa',
+          background: 'var(--tm-bg-subtle)',
           borderRadius: 6,
-          color: 'rgba(0,0,0,0.45)',
+          color: 'var(--tm-text-tertiary)',
           fontSize: 12,
         }}
       >
@@ -299,7 +299,7 @@ function KeyImage({
           maxWidth: '100%',
           maxHeight: height,
           borderRadius: 6,
-          border: '1px solid #f0f0f0',
+          border: '1px solid var(--tm-border-subtle)',
         }}
       />
     </a>
@@ -308,7 +308,7 @@ function KeyImage({
 
 function VerificationTags({ record }: { record: { verification?: UiHealVerificationView } }) {
   const verification = record.verification;
-  if (!verification) return <span style={{ color: 'rgba(0,0,0,0.45)' }}>-</span>;
+  if (!verification) return <span style={{ color: 'var(--tm-text-tertiary)' }}>-</span>;
   const items: Array<{ label: string; ok?: boolean }> = [
     { label: '唯一', ok: verification.unique },
     { label: '可见', ok: verification.visible },
@@ -344,7 +344,7 @@ function HealRecordList({
           const key = `${record.stepIndex}-${record.layer}-${record.status}-${record.reason ?? ''}-${record.newLocator ? locatorLabel(record.newLocator) : ''}`;
           const screenshotKey = record.screenshotKey || record.snapshotKey;
           return (
-            <Card key={key} size="small" style={{ background: '#fafafa' }}>
+            <Card key={key} size="small" style={{ background: 'var(--tm-bg-subtle)' }}>
               <Space wrap size={6} style={{ marginBottom: 6 }}>
                 <Tag>
                   步骤 {record.stepIndex + 1} · {stepActionLabel(record.stepAction)}
@@ -370,7 +370,9 @@ function HealRecordList({
                 )}
               </div>
               {record.reason && (
-                <div style={{ marginBottom: 6, color: 'rgba(0,0,0,0.65)' }}>{record.reason}</div>
+                <div style={{ marginBottom: 6, color: 'var(--tm-text-secondary)' }}>
+                  {record.reason}
+                </div>
               )}
               {record.guardrail && (
                 <Alert
@@ -383,12 +385,12 @@ function HealRecordList({
               <Space wrap size={12}>
                 <VerificationTags record={record} />
                 {(record.provider || record.model) && (
-                  <span style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+                  <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                     来源：{record.provider ?? '-'} / {record.model ?? '-'}
                   </span>
                 )}
                 {record.attempts && record.attempts.length > 0 && (
-                  <span style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+                  <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                     尝试层级：
                     {record.attempts.map((item) => `L${item.layer}:${item.status}`).join(' → ')}
                   </span>
@@ -455,7 +457,7 @@ function UiResultCard({ projectId, result }: { projectId: string; result: RunRes
           style={{
             marginBottom: 8,
             fontSize: 12,
-            color: 'rgba(0,0,0,0.6)',
+            color: 'var(--tm-text-secondary)',
             wordBreak: 'break-all',
           }}
         >
@@ -469,7 +471,7 @@ function UiResultCard({ projectId, result }: { projectId: string; result: RunRes
             style={{
               marginBottom: 8,
               fontSize: 12,
-              color: 'rgba(0,0,0,0.6)',
+              color: 'var(--tm-text-secondary)',
               wordBreak: 'break-all',
             }}
           >
@@ -494,7 +496,7 @@ function UiResultCard({ projectId, result }: { projectId: string; result: RunRes
                   <Tag>{record.index + 1}</Tag>
                   <span>{stepActionLabel(record.action)}</span>
                   {record.description && (
-                    <span style={{ color: 'rgba(0,0,0,0.55)', fontSize: 12 }}>
+                    <span style={{ color: 'var(--tm-text-secondary)', fontSize: 12 }}>
                       {record.description}
                     </span>
                   )}
@@ -532,7 +534,9 @@ function UiResultCard({ projectId, result }: { projectId: string; result: RunRes
                 if (effective && target && effective !== target) {
                   return (
                     <span style={{ fontSize: 12 }}>
-                      <code style={{ color: 'rgba(0,0,0,0.45)', textDecoration: 'line-through' }}>
+                      <code
+                        style={{ color: 'var(--tm-text-tertiary)', textDecoration: 'line-through' }}
+                      >
                         {target}
                       </code>
                       <br />
@@ -834,7 +838,7 @@ function GenerateCasesModal({
               showIcon
               style={{ marginBottom: 12 }}
               message={`当前生成平台：${platform === 'electron' ? 'Electron 桌面应用' : 'Windows 原生桌面应用'}`}
-              description="桌面用例基于系统画像与桌面控件树约定生成（role / name / automationId / switchWindow / assertWindow）；未配置模型或 AI 不合规时回退确定性 fixture。应用入口可通过环境变量 APP_PATH 覆盖。"
+              description="桌面用例基于接口模型与桌面控件树约定生成（role / name / automationId / switchWindow / assertWindow）；未配置模型或 AI 不合规时回退确定性 fixture。应用入口可通过环境变量 APP_PATH 覆盖。"
             />
             <Form.Item name="name" label="用例名称前缀（可选）">
               <Input placeholder="例如：桌面登录核心流程" maxLength={200} />
@@ -1237,7 +1241,7 @@ function CasesPane({
               <div>
                 <div style={{ fontWeight: 600 }}>{record.name}</div>
                 {record.description && (
-                  <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+                  <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                     {record.description}
                   </div>
                 )}
@@ -1296,7 +1300,7 @@ function CasesPane({
                   {formatTime(record.lastVerifiedAt)}
                 </span>
               ) : (
-                <span style={{ color: 'rgba(0,0,0,0.45)' }}>未运行</span>
+                <span style={{ color: 'var(--tm-text-tertiary)' }}>未运行</span>
               ),
           },
           {
@@ -1555,7 +1559,7 @@ function ProposalsPane({ projectId }: { projectId: string }) {
             render: (_value, record) => (
               <div>
                 <div style={{ fontWeight: 600 }}>{record.caseName ?? '(用例已删除)'}</div>
-                <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+                <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                   步骤 {record.stepIndex + 1} · {stepActionLabel(record.stepAction)}
                 </div>
               </div>
@@ -1568,12 +1572,12 @@ function ProposalsPane({ projectId }: { projectId: string }) {
               if (record.kind === 'locator') {
                 return (
                   <div style={{ fontSize: 12 }}>
-                    <code style={{ color: 'rgba(0,0,0,0.45)' }}>
+                    <code style={{ color: 'var(--tm-text-tertiary)' }}>
                       {locatorLabel(record.oldLocator)}
                     </code>
                     <br />→{' '}
                     <code style={{ color: '#1677ff' }}>{locatorLabel(record.newLocator)}</code>
-                    <div style={{ color: 'rgba(0,0,0,0.55)', marginTop: 4 }}>
+                    <div style={{ color: 'var(--tm-text-secondary)', marginTop: 4 }}>
                       {record.rationale}
                     </div>
                   </div>
@@ -1592,7 +1596,7 @@ function ProposalsPane({ projectId }: { projectId: string }) {
                         建议期望：<code style={{ color: '#1677ff' }}>{proposed.expected}</code>
                       </div>
                     )}
-                    <div style={{ color: 'rgba(0,0,0,0.55)', marginTop: 4 }}>
+                    <div style={{ color: 'var(--tm-text-secondary)', marginTop: 4 }}>
                       {record.rationale}
                     </div>
                   </div>
@@ -1635,7 +1639,7 @@ function ProposalsPane({ projectId }: { projectId: string }) {
             render: (_value, record) => {
               if (record.status !== 'pending') {
                 return (
-                  <span style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+                  <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                     {record.reviewedAt ? `处理于 ${formatTime(record.reviewedAt)}` : '-'}
                     {record.reviewNote && (
                       <>
@@ -1721,7 +1725,7 @@ function HealEventsPane({ projectId, cases }: { projectId: string; cases: UiCase
                 <div>
                   {record.caseId ? (caseNameById.get(record.caseId) ?? record.caseId) : '-'}
                 </div>
-                <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+                <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                   步骤 {record.stepIndex + 1} · {stepActionLabel(record.stepAction)}
                 </div>
               </div>
@@ -1749,7 +1753,7 @@ function HealEventsPane({ projectId, cases }: { projectId: string; cases: UiCase
               <div style={{ fontSize: 12 }}>
                 {record.newLocator ? (
                   <>
-                    <code style={{ color: 'rgba(0,0,0,0.45)' }}>
+                    <code style={{ color: 'var(--tm-text-tertiary)' }}>
                       {locatorLabel(record.oldLocator)}
                     </code>
                     <br />→{' '}
@@ -1759,7 +1763,9 @@ function HealEventsPane({ projectId, cases }: { projectId: string; cases: UiCase
                   <span>{record.reason}</span>
                 )}
                 {record.reason && record.newLocator && (
-                  <div style={{ color: 'rgba(0,0,0,0.55)', marginTop: 2 }}>{record.reason}</div>
+                  <div style={{ color: 'var(--tm-text-secondary)', marginTop: 2 }}>
+                    {record.reason}
+                  </div>
                 )}
               </div>
             ),
@@ -1835,7 +1841,7 @@ export function UiTab({ projectId, role }: { projectId: string; role: string }) 
           onChange={(value) => setPlatform(value as UiPlatformView)}
           options={PLATFORM_OPTIONS}
         />
-        <span style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+        <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
           {platform === 'web'
             ? 'Playwright Chromium 执行，支持截图/录屏/Trace 与三层自愈'
             : platform === 'electron'

@@ -78,11 +78,12 @@ test('M6 UI: generate/approve perf scenario, run k6, report, baseline activation
   await expect(page).toHaveURL(/\/projects/);
   await page.goto(`/projects/${projectId}`);
 
+  await expect(page.locator('.ant-tabs-tab').first()).toBeVisible({ timeout: 15000 });
   const perfTab = page.getByRole('tab', { name: '性能测试' });
   if (await perfTab.isVisible().catch(() => false)) {
     await perfTab.click();
   } else {
-    await page.locator('.ant-tabs-nav-more').click();
+    await page.locator('.ant-tabs-nav-more').first().click();
     const moreItem = page.locator('.ant-tabs-dropdown-menu-item', { hasText: '性能测试' });
     await moreItem.waitFor({ state: 'visible', timeout: 5000 });
     await moreItem.click();

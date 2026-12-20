@@ -140,7 +140,7 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
         <Button type="primary" disabled={!canEdit} onClick={openCreate}>
           新建套件
         </Button>
-        <span style={{ color: 'rgba(0,0,0,0.45)' }}>
+        <span style={{ color: 'var(--tm-text-tertiary)' }}>
           套件用于组织冒烟 / 回归 / 自定义用例集合并一键运行
         </span>
       </Space>
@@ -179,7 +179,7 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
                 .slice(0, 3)
                 .map((item) => `${item?.method} ${item?.path} (${item?.scenario})`);
               if (names.length === 0)
-                return <span style={{ color: 'rgba(0,0,0,0.45)' }}>暂无用例</span>;
+                return <span style={{ color: 'var(--tm-text-tertiary)' }}>暂无用例</span>;
               return (
                 <span style={{ fontSize: 12 }}>
                   {names.join('；')}

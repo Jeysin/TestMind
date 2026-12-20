@@ -1,137 +1,656 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { history } from '@umijs/max';
 import {
+  Alert,
   Button,
+  Card,
+  Col,
   Descriptions,
+  Empty,
   Form,
   Input,
   Modal,
   message,
-  Popconfirm,
+  Progress,
+  Row,
+  Select,
   Space,
   Statistic,
+  Table,
+  Tabs,
+  Tag,
   Typography,
 } from 'antd';
 import { useState } from 'react';
-import { type ProjectOverview, projectsApi } from '@/services/api';
-import { usePageStyles } from '@/styles/common';
+import { ProjectSyncTag } from '@/components/ProjectSyncTag';
+import {
+  type GenerationTask,
+  generationApi,
+  modelsApi,
+  type ProjectOverview,
+  projectsApi,
+} from '@/services/api';
+import { ChangesPanel } from './ChangesTab';
+import { EnvironmentSecretsTab } from './EnvironmentSecretsTab';
+import { MembersTab } from './MembersTab';
+import { SystemModelActions } from './SystemModelActions';
+import { useGenerationTasks } from './use-generation';
 
-interface OverviewTabProps {
+const RUN_STATUS_META: Record<string, { label: string; color: string }> = {
+  queued: { label: '排队中', color: 'blue' },
+  running: { label: '运行中', color: 'processing' },
+  succeeded: { label: '成功', color: 'green' },
+  failed: { label: '失败', color: 'red' },
+  cancelled: { label: '已取消', color: 'default' },
+};
+
+const TASK_STATUS_META: Record<string, { label: string; color: string }> = {
+  pending: { label: '等待中', color: 'default' },
+  running: { label: '运行中', color: 'processing' },
+  succeeded: { label: '成功', color: 'green' },
+  failed: { label: '失败', color: 'red' },
+  cancelled: { label: '已取消', color: 'default' },
+};
+
+const PROVIDER_LABELS: Record<string, string> = {
+  'openai-compatible': 'OpenAI-compatible',
+  anthropic: 'Anthropic',
+  deepseek: 'DeepSeek',
+  qwen: '通义千问 Qwen',
+};
+
+function formatTime(value?: string | null): string {
+  if (!value) return '-';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
+}
+
+function KpiCard({
+  title,
+  value,
+  suffix,
+  extra,
+  onClick,
+  hint,
+}: {
+  title: string;
+  value: number | string;
+  suffix?: string;
+  extra?: React.ReactNode;
+  onClick?: () => void;
+  hint?: string;
+}) {
+  return (
+    <Card
+      size="small"
+      hoverable={Boolean(onClick)}
+      className={onClick ? 'tm-clickable-card' : undefined}
+      onClick={onClick}
+    >
+      <Statistic title={title} value={value} suffix={suffix} />
+      {hint && (
+        <div style={{ marginTop: 4, fontSize: 12, color: 'var(--tm-text-tertiary)' }}>{hint}</div>
+      )}
+      {extra && <div style={{ marginTop: 6 }}>{extra}</div>}
+    </Card>
+  );
+}
+
+export function OverviewTab({
+  projectId,
+  role,
+  overview,
+  onNavigateTab,
+}: {
   projectId: string;
   role: string;
   overview: ProjectOverview;
-}
-
-export function OverviewTab({ projectId, role, overview }: OverviewTabProps) {
-  const { styles } = usePageStyles();
+  onNavigateTab: (key: string) => void;
+}) {
   const queryClient = useQueryClient();
-  const [modalOpen, setModalOpen] = useState(false);
-  const [form] = Form.useForm<{ name: string; description?: string }>();
   const canManage = role === 'owner' || role === 'admin';
+  const [editOpen, setEditOpen] = useState(false);
+  const [form] = Form.useForm<{ name: string; description?: string; repoUrl?: string }>();
+
+  const project = overview.project;
+  const counts = overview.counts;
+  const sync = overview.sync;
+
+  const modelsQuery = useQuery({
+    queryKey: ['model-configs'],
+    queryFn: () => modelsApi.list(),
+  });
+  const enabledModels = (modelsQuery.data?.items ?? []).filter((item) => item.enabled);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
     queryClient.invalidateQueries({ queryKey: ['projects'] });
   };
 
-  const updateMutation = useMutation({
-    mutationFn: (values: { name: string; description?: string }) =>
-      projectsApi.update(projectId, values),
+  const updateProjectMutation = useMutation({
+    mutationFn: (values: {
+      name?: string;
+      description?: string;
+      repoUrl?: string;
+      modelConfigId?: string | null;
+    }) => projectsApi.update(projectId, values),
     onSuccess: () => {
       message.success('项目信息已更新');
-      setModalOpen(false);
+      setEditOpen(false);
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
   });
 
-  const statusMutation = useMutation({
-    mutationFn: (action: 'archive' | 'restore') =>
-      action === 'archive' ? projectsApi.archive(projectId) : projectsApi.restore(projectId),
+  const modelMutation = useMutation({
+    mutationFn: (modelConfigId: string | null) => projectsApi.update(projectId, { modelConfigId }),
     onSuccess: () => {
-      message.success('项目状态已更新');
+      message.success('项目关联模型已更新');
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
   });
 
-  const counts = overview.counts;
-  const project = overview.project;
+  const { tasks, hasActiveTask, isLoading: tasksLoading } = useGenerationTasks(projectId);
+  const cancelTaskMutation = useMutation({
+    mutationFn: (taskId: string) => generationApi.cancelTask(projectId, taskId),
+    onSuccess: () => {
+      message.success('已取消生成任务');
+      queryClient.invalidateQueries({ queryKey: ['project', projectId, 'generation-tasks'] });
+    },
+    onError: (error: Error) => message.error(error.message),
+  });
+  const retryTaskMutation = useMutation({
+    mutationFn: (taskId: string) => generationApi.retryTask(projectId, taskId),
+    onSuccess: () => {
+      message.success('已重新提交生成任务');
+      queryClient.invalidateQueries({ queryKey: ['project', projectId, 'generation-tasks'] });
+    },
+    onError: (error: Error) => message.error(error.message),
+  });
+
+  const associatedModel = overview.modelConfig;
+  const effectiveModel = associatedModel;
+  const systemModel = overview.systemModel;
 
   return (
     <div>
-      <Space wrap size={16}>
-        <Button
-          type="primary"
-          disabled={!canManage}
-          onClick={() => {
-            form.setFieldsValue({ name: project.name, description: project.description });
-            setModalOpen(true);
-          }}
-        >
-          编辑项目
-        </Button>
-        {project.status === 'active' ? (
-          <Popconfirm
-            title="确定归档该项目？"
-            onConfirm={() => statusMutation.mutate('archive')}
-            disabled={!canManage}
+      <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
+        <Col xs={12} md={8} xl={4}>
+          <KpiCard
+            title="接口与业务流"
+            value={counts.endpoints}
+            suffix="接口"
+            hint={`${counts.flows} 条业务流 · ${counts.highRiskEndpoints} 个高风险接口`}
+            onClick={() => onNavigateTab('endpoints')}
+          />
+        </Col>
+        <Col xs={12} md={8} xl={4}>
+          <KpiCard
+            title="测试报告"
+            value={counts.runs}
+            suffix="份"
+            hint={`成功 ${counts.runsSucceeded} · 失败 ${counts.runsFailed} · 进行中 ${counts.runsRunning}`}
+            onClick={() => onNavigateTab('runs')}
+          />
+        </Col>
+        <Col xs={12} md={8} xl={4}>
+          <KpiCard
+            title="未关闭缺陷"
+            value={counts.openDefects}
+            suffix={`/ ${counts.defects}`}
+            hint={`高优先级未关闭 ${counts.openHighDefects}`}
+            onClick={() => onNavigateTab('defects')}
+          />
+        </Col>
+        <Col xs={12} md={8} xl={4}>
+          <KpiCard
+            title="接口用例"
+            value={counts.testCases}
+            suffix="条"
+            hint={`测试计划 ${counts.testPlans} · 套件 ${counts.suites} · 数据 ${counts.dataSets}`}
+            onClick={() => onNavigateTab('test-cases')}
+          />
+        </Col>
+        <Col xs={12} md={8} xl={4}>
+          <KpiCard
+            title="性能 / UI 资产"
+            value={`${counts.perfScenarios} / ${counts.uiCases}`}
+            hint={`性能场景 ${counts.perfScenarios} · UI 用例 ${counts.uiCases}`}
+            onClick={() => onNavigateTab('perf')}
+          />
+        </Col>
+        <Col xs={12} md={8} xl={4}>
+          <KpiCard
+            title="生成任务"
+            value={counts.runningTasks}
+            suffix="进行中"
+            hint={`累计 ${counts.generationTasks} 个任务`}
+            onClick={() =>
+              document.getElementById('overview-generation-tasks')?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'start',
+              })
+            }
+          />
+        </Col>
+      </Row>
+
+      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+        <Col xs={24} xl={16}>
+          <Card
+            title="项目信息"
+            extra={
+              <Button
+                type="primary"
+                disabled={!canManage}
+                onClick={() => {
+                  form.setFieldsValue({
+                    name: project.name,
+                    description: project.description,
+                    repoUrl: project.repoUrl ?? '',
+                  });
+                  setEditOpen(true);
+                }}
+              >
+                编辑项目
+              </Button>
+            }
           >
-            <Button danger disabled={!canManage} loading={statusMutation.isPending}>
-              归档项目
+            <Descriptions bordered column={2} size="small">
+              <Descriptions.Item label="项目名称">{project.name}</Descriptions.Item>
+              <Descriptions.Item label="同步状态">
+                <Space wrap size={6}>
+                  <ProjectSyncTag status={sync.status} sync={sync} />
+                  {sync.latestEventAt && (
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      最近事件：{sync.latestEventTitle}（{formatTime(sync.latestEventAt)}）
+                    </Typography.Text>
+                  )}
+                  {sync.pendingProposals > 0 && (
+                    <Tag color="gold">待处理建议 {sync.pendingProposals}</Tag>
+                  )}
+                </Space>
+              </Descriptions.Item>
+              <Descriptions.Item label="描述" span={2}>
+                {project.description || '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Git 仓库地址" span={2}>
+                {project.repoUrl ? (
+                  <Typography.Text copyable style={{ wordBreak: 'break-all' }}>
+                    {project.repoUrl}
+                  </Typography.Text>
+                ) : (
+                  <Typography.Text type="secondary">
+                    未配置（可在编辑项目中填写，或通过接入 Git 仓库自动写入）
+                  </Typography.Text>
+                )}
+              </Descriptions.Item>
+              <Descriptions.Item label="创建时间">
+                {formatTime(project.createdAt)}
+              </Descriptions.Item>
+              <Descriptions.Item label="更新时间">
+                {formatTime(project.updatedAt)}
+              </Descriptions.Item>
+              <Descriptions.Item label="我的角色">
+                {(
+                  { owner: '所有者', admin: '管理员', member: '成员', viewer: '查看者' } as Record<
+                    string,
+                    string
+                  >
+                )[role] ?? role}
+              </Descriptions.Item>
+              <Descriptions.Item label="成员 / 环境 / 密钥">
+                {counts.members} 位成员 · {counts.environments} 个环境 · {counts.secrets} 个密钥
+              </Descriptions.Item>
+            </Descriptions>
+          </Card>
+        </Col>
+        <Col xs={24} xl={8}>
+          <Card
+            title="关联模型"
+            extra={
+              <Button type="link" size="small" onClick={() => history.push('/settings')}>
+                前往设置管理模型
+              </Button>
+            }
+          >
+            {enabledModels.length === 0 ? (
+              <Alert
+                type="info"
+                showIcon
+                message="尚未配置可用的模型"
+                description="请在「设置 → 模型配置」中添加 API 模型；未配置时 AI 生成与自愈将回退到确定性 fixture / 规则层。"
+              />
+            ) : (
+              <Space direction="vertical" size={10} style={{ width: '100%' }}>
+                <div>
+                  <Typography.Text type="secondary">项目使用的模型</Typography.Text>
+                  <Select
+                    style={{ width: '100%', marginTop: 6 }}
+                    allowClear
+                    disabled={!canManage}
+                    loading={modelMutation.isPending}
+                    placeholder="选择已配置的模型（未关联时 AI 功能回退 fixture / 规则层）"
+                    value={associatedModel?.id}
+                    onChange={(value) => modelMutation.mutate(value ?? null)}
+                    options={enabledModels.map((item) => ({
+                      value: item.id,
+                      label: `${item.name} · ${PROVIDER_LABELS[item.provider] ?? item.provider}/${item.model}${item.isDefault ? '（全局推荐）' : ''}`,
+                    }))}
+                  />
+                </div>
+                {effectiveModel ? (
+                  <Descriptions size="small" column={1} bordered>
+                    <Descriptions.Item label="当前关联">{effectiveModel.name}</Descriptions.Item>
+                    <Descriptions.Item label="Provider / 模型">
+                      {PROVIDER_LABELS[effectiveModel.provider] ?? effectiveModel.provider} /{' '}
+                      {effectiveModel.model}
+                    </Descriptions.Item>
+                    <Descriptions.Item label="Base URL">
+                      {effectiveModel.baseUrl ?? '-'}
+                    </Descriptions.Item>
+                  </Descriptions>
+                ) : (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    message="未关联模型"
+                    description="当前项目将使用确定性 fixture 与规则层完成生成和自愈；选择上方模型后即可启用 AI 能力。"
+                  />
+                )}
+                {!canManage && (
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    仅项目 Owner / Admin 可调整项目关联模型
+                  </Typography.Text>
+                )}
+              </Space>
+            )}
+          </Card>
+        </Col>
+      </Row>
+
+      <Card title="团队与资源" style={{ marginBottom: 16 }}>
+        <Tabs
+          items={[
+            {
+              key: 'members',
+              label: `项目成员（${counts.members}）`,
+              children: <MembersTab projectId={projectId} role={role} />,
+            },
+            {
+              key: 'environments',
+              label: `环境与密钥（${counts.environments} / ${counts.secrets}）`,
+              children: <EnvironmentSecretsTab projectId={projectId} role={role} />,
+            },
+          ]}
+        />
+      </Card>
+
+      <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
+        <Col xs={24} xl={8}>
+          <Card
+            title="接口概览"
+            style={{ height: '100%' }}
+            extra={
+              <Button type="link" size="small" onClick={() => onNavigateTab('endpoints')}>
+                查看接口列表
+              </Button>
+            }
+          >
+            {systemModel ? (
+              <>
+                <Space size={20} wrap style={{ marginBottom: 10 }}>
+                  <Statistic title="接口数" value={counts.endpoints} />
+                  <Statistic title="业务流" value={counts.flows} />
+                  <Statistic
+                    title="高风险接口"
+                    value={counts.highRiskEndpoints}
+                    valueStyle={{ color: '#cf1322' }}
+                  />
+                </Space>
+                <div style={{ marginBottom: 8 }}>
+                  <Tag>{systemModel.title}</Tag>
+                  <Tag>v{systemModel.version}</Tag>
+                  <Tag color="blue">{systemModel.sourceType}</Tag>
+                </div>
+                <Typography.Paragraph
+                  type="secondary"
+                  style={{ fontSize: 12, marginBottom: 8 }}
+                  ellipsis={{ rows: 2 }}
+                >
+                  {systemModel.summary}
+                </Typography.Paragraph>
+                <Space wrap>
+                  <Button size="small" onClick={() => onNavigateTab('endpoints')}>
+                    接口列表
+                  </Button>
+                  <Button size="small" onClick={() => onNavigateTab('flows')}>
+                    业务流
+                  </Button>
+                </Space>
+              </>
+            ) : (
+              <Empty description="尚未接入系统">
+                <Space wrap>
+                  <SystemModelActions projectId={projectId} role={role} size="small" />
+                </Space>
+              </Empty>
+            )}
+          </Card>
+        </Col>
+        <Col xs={24} xl={8}>
+          <Card
+            title="报告概览"
+            style={{ height: '100%' }}
+            extra={
+              <Button type="link" size="small" onClick={() => onNavigateTab('runs')}>
+                查看测试报告
+              </Button>
+            }
+          >
+            <Space size={20} wrap style={{ marginBottom: 10 }}>
+              <Statistic title="报告数" value={counts.runs} />
+              <Statistic
+                title="成功"
+                value={counts.runsSucceeded}
+                valueStyle={{ color: '#389e0d' }}
+              />
+              <Statistic title="失败" value={counts.runsFailed} valueStyle={{ color: '#cf1322' }} />
+            </Space>
+            {overview.recentRuns.length === 0 ? (
+              <Typography.Text type="secondary">暂无运行报告</Typography.Text>
+            ) : (
+              <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                {overview.recentRuns.map((run) => {
+                  const meta = RUN_STATUS_META[run.status] ?? {
+                    label: run.status,
+                    color: 'default',
+                  };
+                  return (
+                    <div
+                      key={run.id}
+                      style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}
+                    >
+                      <Typography.Text ellipsis style={{ maxWidth: 220 }}>
+                        {run.name}
+                      </Typography.Text>
+                      <Space size={6}>
+                        <Tag color={meta.color}>{meta.label}</Tag>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          {formatTime(run.createdAt)}
+                        </Typography.Text>
+                      </Space>
+                    </div>
+                  );
+                })}
+              </Space>
+            )}
+          </Card>
+        </Col>
+        <Col xs={24} xl={8}>
+          <Card
+            title="缺陷概览"
+            style={{ height: '100%' }}
+            extra={
+              <Button type="link" size="small" onClick={() => onNavigateTab('defects')}>
+                查看缺陷管理
+              </Button>
+            }
+          >
+            <Space size={20} wrap style={{ marginBottom: 10 }}>
+              <Statistic
+                title="未关闭"
+                value={counts.openDefects}
+                valueStyle={{ color: counts.openDefects > 0 ? '#cf1322' : undefined }}
+              />
+              <Statistic title="缺陷总数" value={counts.defects} />
+              <Statistic
+                title="高优先级未关闭"
+                value={counts.openHighDefects}
+                valueStyle={{ color: counts.openHighDefects > 0 ? '#d46b08' : undefined }}
+              />
+            </Space>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              缺陷在「缺陷管理」中流转；运行失败结果可直接创建缺陷并回溯证据。
+            </Typography.Text>
+          </Card>
+        </Col>
+      </Row>
+
+      <Card
+        id="overview-generation-tasks"
+        title="生成任务"
+        style={{ marginBottom: 16 }}
+        extra={
+          <Space>
+            <Button size="small" onClick={() => onNavigateTab('test-plans')}>
+              生成测试计划
             </Button>
-          </Popconfirm>
+            <Button size="small" onClick={() => onNavigateTab('endpoints')}>
+              生成接口用例
+            </Button>
+          </Space>
+        }
+      >
+        {tasks.length === 0 ? (
+          <Empty description="暂无生成任务，可在「测试计划」或「接口列表」中发起 AI 生成" />
         ) : (
-          <Button
-            disabled={!canManage}
-            loading={statusMutation.isPending}
-            onClick={() => statusMutation.mutate('restore')}
-          >
-            恢复项目
-          </Button>
+          <Table<GenerationTask>
+            rowKey="id"
+            size="small"
+            loading={tasksLoading}
+            dataSource={tasks}
+            pagination={{ pageSize: 5 }}
+            columns={[
+              {
+                title: '类型',
+                dataIndex: 'type',
+                width: 110,
+                render: (value: string) => (value === 'test_plan' ? '测试计划' : '接口用例'),
+              },
+              {
+                title: '状态',
+                dataIndex: 'status',
+                width: 100,
+                render: (value: string) => {
+                  const meta = TASK_STATUS_META[value] ?? { label: value, color: 'default' };
+                  return <Tag color={meta.color}>{meta.label}</Tag>;
+                },
+              },
+              {
+                title: '进度',
+                dataIndex: 'progress',
+                width: 160,
+                render: (value: number, record) => (
+                  <Progress
+                    percent={value}
+                    size="small"
+                    status={record.status === 'failed' ? 'exception' : undefined}
+                  />
+                ),
+              },
+              { title: '阶段', dataIndex: 'stage', width: 180 },
+              {
+                title: '结果 / 错误',
+                render: (_, record) => {
+                  if (record.error) {
+                    return <span style={{ color: '#cf1322' }}>{record.error}</span>;
+                  }
+                  const result = record.result ?? {};
+                  if (record.type === 'test_plan' && result.planId) {
+                    return `计划已生成（${result.riskLevel}）`;
+                  }
+                  if (record.type === 'api_cases' && record.status === 'succeeded') {
+                    return `生成 ${result.generatedCount ?? 0} / 采纳候选 ${result.savedCount ?? 0} / 拒绝 ${result.rejectedCount ?? 0}`;
+                  }
+                  return '-';
+                },
+              },
+              {
+                title: '创建时间',
+                dataIndex: 'createdAt',
+                width: 170,
+                render: (value: string) => formatTime(value),
+              },
+              {
+                title: '操作',
+                width: 120,
+                render: (_, record) => (
+                  <Space>
+                    {['pending', 'running'].includes(record.status) && (
+                      <Button
+                        type="link"
+                        size="small"
+                        danger
+                        onClick={() => cancelTaskMutation.mutate(record.id)}
+                      >
+                        取消
+                      </Button>
+                    )}
+                    {['failed', 'cancelled'].includes(record.status) && (
+                      <Button
+                        type="link"
+                        size="small"
+                        onClick={() => retryTaskMutation.mutate(record.id)}
+                      >
+                        重试
+                      </Button>
+                    )}
+                  </Space>
+                ),
+              },
+            ]}
+          />
         )}
-        <Typography.Text className={styles.muted}>当前角色：{role}</Typography.Text>
-      </Space>
+        {hasActiveTask && (
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            生成任务正在后台执行，完成后会自动刷新本页与相关资产。
+          </Typography.Text>
+        )}
+      </Card>
 
-      <Descriptions bordered column={2} className={styles.section}>
-        <Descriptions.Item label="项目名称">{project.name}</Descriptions.Item>
-        <Descriptions.Item label="状态">
-          {project.status === 'active' ? '进行中' : '已归档'}
-        </Descriptions.Item>
-        <Descriptions.Item label="描述" span={2}>
-          {project.description || '-'}
-        </Descriptions.Item>
-        <Descriptions.Item label="创建时间">
-          {new Date(project.createdAt).toLocaleString()}
-        </Descriptions.Item>
-        <Descriptions.Item label="更新时间">
-          {new Date(project.updatedAt).toLocaleString()}
-        </Descriptions.Item>
-      </Descriptions>
-
-      <Space wrap size={16} className={styles.section}>
-        <Statistic title="成员" value={counts.members} />
-        <Statistic title="环境" value={counts.environments} />
-        <Statistic title="密钥" value={counts.secrets} />
-        <Statistic title="迭代" value={counts.iterations} />
-        <Statistic title="需求" value={counts.requirements} />
-        <Statistic title="缺陷" value={counts.defects ?? 0} />
-        <Statistic title="未关闭缺陷" value={counts.openDefects ?? 0} />
-        <Statistic title="模型配置" value={counts.modelConfigs} />
-      </Space>
+      <Card
+        title="变更同步"
+        extra={<ProjectSyncTag status={sync.status} sync={sync} />}
+        style={{ marginBottom: 8 }}
+      >
+        <ChangesPanel projectId={projectId} role={role} defaultRepoUrl={project.repoUrl} />
+      </Card>
 
       <Modal
         title="编辑项目"
-        open={modalOpen}
-        onCancel={() => setModalOpen(false)}
+        open={editOpen}
+        onCancel={() => setEditOpen(false)}
         onOk={() => form.submit()}
-        confirmLoading={updateMutation.isPending}
+        confirmLoading={updateProjectMutation.isPending}
         destroyOnHidden
       >
         <Form
           form={form}
           layout="vertical"
           requiredMark={false}
-          onFinish={(values) => updateMutation.mutate(values)}
+          onFinish={(values) => updateProjectMutation.mutate(values)}
         >
           <Form.Item
             label="项目名称"
@@ -142,6 +661,9 @@ export function OverviewTab({ projectId, role, overview }: OverviewTabProps) {
           </Form.Item>
           <Form.Item label="描述" name="description">
             <Input.TextArea rows={3} maxLength={2000} />
+          </Form.Item>
+          <Form.Item label="Git 仓库地址" name="repoUrl">
+            <Input placeholder="https://github.com/org/repo.git 或本地路径" maxLength={500} />
           </Form.Item>
         </Form>
       </Modal>

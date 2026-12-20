@@ -15,30 +15,103 @@ export interface Paginated<T> {
   pageSize: number;
 }
 
+export type ProjectSyncStatus = 'unlinked' | 'syncing' | 'synced' | 'pending' | 'failed';
+
+export interface ProjectSyncInfo {
+  status: ProjectSyncStatus;
+  repoLinked: boolean;
+  latestEventAt: string | null;
+  latestEventTitle: string;
+  latestEventStatus: string | null;
+  pendingProposals: number;
+  syncingEvents: number;
+}
+
 export interface Project {
   id: string;
   name: string;
   description: string;
-  status: 'active' | 'archived';
+  repoUrl: string;
+  modelConfigId: string | null;
   role?: 'owner' | 'admin' | 'member' | 'viewer';
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+  syncStatus?: ProjectSyncStatus;
+  sync?: ProjectSyncInfo;
+}
+
+export interface ProjectModelRef {
+  id: string;
+  name: string;
+  provider: string;
+  model: string;
+  baseUrl?: string;
+  enabled: boolean;
+  isDefault?: boolean;
+}
+
+export interface ProjectSystemModelSummary {
+  id: string;
+  title: string;
+  version: number;
+  sourceType: string;
+  sourceRef: string;
+  summary: string;
+  riskProfile: { high: number; medium: number; low: number };
+  createdAt: string;
+}
+
+export interface ProjectRecentRun {
+  id: string;
+  name: string;
+  type: string;
+  status: string;
+  stats?: Record<string, unknown>;
+  createdAt: string;
+  finishedAt: string | null;
 }
 
 export interface ProjectOverview {
   project: Project;
   role?: string;
+  sync: ProjectSyncInfo;
   counts: {
     members: number;
     environments: number;
     secrets: number;
-    iterations: number;
-    requirements: number;
-    modelConfigs: number;
+    endpoints: number;
+    flows: number;
+    highRiskEndpoints: number;
+    testPlans: number;
+    testCases: number;
+    suites: number;
+    dataSets: number;
+    perfScenarios: number;
+    uiCases: number;
+    runs: number;
+    runsSucceeded: number;
+    runsFailed: number;
+    runsRunning: number;
     defects: number;
     openDefects: number;
+    openHighDefects: number;
+    generationTasks: number;
+    runningTasks: number;
   };
+  modelConfig: ProjectModelRef | null;
+  defaultModelConfig: ProjectModelRef | null;
+  systemModel: ProjectSystemModelSummary | null;
+  recentRuns: ProjectRecentRun[];
+}
+
+export interface InstanceUser {
+  id: string;
+  email: string;
+  name: string;
+  role: 'admin' | 'user';
+  createdAt: string;
+  projectCount?: number;
 }
 
 export interface Member {
@@ -73,7 +146,6 @@ export interface SecretItem {
 
 export interface ModelConfig {
   id: string;
-  projectId: string;
   name: string;
   provider: 'openai-compatible' | 'anthropic' | 'deepseek' | 'qwen';
   baseUrl: string;
@@ -81,31 +153,6 @@ export interface ModelConfig {
   apiKeyMasked: string;
   isDefault: boolean;
   enabled: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface Iteration {
-  id: string;
-  projectId: string;
-  name: string;
-  goal: string;
-  status: 'planned' | 'active' | 'completed';
-  startAt: string | null;
-  endAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface Requirement {
-  id: string;
-  projectId: string;
-  iterationId: string | null;
-  title: string;
-  description: string;
-  priority: 'low' | 'medium' | 'high' | 'urgent';
-  status: 'open' | 'in_progress' | 'done' | 'cancelled';
-  linkedCaseIds: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -153,19 +200,33 @@ export const projectsApi = {
     apiRequest<Paginated<Project>>(
       `/projects?page=${params.page ?? 1}&pageSize=${params.pageSize ?? 100}`,
     ),
-  create: (body: { name: string; description?: string }) =>
-    apiRequest<Project>('/projects', { method: 'POST', body: JSON.stringify(body) }),
+  create: (body: {
+    name: string;
+    description?: string;
+    repoUrl?: string;
+    modelConfigId?: string | null;
+  }) => apiRequest<Project>('/projects', { method: 'POST', body: JSON.stringify(body) }),
   get: (projectId: string) => apiRequest<Project>(`/projects/${projectId}`),
   overview: (projectId: string) => apiRequest<ProjectOverview>(`/projects/${projectId}/overview`),
-  update: (projectId: string, body: { name?: string; description?: string }) =>
+  update: (
+    projectId: string,
+    body: {
+      name?: string;
+      description?: string;
+      repoUrl?: string;
+      modelConfigId?: string | null;
+    },
+  ) =>
     apiRequest<Project>(`/projects/${projectId}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
-  archive: (projectId: string) =>
-    apiRequest<Project>(`/projects/${projectId}/archive`, { method: 'POST' }),
-  restore: (projectId: string) =>
-    apiRequest<Project>(`/projects/${projectId}/restore`, { method: 'POST' }),
+};
+
+export const usersApi = {
+  list: () => apiRequest<{ items: InstanceUser[] }>('/users'),
+  create: (body: { email: string; password: string; name: string; role?: 'admin' | 'user' }) =>
+    apiRequest<InstanceUser>('/users', { method: 'POST', body: JSON.stringify(body) }),
 };
 
 export const membersApi = {
@@ -237,26 +298,21 @@ export const secretsApi = {
 };
 
 export const modelsApi = {
-  list: (projectId: string) =>
-    apiRequest<{ items: ModelConfig[] }>(`/projects/${projectId}/model-configs`),
-  create: (
-    projectId: string,
-    body: {
-      name: string;
-      provider: ModelConfig['provider'];
-      baseUrl: string;
-      model: string;
-      apiKey: string;
-      isDefault?: boolean;
-      enabled?: boolean;
-    },
-  ) =>
-    apiRequest<ModelConfig>(`/projects/${projectId}/model-configs`, {
+  list: () => apiRequest<{ items: ModelConfig[] }>('/model-configs'),
+  create: (body: {
+    name: string;
+    provider: ModelConfig['provider'];
+    baseUrl: string;
+    model: string;
+    apiKey: string;
+    isDefault?: boolean;
+    enabled?: boolean;
+  }) =>
+    apiRequest<ModelConfig>('/model-configs', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
   update: (
-    projectId: string,
     id: string,
     body: Partial<{
       name: string;
@@ -268,95 +324,12 @@ export const modelsApi = {
       enabled: boolean;
     }>,
   ) =>
-    apiRequest<ModelConfig>(`/projects/${projectId}/model-configs/${id}`, {
+    apiRequest<ModelConfig>(`/model-configs/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
-  remove: (projectId: string, id: string) =>
-    apiRequest<{ ok: boolean }>(`/projects/${projectId}/model-configs/${id}`, {
-      method: 'DELETE',
-    }),
-};
-
-export const planningApi = {
-  listIterations: (projectId: string) =>
-    apiRequest<{ items: Iteration[] }>(`/projects/${projectId}/iterations`),
-  createIteration: (
-    projectId: string,
-    body: {
-      name: string;
-      goal?: string;
-      status?: Iteration['status'];
-      startAt?: string | null;
-      endAt?: string | null;
-    },
-  ) =>
-    apiRequest<Iteration>(`/projects/${projectId}/iterations`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  updateIteration: (
-    projectId: string,
-    id: string,
-    body: Partial<{
-      name: string;
-      goal: string;
-      status: Iteration['status'];
-      startAt: string | null;
-      endAt: string | null;
-    }>,
-  ) =>
-    apiRequest<Iteration>(`/projects/${projectId}/iterations/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-    }),
-  removeIteration: (projectId: string, id: string) =>
-    apiRequest<{ ok: boolean }>(`/projects/${projectId}/iterations/${id}`, { method: 'DELETE' }),
-  listRequirements: (
-    projectId: string,
-    filters: { status?: string; priority?: string; iterationId?: string } = {},
-  ) => {
-    const params = new URLSearchParams({ page: '1', pageSize: '100' });
-    if (filters.status) params.set('status', filters.status);
-    if (filters.priority) params.set('priority', filters.priority);
-    if (filters.iterationId) params.set('iterationId', filters.iterationId);
-    return apiRequest<Paginated<Requirement>>(
-      `/projects/${projectId}/requirements?${params.toString()}`,
-    );
-  },
-  createRequirement: (
-    projectId: string,
-    body: {
-      title: string;
-      description?: string;
-      priority?: Requirement['priority'];
-      status?: Requirement['status'];
-      iterationId?: string | null;
-      linkedCaseIds?: string[];
-    },
-  ) =>
-    apiRequest<Requirement>(`/projects/${projectId}/requirements`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  updateRequirement: (
-    projectId: string,
-    id: string,
-    body: Partial<{
-      title: string;
-      description: string;
-      priority: Requirement['priority'];
-      status: Requirement['status'];
-      iterationId: string | null;
-      linkedCaseIds: string[];
-    }>,
-  ) =>
-    apiRequest<Requirement>(`/projects/${projectId}/requirements/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-    }),
-  removeRequirement: (projectId: string, id: string) =>
-    apiRequest<{ ok: boolean }>(`/projects/${projectId}/requirements/${id}`, {
+  remove: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/model-configs/${id}`, {
       method: 'DELETE',
     }),
 };
@@ -1198,7 +1171,6 @@ export interface ImpactItemView {
   changeIds: string[];
   needsReview: boolean;
   flows: string[];
-  requirements: Array<{ id: string; title: string }>;
 }
 
 export interface ImpactAnalysisView {
@@ -1214,7 +1186,6 @@ export interface ImpactAnalysisView {
     needsReview: number;
     unaffected: number;
     flowsAffected: string[];
-    requirementsAffected: Array<{ id: string; title: string }>;
   };
   items: ImpactItemView[];
 }

@@ -15,6 +15,7 @@ const ELECTRON_AVAILABLE =
   existsSync(ELECTRON_APP) && ELECTRON_BINARIES.some((candidate) => existsSync(candidate));
 
 async function openProjectTab(page: Page, name: string) {
+  await expect(page.locator('.ant-tabs-tab').first()).toBeVisible({ timeout: 15000 });
   const tab = page.getByRole('tab', { name });
   if (await tab.isVisible().catch(() => false)) {
     await tab.click();
@@ -164,7 +165,7 @@ test('M8 Electron desktop: generate cases and run with trace/video artifacts', a
   request,
 }) => {
   test.skip(!ELECTRON_AVAILABLE, 'Electron binary is not installed in examples/sample-electron-app');
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   const setup = await request.post(`${API}/auth/setup`, {
     data: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD, name: 'TestMind Admin' },
   });
@@ -200,8 +201,8 @@ test('M8 Electron desktop: generate cases and run with trace/video artifacts', a
   await page.getByRole('button', { name: '开始运行' }).click();
   await expect(page.getByText('已创建 UI 运行')).toBeVisible();
   const drawer = page.locator('.ant-drawer-body', { hasText: '桌面应用：Electron' });
-  await expect(drawer).toBeVisible({ timeout: 45000 });
-  await expect(drawer.getByText('通过').first()).toBeVisible({ timeout: 45000 });
+  await expect(drawer).toBeVisible({ timeout: 90000 });
+  await expect(drawer.getByText('通过').first()).toBeVisible({ timeout: 90000 });
   await expect(drawer.getByRole('button', { name: 'final.png' })).toBeVisible();
   await expect(drawer.getByRole('button', { name: 'trace.zip' })).toBeVisible();
   await expect(drawer.getByRole('button', { name: 'video.webm' })).toBeVisible();

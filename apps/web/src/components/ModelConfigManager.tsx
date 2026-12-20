@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Alert,
   Button,
   Form,
   Input,
@@ -14,8 +15,9 @@ import {
 } from 'antd';
 import { useState } from 'react';
 import { type ModelConfig, modelsApi } from '@/services/api';
+import { getStoredUser } from '@/services/http';
 
-const PROVIDER_OPTIONS = [
+export const PROVIDER_OPTIONS = [
   { value: 'openai-compatible', label: 'OpenAI-compatible' },
   { value: 'anthropic', label: 'Anthropic' },
   { value: 'deepseek', label: 'DeepSeek' },
@@ -32,33 +34,34 @@ interface ModelFormValues {
   enabled?: boolean;
 }
 
-export function ModelConfigsTab({ projectId, role }: { projectId: string; role: string }) {
+export function ModelConfigManager() {
   const queryClient = useQueryClient();
-  const canManage = role === 'owner' || role === 'admin';
+  const user = getStoredUser();
+  const canManage = user?.role === 'admin';
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ModelConfig | null>(null);
   const [form] = Form.useForm<ModelFormValues>();
 
   const modelsQuery = useQuery({
-    queryKey: ['project', projectId, 'model-configs'],
-    queryFn: () => modelsApi.list(projectId),
+    queryKey: ['model-configs'],
+    queryFn: () => modelsApi.list(),
   });
 
   const refresh = () => {
-    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'model-configs'] });
-    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
+    queryClient.invalidateQueries({ queryKey: ['model-configs'] });
+    queryClient.invalidateQueries({ queryKey: ['project'] });
   };
 
   const saveMutation = useMutation({
     mutationFn: (values: ModelFormValues) => {
       if (editing) {
         const { apiKey, ...rest } = values;
-        return modelsApi.update(projectId, editing.id, {
+        return modelsApi.update(editing.id, {
           ...rest,
           ...(apiKey ? { apiKey } : {}),
         });
       }
-      return modelsApi.create(projectId, {
+      return modelsApi.create({
         ...values,
         apiKey: values.apiKey ?? '',
       });
@@ -74,7 +77,7 @@ export function ModelConfigsTab({ projectId, role }: { projectId: string; role: 
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => modelsApi.remove(projectId, id),
+    mutationFn: (id: string) => modelsApi.remove(id),
     onSuccess: () => {
       message.success('模型配置已删除');
       refresh();
@@ -84,7 +87,14 @@ export function ModelConfigsTab({ projectId, role }: { projectId: string; role: 
 
   return (
     <div>
-      <Space style={{ marginBottom: 16 }}>
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 16 }}
+        message="模型配置为实例级共享配置（仅支持 API 模型 / BYOK）"
+        description="在此配置实例共享的模型服务；项目在「概览 → 关联模型」中选择要使用的模型（未关联时 AI 功能自动回退到确定性 fixture / 规则层）。标记为默认的模型会作为项目关联时的推荐项。"
+      />
+      <Space style={{ marginBottom: 16 }} wrap>
         <Button
           type="primary"
           disabled={!canManage}
@@ -101,7 +111,7 @@ export function ModelConfigsTab({ projectId, role }: { projectId: string; role: 
         >
           新建模型配置
         </Button>
-        <Tag>仅支持 API 模型（BYOK）；不接入本地模型</Tag>
+        {!canManage && <Tag>仅实例管理员可新增 / 修改 / 删除模型配置</Tag>}
       </Space>
 
       <Table<ModelConfig>
@@ -158,7 +168,7 @@ export function ModelConfigsTab({ projectId, role }: { projectId: string; role: 
                   编辑
                 </Button>
                 <Popconfirm
-                  title="确定删除该模型配置？"
+                  title="确定删除该模型配置？关联该模型的项目将回退到默认模型"
                   onConfirm={() => deleteMutation.mutate(record.id)}
                   disabled={!canManage}
                 >
@@ -191,7 +201,7 @@ export function ModelConfigsTab({ projectId, role }: { projectId: string; role: 
             name="name"
             rules={[{ required: true, message: '请输入配置名称' }]}
           >
-            <Input placeholder="例如：生产生成模型" maxLength={80} />
+            <Input placeholder="例如：DeepSeek 生产生成模型" maxLength={80} />
           </Form.Item>
           <Form.Item label="Provider" name="provider" rules={[{ required: true }]}>
             <Select options={PROVIDER_OPTIONS} />

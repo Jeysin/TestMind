@@ -10,6 +10,6 @@ export const usePageStyles = createStyles(({ css }) => ({
     align-items: center;
   `,
   muted: css`
-    color: rgba(0, 0, 0, 0.45);
+    color: var(--tm-text-tertiary);
   `,
 }));

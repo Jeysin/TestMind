@@ -1,0 +1,79 @@
+:root {
+  --tm-bg-subtle: #fafafa;
+  --tm-bg-elevated: #ffffff;
+  --tm-page-bg: #f5f7fb;
+  --tm-text-secondary: rgba(0, 0, 0, 0.65);
+  --tm-text-tertiary: rgba(0, 0, 0, 0.45);
+  --tm-border-subtle: #f0f0f0;
+  --tm-auth-bg: linear-gradient(135deg, #eef4ff 0%, #ffffff 55%, #f6f9ff 100%);
+}
+
+html[data-theme="dark"] {
+  --tm-bg-subtle: #1b1d22;
+  --tm-bg-elevated: #14161a;
+  --tm-page-bg: #0d0f13;
+  --tm-text-secondary: rgba(255, 255, 255, 0.68);
+  --tm-text-tertiary: rgba(255, 255, 255, 0.45);
+  --tm-border-subtle: #2b2f36;
+  --tm-auth-bg: linear-gradient(135deg, #0b1220 0%, #111827 55%, #0f172a 100%);
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--tm-page-bg);
+}
+
+.ant-app {
+  min-height: 100%;
+}
+
+/* ProLayout surface tuning for dark mode */
+html[data-theme="dark"] .ant-pro-layout .ant-layout {
+  background: var(--tm-page-bg);
+}
+
+html[data-theme="dark"] .ant-pro-layout .ant-layout-sider,
+html[data-theme="dark"] .ant-pro-layout .ant-layout-header {
+  background: var(--tm-bg-elevated);
+  border-color: var(--tm-border-subtle);
+}
+
+html[data-theme="dark"] .ant-pro-layout .ant-layout-header {
+  border-bottom: 1px solid var(--tm-border-subtle);
+}
+
+html[data-theme="dark"] .ant-pro-layout .ant-menu {
+  background: transparent;
+}
+
+.ant-pro-layout .ant-pro-sider-footer {
+  padding: 8px 12px;
+  border-top: 1px solid var(--tm-border-subtle);
+}
+
+.ant-pro-layout .ant-pro-sider-collapsed-button {
+  border-top: 1px solid var(--tm-border-subtle);
+}
+
+.tm-clickable-card {
+  cursor: pointer;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.tm-clickable-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
+}
+
+html[data-theme="dark"] .tm-clickable-card:hover {
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+}

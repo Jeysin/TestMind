@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { buildUpdateProposalMessages, PROMPT_VERSIONS } from '@testmind/ai';
 import {
   type DiffEndpoint,
@@ -17,7 +17,6 @@ import { DbService } from '../../db/db.service';
 import {
   changeEvents,
   projects,
-  requirements,
   secrets,
   testCases,
   testSuites,
@@ -524,7 +523,6 @@ export class ChangesService {
     const latest = await this.systemModel.getLatest(projectId);
     const caseRows = await this.loadImpactCaseRows(projectId);
     const cases = this.toImpactCases(caseRows);
-    const reqs = await this.loadTraceRequirements(projectId);
     const flows = (latest?.flows ?? []).map((flow) => ({
       name: flow.name,
       endpointRefs: flow.endpointRefs,
@@ -544,7 +542,6 @@ export class ChangesService {
       cases,
       changes,
       flows,
-      requirements: reqs,
       degraded: true,
       confidence: 0.2,
       degradedReason,
@@ -663,6 +660,10 @@ export class ChangesService {
 
   async createGitChangeEvent(projectId: string, userId: string, input: GitChangeInput) {
     const eventId = uuidv7();
+    await this.db.db
+      .update(projects)
+      .set({ repoUrl: input.repoUrl.trim(), updatedAt: new Date() })
+      .where(eq(projects.id, projectId));
     await this.db.db.insert(changeEvents).values({
       id: eventId,
       projectId,
@@ -727,17 +728,6 @@ export class ChangesService {
       assertions: (row.assertions ?? []) as Array<Record<string, unknown>>,
       tags: row.tags,
     }));
-  }
-
-  private async loadTraceRequirements(projectId: string) {
-    return this.db.db
-      .select({
-        id: requirements.id,
-        title: requirements.title,
-        linkedCaseIds: requirements.linkedCaseIds,
-      })
-      .from(requirements)
-      .where(eq(requirements.projectId, projectId));
   }
 
   private async analyzeDegradedCode(
@@ -998,7 +988,6 @@ export class ChangesService {
       const changes = (diff.changes ?? []) as OpenApiChange[];
       const caseRows = await this.loadImpactCaseRows(event.projectId);
       const impactCases = this.toImpactCases(caseRows);
-      const traceRequirements = await this.loadTraceRequirements(event.projectId);
       const flows = (latest?.flows ?? []).map((flow) => ({
         name: flow.name,
         endpointRefs: flow.endpointRefs,
@@ -1007,7 +996,6 @@ export class ChangesService {
         cases: impactCases,
         changes,
         flows,
-        requirements: traceRequirements,
         degraded: Boolean(diff.degraded),
         confidence: Number(diff.confidence ?? 1),
         suspectedEndpoints,
@@ -1090,7 +1078,6 @@ export class ChangesService {
         const caseChanges = relevant.length > 0 ? relevant : changes;
         let proposedSnapshot: Record<string, unknown> | null = null;
         let rationale = '';
-        let changeSummary = '';
         let provider = 'fixture';
         let modelName = 'deterministic-fixture';
         let promptVersion = 'fixture-v1';
@@ -1153,10 +1140,6 @@ export class ChangesService {
                   typeof result.data.rationale === 'string' && result.data.rationale
                     ? result.data.rationale
                     : `AI 根据 ${caseChanges.length} 项变更生成更新建议`;
-                changeSummary =
-                  typeof result.data.changeSummary === 'string' && result.data.changeSummary
-                    ? result.data.changeSummary
-                    : `变更同步：${item.reasons[0] ?? 'AI 更新用例'}`;
                 provider = ai.provider;
                 modelName = ai.model;
                 promptVersion = PROMPT_VERSIONS.updateProposal;
@@ -1179,7 +1162,6 @@ export class ChangesService {
           );
           proposedSnapshot = buildCaseSnapshot(fixture.proposedCase as Record<string, unknown>);
           rationale = fixture.rationale;
-          changeSummary = fixture.changeSummary;
           provider = 'fixture';
           modelName = 'deterministic-fixture';
           promptVersion = 'fixture-v1';

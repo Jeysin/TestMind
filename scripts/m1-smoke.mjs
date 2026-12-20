@@ -3,7 +3,7 @@
  * M1 API smoke test.
  * Requires a running server (default http://localhost:3000) with PostgreSQL/RustFS/Valkey ready.
  * Exercises: setup/login/refresh, API tokens, projects, members, RBAC, environments,
- * secrets, model configs, iterations, requirements, audit logs.
+ * secrets, global model configs + project association, audit logs, overview sync status.
  */
 const BASE_URL = (process.env.TESTMIND_SERVER_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 const ADMIN_EMAIL = process.env.TESTMIND_ADMIN_EMAIL ?? 'admin@example.com';
@@ -188,8 +188,8 @@ async function main() {
   );
   console.log('[m1-smoke] environment + encrypted secret ok');
 
-  // 7. model config (masked api key, default handling)
-  const model = await request(`/projects/${projectId}/model-configs`, {
+  // 7. global model config (masked api key, default handling) + project association
+  const model = await request('/model-configs', {
     method: 'POST',
     token,
     body: {
@@ -204,51 +204,38 @@ async function main() {
   });
   assert(model.data.apiKeyMasked === '****1234', 'model api key masked');
   assert(!JSON.stringify(model.data).includes('sk-smoke-secret-key'), 'model api key not returned');
-  await request(`/projects/${projectId}/model-configs/${model.data.id}`, {
+  await request(`/model-configs/${model.data.id}`, {
     method: 'PATCH',
     token,
     body: { model: 'gpt-4.1-mini' },
   });
-  console.log('[m1-smoke] model config CRUD + masking ok');
-
-  // 8. iterations + requirements
-  const iteration = await request(`/projects/${projectId}/iterations`, {
-    method: 'POST',
+  const linkedProject = await request(`/projects/${projectId}`, {
+    method: 'PATCH',
     token,
     body: {
-      name: 'Sprint 1',
-      goal: 'M1',
-      status: 'active',
-      startAt: '2026-12-20',
-      endAt: '2026-12-31',
+      modelConfigId: model.data.id,
+      repoUrl: 'https://github.com/acme/demo.git',
     },
-    expectedStatus: 201,
   });
-  const requirement = await request(`/projects/${projectId}/requirements`, {
-    method: 'POST',
-    token,
-    body: {
-      title: 'Support project management',
-      description: 'M1 requirement',
-      priority: 'high',
-      status: 'open',
-      iterationId: iteration.data.id,
-    },
-    expectedStatus: 201,
-  });
-  assert(requirement.data.iterationId === iteration.data.id, 'requirement links iteration');
-  const requirements = await request(`/projects/${projectId}/requirements?priority=high`, {
-    token,
-  });
-  assert(requirements.data.items.length >= 1, 'requirements list filter works');
-  console.log('[m1-smoke] iteration + requirement CRUD ok');
+  assert(linkedProject.data.modelConfigId === model.data.id, 'project links global model config');
+  assert(
+    linkedProject.data.repoUrl === 'https://github.com/acme/demo.git',
+    'project repo url saved',
+  );
+  assert(linkedProject.data.syncStatus === 'synced', 'repo-linked project sync status synced');
+  console.log('[m1-smoke] global model config + project association + repo sync status ok');
 
-  // 9. overview + audit logs
+  // 8. overview + audit logs
   const overview = await request(`/projects/${projectId}/overview`, { token });
   assert(overview.data.counts.members === 2, 'overview members count');
   assert(overview.data.counts.environments === 1, 'overview environments count');
   assert(overview.data.counts.secrets === 1, 'overview secrets count');
-  assert(overview.data.counts.modelConfigs === 1, 'overview model config count');
+  assert(overview.data.modelConfig?.id === model.data.id, 'overview associated model config');
+  assert(overview.data.project.repoUrl === 'https://github.com/acme/demo.git', 'overview repo url');
+  assert(overview.data.sync?.status === 'synced', 'overview sync status');
+  assert(typeof overview.data.counts.endpoints === 'number', 'overview endpoint count');
+  assert(typeof overview.data.counts.runs === 'number', 'overview run count');
+  assert(typeof overview.data.counts.defects === 'number', 'overview defect count');
   const audit = await request(`/projects/${projectId}/audit-logs`, { token });
   assert(audit.data.items.length > 0, 'audit logs recorded');
   assert(
@@ -256,6 +243,9 @@ async function main() {
     'audit log captures environment creation',
   );
   console.log('[m1-smoke] overview + audit logs ok');
+
+  // Global model configs are instance-wide: clean up so later smoke runs stay deterministic.
+  await request(`/model-configs/${model.data.id}`, { method: 'DELETE', token });
 
   // 10. readiness
   const ready = await request('/readyz');

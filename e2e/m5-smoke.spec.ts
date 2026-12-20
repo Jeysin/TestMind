@@ -131,15 +131,7 @@ test('M5 UI: OpenAPI change sync, proposal diff/accept, apply model and rerun af
   await expect(page).toHaveURL(/\/projects/);
   await page.goto(`/projects/${projectId}`);
 
-  const changesTab = page.getByRole('tab', { name: '变更同步' });
-  if (await changesTab.isVisible().catch(() => false)) {
-    await changesTab.click();
-  } else {
-    await page.locator('.ant-tabs-nav-more').click();
-    const moreItem = page.locator('.ant-tabs-dropdown-menu-item', { hasText: '变更同步' });
-    await moreItem.waitFor({ state: 'visible', timeout: 5000 });
-    await moreItem.click();
-  }
+  // Change sync is embedded in the project overview by default.
   await expect(page.getByRole('button', { name: '同步 OpenAPI 变更' })).toBeVisible();
 
   // Sync OpenAPI v2 through the UI
@@ -170,9 +162,9 @@ test('M5 UI: OpenAPI change sync, proposal diff/accept, apply model and rerun af
   await expect(page.getByText(/已应用建议/)).toBeVisible();
 
   // Apply event as new system model version
-  await drawer.getByRole('button', { name: '应用为新系统画像版本' }).click();
+  await drawer.getByRole('button', { name: '应用为新接口模型版本' }).click();
   await expect(
-    page.locator('.ant-message-notice-title', { hasText: '已应用为系统画像 v2' }),
+    page.locator('.ant-message-notice-title', { hasText: '已应用为接口模型 v2' }),
   ).toBeVisible({ timeout: 15000 });
 
   // Rerun affected suites

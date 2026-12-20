@@ -272,20 +272,7 @@ async function main() {
     ).data;
     assert(patchedCase.version === 2, `patched case version: ${patchedCase.version}`);
 
-    // Requirement traceability + suite for affected rerun
-    const requirement = (
-      await request(`/projects/${projectId}/requirements`, {
-        method: 'POST',
-        token,
-        body: {
-          title: 'Todo CRUD',
-          description: 'Todo management requirement',
-          priority: 'high',
-          linkedCaseIds: [postTodoPositive.id, getTodoPositive.id],
-        },
-        expectedStatus: 201,
-      })
-    ).data;
+    // Suite for affected rerun
     const suite = (
       await request(`/projects/${projectId}/suites`, {
         method: 'POST',
@@ -360,10 +347,6 @@ async function main() {
       'POST /todos positive marked will_fail',
     );
     assert(postImpact.flows.includes('todos'), 'business flow traceability attached');
-    assert(
-      postImpact.requirements.some((item) => item.id === requirement.id),
-      'requirement traceability attached',
-    );
     const getTodoImpact = impact.items.find((item) => item.caseId === getTodoPositive.id);
     assert(
       getTodoImpact && getTodoImpact.category === 'assertion_update',

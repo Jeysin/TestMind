@@ -2,7 +2,20 @@ import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
+
+async function openProjectTab(page: Page, name: string) {
+  await expect(page.locator('.ant-tabs-tab').first()).toBeVisible({ timeout: 15000 });
+  const tab = page.getByRole('tab', { name });
+  if (await tab.isVisible().catch(() => false)) {
+    await tab.click();
+    return;
+  }
+  await page.locator('.ant-tabs-nav-more').first().click();
+  const moreItem = page.locator('.ant-tabs-dropdown-menu-item', { hasText: name });
+  await moreItem.waitFor({ state: 'visible', timeout: 5000 });
+  await moreItem.click();
+}
 
 const API = 'http://127.0.0.1:3000/api';
 const ADMIN_EMAIL = process.env.TESTMIND_ADMIN_EMAIL ?? 'admin@example.com';
@@ -177,8 +190,10 @@ test('M4 UI: defect creation from failed result, regression loop and close', asy
   await page.goto(`/projects/${projectId}`);
 
   // Runs tab -> open report -> expand failed result -> create defect
-  await page.getByRole('tab', { name: '运行报告' }).click();
-  await expect(page.getByText('失败').first()).toBeVisible({ timeout: 15000 });
+  await openProjectTab(page, '测试报告');
+  await expect(
+    page.locator('[role="tabpanel"]:visible').getByText('失败').first(),
+  ).toBeVisible({ timeout: 15000 });
   await page.getByRole('button', { name: '查看报告' }).first().click();
   const reportModal = page.locator('.ant-modal', { hasText: '运行报告 —' });
   await expect(reportModal).toBeVisible();
@@ -193,9 +208,7 @@ test('M4 UI: defect creation from failed result, regression loop and close', asy
   await expect(page.locator('.ant-modal-title', { hasText: '运行报告 —' })).toHaveCount(0);
 
   // Defects tab -> open detail drawer
-  const defectsTab = page.getByRole('tab', { name: '缺陷管理' });
-  await defectsTab.click();
-  await expect(defectsTab).toHaveAttribute('aria-selected', 'true');
+  await openProjectTab(page, '缺陷管理');
   await expect(page.getByText('BUG-1').first()).toBeVisible({ timeout: 15000 });
   await expect(page.getByText('严重级别分布')).toBeVisible();
   await page.getByRole('button', { name: '查看详情' }).first().click();

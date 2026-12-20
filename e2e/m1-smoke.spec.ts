@@ -25,5 +25,5 @@ test('admin can log in and create a project', async ({ page, request }) => {
 
   await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}$/);
   await expect(page.getByText(projectName).first()).toBeVisible();
-  await expect(page.getByText('概览')).toBeVisible();
+  await expect(page.getByRole('tab', { name: '概览' })).toBeVisible();
 });

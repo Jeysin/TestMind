@@ -275,7 +275,7 @@ export default function ShareRunPage() {
                     <Tag color="blue">{record.method}</Tag>
                     {record.path}
                   </div>
-                  <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.65)' }}>
+                  <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                     {record.caseName} · {record.scenario} · v{record.caseVersion}
                   </div>
                 </div>

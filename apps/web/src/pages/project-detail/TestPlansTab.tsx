@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input, InputNumber, Modal, message, Select, Space, Table, Tag } from 'antd';
 import { useState } from 'react';
-import { type TestPlan, testPlansApi } from '@/services/api';
+import { systemModelApi, type TestPlan, testPlansApi } from '@/services/api';
+import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
 const RISK_COLORS: Record<string, string> = { high: 'red', medium: 'orange', low: 'green' };
 
@@ -28,6 +29,15 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
     queryKey: ['project', projectId, 'test-plans'],
     queryFn: () => testPlansApi.list(projectId),
   });
+  const modelQuery = useQuery({
+    queryKey: ['project', projectId, 'system-model'],
+    queryFn: () => systemModelApi.getLatest(projectId),
+  });
+  const { hasActiveTask } = useGenerationTasks(projectId, () => {
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'test-plans'] });
+  });
+  const createTask = useCreateGenerationTask(projectId);
+  const hasModel = Boolean(modelQuery.data?.model);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'test-plans'] });
@@ -100,6 +110,18 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
 
   return (
     <div>
+      <Space wrap style={{ marginBottom: 16 }}>
+        <Button
+          type="primary"
+          disabled={!canEdit || !hasModel || hasActiveTask}
+          loading={createTask.isPending}
+          onClick={() => createTask.mutate({ type: 'test_plan' })}
+        >
+          AI 生成测试计划
+        </Button>
+        {!hasModel && <Tag>请先在「接口列表」或「业务流」中导入 OpenAPI / 接入 Git 仓库</Tag>}
+        {hasActiveTask && <Tag color="processing">生成中...</Tag>}
+      </Space>
       <Table<TestPlan>
         rowKey="id"
         loading={plansQuery.isLoading}

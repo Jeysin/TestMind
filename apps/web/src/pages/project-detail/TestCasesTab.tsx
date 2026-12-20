@@ -18,9 +18,11 @@ import {
   assetsApi,
   type CaseDiffEntry,
   type CaseVersionSummary,
+  systemModelApi,
   type TestCase,
   testCasesApi,
 } from '@/services/api';
+import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
 const SCENARIO_COLORS: Record<string, string> = {
   positive: 'green',
@@ -105,6 +107,15 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
         ...(tagFilter ? { tag: tagFilter } : {}),
       }),
   });
+  const modelQuery = useQuery({
+    queryKey: ['project', projectId, 'system-model'],
+    queryFn: () => systemModelApi.getLatest(projectId),
+  });
+  const { hasActiveTask } = useGenerationTasks(projectId, () => {
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'test-cases'] });
+  });
+  const createTask = useCreateGenerationTask(projectId);
+  const hasModel = Boolean(modelQuery.data?.model);
 
   const detailQuery = useQuery({
     queryKey: ['project', projectId, 'test-cases', versionsCase?.id, 'detail'],
@@ -322,6 +333,13 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
         />
         <Button
           type="primary"
+          disabled={!canEdit || !hasModel || hasActiveTask}
+          loading={createTask.isPending}
+          onClick={() => createTask.mutate({ type: 'api_cases' })}
+        >
+          AI 生成接口用例
+        </Button>
+        <Button
           disabled={!canEdit}
           loading={bulkApproveMutation.isPending}
           onClick={() => bulkApproveMutation.mutate()}
@@ -334,7 +352,7 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
         <Button loading={exporting === 'yaml'} onClick={() => void handleExport('yaml')}>
           导出 YAML
         </Button>
-        <span style={{ color: 'rgba(0,0,0,0.45)' }}>共 {cases.length} 条</span>
+        <span style={{ color: 'var(--tm-text-tertiary)' }}>共 {cases.length} 条</span>
       </Space>
 
       <Table<TestCase>
@@ -435,7 +453,7 @@ export function TestCasesTab({ projectId, role }: { projectId: string; role: str
                   稳定 {Math.round((record.stabilityScore ?? 0) * 100)}% · 平均{' '}
                   {Math.round(record.avgDurationMs ?? 0)}ms
                 </div>
-                <div style={{ color: 'rgba(0,0,0,0.45)' }}>
+                <div style={{ color: 'var(--tm-text-tertiary)' }}>
                   最后验证：{formatTime(record.lastVerifiedAt)}
                 </div>
               </div>

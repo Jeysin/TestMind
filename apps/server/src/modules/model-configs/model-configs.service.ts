@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { MODEL_PROVIDERS, type ModelProvider, uuidv7 } from '@testmind/shared';
-import { and, eq } from 'drizzle-orm';
+import { asc, desc, eq } from 'drizzle-orm';
 import { notFound } from '../../common/errors';
 import { loadConfig } from '../../config';
 import { DbService } from '../../db/db.service';
@@ -9,7 +9,6 @@ import { maskSecret, SecretCipher } from '../../infra/crypto/secret-cipher';
 
 export interface ModelConfigView {
   id: string;
-  projectId: string;
   name: string;
   provider: ModelProvider;
   baseUrl: string;
@@ -36,7 +35,6 @@ export class ModelConfigsService {
     }
     return {
       id: row.id,
-      projectId: row.projectId,
       name: row.name,
       provider: row.provider as ModelProvider,
       baseUrl: row.baseUrl,
@@ -49,34 +47,30 @@ export class ModelConfigsService {
     };
   }
 
-  async list(projectId: string) {
+  async list() {
     const rows = await this.db.db
       .select()
       .from(modelConfigs)
-      .where(eq(modelConfigs.projectId, projectId));
+      .orderBy(desc(modelConfigs.isDefault), desc(modelConfigs.createdAt));
     return rows.map((row) => this.toView(row));
   }
 
-  async create(
-    projectId: string,
-    input: {
-      name: string;
-      provider: ModelProvider;
-      baseUrl: string;
-      model: string;
-      apiKey: string;
-      isDefault?: boolean;
-      enabled?: boolean;
-    },
-  ) {
+  async create(input: {
+    name: string;
+    provider: ModelProvider;
+    baseUrl: string;
+    model: string;
+    apiKey: string;
+    isDefault?: boolean;
+    enabled?: boolean;
+  }) {
     if (input.isDefault) {
-      await this.clearDefault(projectId);
+      await this.clearDefault();
     }
     const [created] = await this.db.db
       .insert(modelConfigs)
       .values({
         id: uuidv7(),
-        projectId,
         name: input.name,
         provider: input.provider,
         baseUrl: input.baseUrl,
@@ -90,7 +84,6 @@ export class ModelConfigsService {
   }
 
   async update(
-    projectId: string,
     id: string,
     input: {
       name?: string;
@@ -105,13 +98,13 @@ export class ModelConfigsService {
     const [existing] = await this.db.db
       .select()
       .from(modelConfigs)
-      .where(and(eq(modelConfigs.id, id), eq(modelConfigs.projectId, projectId)))
+      .where(eq(modelConfigs.id, id))
       .limit(1);
     if (!existing) {
       throw notFound('Model config not found');
     }
     if (input.isDefault) {
-      await this.clearDefault(projectId);
+      await this.clearDefault();
     }
     const [updated] = await this.db.db
       .update(modelConfigs)
@@ -132,11 +125,11 @@ export class ModelConfigsService {
     return this.toView(updated);
   }
 
-  async remove(projectId: string, id: string) {
+  async remove(id: string) {
     const [existing] = await this.db.db
       .select({ id: modelConfigs.id })
       .from(modelConfigs)
-      .where(and(eq(modelConfigs.id, id), eq(modelConfigs.projectId, projectId)))
+      .where(eq(modelConfigs.id, id))
       .limit(1);
     if (!existing) {
       throw notFound('Model config not found');
@@ -144,11 +137,21 @@ export class ModelConfigsService {
     await this.db.db.delete(modelConfigs).where(eq(modelConfigs.id, id));
   }
 
-  private async clearDefault(projectId: string) {
+  async getDefaultConfig() {
+    const [row] = await this.db.db
+      .select()
+      .from(modelConfigs)
+      .where(eq(modelConfigs.enabled, true))
+      .orderBy(desc(modelConfigs.isDefault), asc(modelConfigs.createdAt))
+      .limit(1);
+    return row ?? null;
+  }
+
+  private async clearDefault() {
     await this.db.db
       .update(modelConfigs)
       .set({ isDefault: false, updatedAt: new Date() })
-      .where(eq(modelConfigs.projectId, projectId));
+      .where(eq(modelConfigs.isDefault, true));
   }
 }
 

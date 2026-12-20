@@ -85,7 +85,7 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
         <Button type="primary" disabled={!canEdit} onClick={openCreate}>
           新建数据集
         </Button>
-        <span style={{ color: 'rgba(0,0,0,0.45)' }}>
+        <span style={{ color: 'var(--tm-text-tertiary)' }}>
           数据集行中的字段可在用例请求中通过 {'{{字段名}}'} 引用，每行迭代执行一次
         </span>
       </Space>
@@ -119,7 +119,7 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
                   ))}
                 </Space>
               ) : (
-                <span style={{ color: 'rgba(0,0,0,0.45)' }}>无字段</span>
+                <span style={{ color: 'var(--tm-text-tertiary)' }}>无字段</span>
               );
             },
           },

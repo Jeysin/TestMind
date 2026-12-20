@@ -4,7 +4,7 @@
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: linear-gradient(135deg, #eef4ff 0%, #ffffff 55%, #f6f9ff 100%);
+  background: var(--tm-auth-bg);
 }
 
 .card {
@@ -20,6 +20,6 @@
 
 .subtitle {
   text-align: center;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--tm-text-tertiary);
   margin-bottom: 24px;
 }

@@ -1,6 +1,5 @@
 import {
   boolean,
-  date,
   index,
   integer,
   jsonb,
@@ -62,11 +61,27 @@ export const apiTokens = pgTable(
   ],
 );
 
+export const modelConfigs = pgTable('model_configs', {
+  id: uuid('id').primaryKey(),
+  name: text('name').notNull(),
+  provider: text('provider').notNull(),
+  baseUrl: text('base_url').notNull(),
+  model: text('model').notNull(),
+  apiKeyEncrypted: text('api_key_encrypted').notNull(),
+  isDefault: boolean('is_default').notNull().default(false),
+  enabled: boolean('enabled').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const projects = pgTable('projects', {
   id: uuid('id').primaryKey(),
   name: text('name').notNull(),
   description: text('description').notNull().default(''),
-  status: text('status').notNull().default('active'),
+  repoUrl: text('repo_url').notNull().default(''),
+  modelConfigId: uuid('model_config_id').references(() => modelConfigs.id, {
+    onDelete: 'set null',
+  }),
   createdBy: uuid('created_by')
     .notNull()
     .references(() => users.id),
@@ -126,63 +141,6 @@ export const secrets = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index('secrets_project_id_idx').on(table.projectId)],
-);
-
-export const modelConfigs = pgTable(
-  'model_configs',
-  {
-    id: uuid('id').primaryKey(),
-    projectId: uuid('project_id')
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade' }),
-    name: text('name').notNull(),
-    provider: text('provider').notNull(),
-    baseUrl: text('base_url').notNull(),
-    model: text('model').notNull(),
-    apiKeyEncrypted: text('api_key_encrypted').notNull(),
-    isDefault: boolean('is_default').notNull().default(false),
-    enabled: boolean('enabled').notNull().default(true),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [index('model_configs_project_id_idx').on(table.projectId)],
-);
-
-export const iterations = pgTable(
-  'iterations',
-  {
-    id: uuid('id').primaryKey(),
-    projectId: uuid('project_id')
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade' }),
-    name: text('name').notNull(),
-    goal: text('goal').notNull().default(''),
-    status: text('status').notNull().default('planned'),
-    startAt: date('start_at'),
-    endAt: date('end_at'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [index('iterations_project_id_idx').on(table.projectId)],
-);
-
-export const requirements = pgTable(
-  'requirements',
-  {
-    id: uuid('id').primaryKey(),
-    projectId: uuid('project_id')
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade' }),
-    iterationId: uuid('iteration_id').references(() => iterations.id, { onDelete: 'set null' }),
-    title: text('title').notNull(),
-    description: text('description').notNull().default(''),
-    priority: text('priority').notNull().default('medium'),
-    status: text('status').notNull().default('open'),
-    linkedCaseIds: jsonb('linked_case_ids').$type<string[]>().notNull().default([]),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [index('requirements_project_id_idx').on(table.projectId)],
 );
 
 export const auditLogs = pgTable(

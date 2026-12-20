@@ -430,7 +430,7 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
         <Statistic title="未指派" value={stats?.unassigned ?? 0} />
         <Statistic title="曾复发" value={stats?.reopened ?? 0} />
         <div>
-          <div style={{ fontSize: 14, color: 'rgba(0,0,0,0.45)', marginBottom: 6 }}>
+          <div style={{ fontSize: 14, color: 'var(--tm-text-tertiary)', marginBottom: 6 }}>
             严重级别分布
           </div>
           <Space wrap size={4}>
@@ -502,7 +502,7 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
         <Button type="primary" disabled={!canEdit} onClick={openCreate}>
           新建缺陷
         </Button>
-        <span style={{ color: 'rgba(0,0,0,0.45)' }}>共 {defects.length} 条</span>
+        <span style={{ color: 'var(--tm-text-tertiary)' }}>共 {defects.length} 条</span>
       </Space>
 
       <Table<DefectItem>
@@ -567,7 +567,7 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
               record.assigneeName ? (
                 <span>{record.assigneeName}</span>
               ) : (
-                <span style={{ color: 'rgba(0,0,0,0.45)' }}>未指派</span>
+                <span style={{ color: 'var(--tm-text-tertiary)' }}>未指派</span>
               ),
           },
           {
@@ -599,12 +599,12 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
                   <Tag color={record.lastRegressionStatus === 'passed' ? 'green' : 'red'}>
                     {record.lastRegressionStatus === 'passed' ? '通过' : '失败'}
                   </Tag>
-                  <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.45)' }}>
+                  <div style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
                     {formatTime(record.lastRegressionAt)}
                   </div>
                 </div>
               ) : (
-                <span style={{ color: 'rgba(0,0,0,0.45)' }}>未回归</span>
+                <span style={{ color: 'var(--tm-text-tertiary)' }}>未回归</span>
               ),
           },
           {
@@ -870,7 +870,7 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
                       </pre>
                     </div>
                   </Space>
-                  <div style={{ marginTop: 8, fontSize: 12, color: 'rgba(0,0,0,0.45)' }}>
+                  <div style={{ marginTop: 8, fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
                     来源运行：{evidence.runName ?? evidence.runId ?? '-'} · 执行时间：
                     {formatTime(evidence.executedAt)} · 结果 ID：{evidence.resultId}
                     {evidence.artifacts?.snapshotKey
@@ -901,7 +901,7 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
                             <Tag color="blue">{record.method}</Tag>
                             {record.path}
                           </div>
-                          <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.65)' }}>
+                          <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                             {record.name} · {record.scenario}
                           </div>
                         </div>
@@ -957,7 +957,7 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
                           ) : null}
                         </div>
                       ) : (
-                        <span style={{ color: 'rgba(0,0,0,0.45)' }}>暂无执行记录</span>
+                        <span style={{ color: 'var(--tm-text-tertiary)' }}>暂无执行记录</span>
                       ),
                   },
                 ]}
@@ -982,7 +982,7 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
                     render: (_, record) => (
                       <div>
                         <div>{record.label || record.targetId}</div>
-                        <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.45)' }}>
+                        <div style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
                           {linkTargetSummary(record)}
                         </div>
                       </div>
@@ -1112,7 +1112,9 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
                         <span style={{ fontWeight: 600 }}>
                           {activity.actorName ?? activity.actorEmail ?? '系统'}
                         </span>
-                        <span style={{ marginLeft: 8, fontSize: 12, color: 'rgba(0,0,0,0.45)' }}>
+                        <span
+                          style={{ marginLeft: 8, fontSize: 12, color: 'var(--tm-text-tertiary)' }}
+                        >
                           {formatTime(activity.createdAt)}
                         </span>
                       </div>

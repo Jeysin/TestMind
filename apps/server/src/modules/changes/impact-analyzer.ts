@@ -12,12 +12,6 @@ export interface ImpactInputCase extends ImpactCaseLike {
   tags?: string[];
 }
 
-export interface TraceRequirement {
-  id: string;
-  title: string;
-  linkedCaseIds: string[];
-}
-
 export interface TraceFlow {
   name: string;
   endpointRefs: string[];
@@ -36,7 +30,6 @@ export interface ImpactItem {
   changeIds: string[];
   needsReview: boolean;
   flows: string[];
-  requirements: Array<{ id: string; title: string }>;
 }
 
 export interface ImpactAnalysisResult {
@@ -52,7 +45,6 @@ export interface ImpactAnalysisResult {
     needsReview: number;
     unaffected: number;
     flowsAffected: string[];
-    requirementsAffected: Array<{ id: string; title: string }>;
   };
   items: ImpactItem[];
 }
@@ -69,26 +61,16 @@ function flowsForEndpoint(flows: TraceFlow[], method: string, path: string): str
   return flows.filter((flow) => flow.endpointRefs.includes(ref)).map((flow) => flow.name);
 }
 
-function requirementsForCase(
-  requirements: TraceRequirement[],
-  caseId: string,
-): Array<{ id: string; title: string }> {
-  return requirements
-    .filter((requirement) => requirement.linkedCaseIds.includes(caseId))
-    .map((requirement) => ({ id: requirement.id, title: requirement.title }));
-}
-
 export function analyzeImpact(options: {
   cases: ImpactInputCase[];
   changes: OpenApiChange[];
   flows: TraceFlow[];
-  requirements: TraceRequirement[];
   degraded?: boolean;
   confidence?: number;
   suspectedEndpoints?: string[];
   degradedReason?: string;
 }): ImpactAnalysisResult {
-  const { cases, changes, flows, requirements } = options;
+  const { cases, changes, flows } = options;
   const degraded = Boolean(options.degraded);
   const confidence = options.confidence ?? (degraded ? 0.4 : 1);
   const items: ImpactItem[] = [];
@@ -96,7 +78,6 @@ export function analyzeImpact(options: {
   let willFail = 0;
   let assertionUpdate = 0;
   let needsReview = 0;
-  let unaffected = 0;
 
   for (const testCase of cases) {
     const result: CaseImpactResult = classifyCaseImpact(testCase, changes);
@@ -118,10 +99,7 @@ export function analyzeImpact(options: {
         changeIds: result.changeIds,
         needsReview: result.needsReview,
         flows: flowsForEndpoint(flows, testCase.method, testCase.path),
-        requirements: requirementsForCase(requirements, testCase.id),
       });
-    } else {
-      unaffected += 1;
     }
   }
 
@@ -141,7 +119,6 @@ export function analyzeImpact(options: {
       changeIds: gap.changeIds,
       needsReview: gap.needsReview,
       flows: flowsForEndpoint(flows, gap.method, gap.path),
-      requirements: [],
     });
   }
 
@@ -172,7 +149,6 @@ export function analyzeImpact(options: {
         changeIds: degradedChangeIds,
         needsReview: true,
         flows: flowsForEndpoint(flows, testCase.method, testCase.path),
-        requirements: requirementsForCase(requirements, testCase.id),
       });
     }
     if (matched === 0 && items.every((item) => item.category === 'coverage_gap')) {
@@ -190,7 +166,6 @@ export function analyzeImpact(options: {
         changeIds: degradedChangeIds,
         needsReview: true,
         flows: [],
-        requirements: [],
       });
     }
   }
@@ -201,10 +176,6 @@ export function analyzeImpact(options: {
   );
 
   const flowsAffected = [...new Set(items.flatMap((item) => item.flows))];
-  const requirementMap = new Map<string, { id: string; title: string }>();
-  for (const item of items) {
-    for (const requirement of item.requirements) requirementMap.set(requirement.id, requirement);
-  }
   const affectedCount = affectedCaseIds.size;
   return {
     analyzedAt: new Date().toISOString(),
@@ -219,7 +190,6 @@ export function analyzeImpact(options: {
       needsReview,
       unaffected: Math.max(0, cases.length - affectedCount),
       flowsAffected,
-      requirementsAffected: [...requirementMap.values()],
     },
     items,
   };

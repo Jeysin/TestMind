@@ -121,7 +121,15 @@ interface GitFormValues {
   branch?: string;
 }
 
-export function ChangesTab({ projectId, role }: { projectId: string; role: string }) {
+export function ChangesPanel({
+  projectId,
+  role,
+  defaultRepoUrl,
+}: {
+  projectId: string;
+  role: string;
+  defaultRepoUrl?: string;
+}) {
   const queryClient = useQueryClient();
   const canEdit = role === 'owner' || role === 'admin' || role === 'member';
   const canManage = role === 'owner' || role === 'admin';
@@ -168,6 +176,8 @@ export function ChangesTab({ projectId, role }: { projectId: string; role: strin
 
   const refreshEvents = () => {
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'change-events'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
+    queryClient.invalidateQueries({ queryKey: ['projects'] });
   };
 
   const openapiMutation = useMutation({
@@ -229,8 +239,8 @@ export function ChangesTab({ projectId, role }: { projectId: string; role: strin
     onSuccess: (result) => {
       message.success(
         result.alreadyApplied
-          ? `该事件已应用为系统画像 v${result.model.version}`
-          : `已应用为系统画像 v${result.model.version}`,
+          ? `该事件已应用为接口模型 v${result.model.version}`
+          : `已应用为接口模型 v${result.model.version}`,
       );
       refreshEvents();
       queryClient.invalidateQueries({ queryKey: ['project', projectId, 'system-model'] });
@@ -300,7 +310,13 @@ export function ChangesTab({ projectId, role }: { projectId: string; role: strin
         <Button type="primary" disabled={!canEdit} onClick={() => setSyncMode('openapi')}>
           同步 OpenAPI 变更
         </Button>
-        <Button disabled={!canEdit} onClick={() => setSyncMode('git')}>
+        <Button
+          disabled={!canEdit}
+          onClick={() => {
+            gitForm.setFieldsValue({ repoUrl: defaultRepoUrl ?? '' });
+            setSyncMode('git');
+          }}
+        >
           检测代码变更
         </Button>
         <Button
@@ -333,7 +349,7 @@ export function ChangesTab({ projectId, role }: { projectId: string; role: strin
             { value: 'git', label: 'Git 代码' },
           ]}
         />
-        <span style={{ color: 'rgba(0,0,0,0.45)' }}>共 {events.length} 条变更事件</span>
+        <span style={{ color: 'var(--tm-text-tertiary)' }}>共 {events.length} 条变更事件</span>
       </Space>
 
       <Table<ChangeEvent>
@@ -348,7 +364,9 @@ export function ChangesTab({ projectId, role }: { projectId: string; role: strin
             render: (_, record) => (
               <div>
                 <div style={{ fontWeight: 600 }}>{record.title}</div>
-                <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>{record.summary}</div>
+                <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
+                  {record.summary}
+                </div>
               </div>
             ),
           },
@@ -358,7 +376,7 @@ export function ChangesTab({ projectId, role }: { projectId: string; role: strin
             render: (_, record) => (
               <div>
                 <Tag color={record.source === 'git' ? 'purple' : 'blue'}>{record.source}</Tag>
-                <span style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+                <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                   {record.provider} · {record.eventType}
                 </span>
               </div>
@@ -465,7 +483,7 @@ export function ChangesTab({ projectId, role }: { projectId: string; role: strin
                     loading={applyMutation.isPending}
                     onClick={() => applyMutation.mutate(detail.id)}
                   >
-                    应用为新系统画像版本
+                    应用为新接口模型版本
                   </Button>
                 )}
               {canEdit && (
@@ -547,7 +565,7 @@ export function ChangesTab({ projectId, role }: { projectId: string; role: strin
               </Descriptions.Item>
               <Descriptions.Item label="应用状态" span={2}>
                 {detail.appliedModelId ? (
-                  <Tag color="purple">已应用为系统画像（{detail.appliedModelId}）</Tag>
+                  <Tag color="purple">已应用为接口模型（{detail.appliedModelId}）</Tag>
                 ) : (
                   '未应用'
                 )}
@@ -640,18 +658,6 @@ export function ChangesTab({ projectId, role }: { projectId: string; role: strin
                   </Space>
                 </div>
               )}
-              {(detail.impact?.summary?.requirementsAffected?.length ?? 0) > 0 && (
-                <div style={{ marginBottom: 6 }}>
-                  <Typography.Text type="secondary">受影响需求：</Typography.Text>
-                  <Space wrap size={4}>
-                    {detail.impact.summary.requirementsAffected.map((req) => (
-                      <Tag key={req.id} color="cyan">
-                        {req.title}
-                      </Tag>
-                    ))}
-                  </Space>
-                </div>
-              )}
               <Table<ImpactItemView>
                 rowKey={(record) =>
                   `${record.caseId ?? 'gap'}-${record.method}-${record.path}-${record.category}`
@@ -680,7 +686,7 @@ export function ChangesTab({ projectId, role }: { projectId: string; role: strin
                           {record.method && <Tag color="blue">{record.method}</Tag>}
                           {record.path}
                         </div>
-                        <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.65)' }}>
+                        <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                           {record.caseName}
                           {record.caseVersion != null ? ` · v${record.caseVersion}` : ''}
                           {record.scenario ? ` · ${record.scenario}` : ''}
@@ -705,16 +711,15 @@ export function ChangesTab({ projectId, role }: { projectId: string; role: strin
                     width: 180,
                     render: (_, record) => (
                       <Space wrap size={2}>
-                        {record.flows.map((flow) => (
-                          <Tag key={flow} color="blue">
-                            {flow}
-                          </Tag>
-                        ))}
-                        {record.requirements.map((req) => (
-                          <Tag key={req.id} color="cyan">
-                            {req.title}
-                          </Tag>
-                        ))}
+                        {record.flows.length === 0 ? (
+                          <span style={{ color: 'var(--tm-text-tertiary)' }}>-</span>
+                        ) : (
+                          record.flows.map((flow) => (
+                            <Tag key={flow} color="blue">
+                              {flow}
+                            </Tag>
+                          ))
+                        )}
                       </Space>
                     ),
                   },
@@ -744,10 +749,10 @@ export function ChangesTab({ projectId, role }: { projectId: string; role: strin
                     render: (_, record) => (
                       <div>
                         <div style={{ fontWeight: 600 }}>{record.title}</div>
-                        <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+                        <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                           {record.rationale}
                         </div>
-                        <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.45)' }}>
+                        <div style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
                           来源：{record.provider}/{record.model} · {record.promptVersion}
                         </div>
                       </div>
@@ -844,7 +849,7 @@ export function ChangesTab({ projectId, role }: { projectId: string; role: strin
             <Input placeholder="如 todo-api-v2.yaml" />
           </Form.Item>
           <Form.Item name="apply" valuePropName="checked">
-            <Checkbox>分析完成后同时应用为新系统画像版本</Checkbox>
+            <Checkbox>分析完成后同时应用为新接口模型版本</Checkbox>
           </Form.Item>
         </Form>
       </Modal>

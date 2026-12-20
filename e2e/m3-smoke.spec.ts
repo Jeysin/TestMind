@@ -2,7 +2,20 @@ import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
+
+async function openProjectTab(page: Page, name: string) {
+  await expect(page.locator('.ant-tabs-tab').first()).toBeVisible({ timeout: 15000 });
+  const tab = page.getByRole('tab', { name });
+  if (await tab.isVisible().catch(() => false)) {
+    await tab.click();
+    return;
+  }
+  await page.locator('.ant-tabs-nav-more').first().click();
+  const moreItem = page.locator('.ant-tabs-dropdown-menu-item', { hasText: name });
+  await moreItem.waitFor({ state: 'visible', timeout: 5000 });
+  await moreItem.click();
+}
 
 const API = 'http://127.0.0.1:3000/api';
 const ADMIN_EMAIL = process.env.TESTMIND_ADMIN_EMAIL ?? 'admin@example.com';
@@ -150,7 +163,7 @@ test('M3 UI: asset versions, suites, runs/reports and share page', async ({ page
   await page.goto(`/projects/${projectId}`);
 
   // Test cases tab: search, export, version history and edit -> v2
-  await page.getByRole('tab', { name: '接口用例' }).click();
+  await openProjectTab(page, '接口用例');
   await expect(page.getByText(`共 ${cases.length} 条`)).toBeVisible({ timeout: 15000 });
   await expect(page.getByRole('button', { name: '导出 JSON' })).toBeVisible();
 
@@ -194,7 +207,7 @@ test('M3 UI: asset versions, suites, runs/reports and share page', async ({ page
   await expect(page.getByText(`共 ${cases.length} 条`)).toBeVisible();
 
   // Suites tab: run the suite against the local mock API
-  await page.getByRole('tab', { name: '测试套件' }).click();
+  await openProjectTab(page, '测试套件');
   await expect(page.getByText('e2e-smoke-suite')).toBeVisible();
   await page.getByRole('button', { name: '运行' }).click();
   await expect(page.locator('.ant-modal-title', { hasText: '运行套件' })).toBeVisible();
@@ -203,10 +216,10 @@ test('M3 UI: asset versions, suites, runs/reports and share page', async ({ page
   await expect(page.locator('.ant-modal-title', { hasText: '运行套件' })).toHaveCount(0);
 
   // Runs tab: wait for success and open the report
-  const runsTab = page.getByRole('tab', { name: '运行报告' });
-  await runsTab.click();
-  await expect(runsTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByText('成功').first()).toBeVisible({ timeout: 30000 });
+  await openProjectTab(page, '测试报告');
+  await expect(
+    page.locator('[role="tabpanel"]:visible').getByText('成功').first(),
+  ).toBeVisible({ timeout: 30000 });
   await page.getByRole('button', { name: '查看报告' }).first().click();
   await expect(page.getByText(/运行报告 —/)).toBeVisible();
   await expect(page.getByText('通过率').first()).toBeVisible();
@@ -229,7 +242,7 @@ test('M3 UI: asset versions, suites, runs/reports and share page', async ({ page
 
   // Data sets tab: create a dataset through the UI
   await page.goto(`/projects/${projectId}`);
-  await page.getByRole('tab', { name: '测试数据' }).click();
+  await openProjectTab(page, '测试数据');
   await page.getByRole('button', { name: '新建数据集' }).click();
   await page.getByLabel('名称').fill('e2e-dataset');
   await page.getByLabel('数据行（JSON 对象数组）').fill('[{"statusFilter":"open"}]');

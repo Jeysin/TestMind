@@ -252,7 +252,7 @@ export async function executeElectronCase(
       args: buildElectronArgs(appPath, options, variables),
       cwd,
       env: buildElectronEnv(options, variables),
-      timeout: Math.min(caseTimeoutMs, 30_000),
+      timeout: Math.min(caseTimeoutMs, 60_000),
       ...(options.recordVideo
         ? { recordVideo: { dir: videoDir, size: { width: 1280, height: 800 } } }
         : {}),
@@ -266,7 +266,7 @@ export async function executeElectronCase(
         tracePath = undefined;
       }
     }
-    firstPage = await electronApp.firstWindow({ timeout: Math.min(caseTimeoutMs, 30_000) });
+    firstPage = await electronApp.firstWindow({ timeout: Math.min(caseTimeoutMs, 60_000) });
     await firstPage.waitForLoadState('domcontentloaded').catch(() => undefined);
     firstPage.setDefaultTimeout(stepTimeoutMs);
 

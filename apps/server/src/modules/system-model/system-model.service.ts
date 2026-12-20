@@ -13,7 +13,7 @@ import { uuidv7 } from '@testmind/shared';
 import { desc, eq, sql } from 'drizzle-orm';
 import { AppError, notFound } from '../../common/errors';
 import { DbService } from '../../db/db.service';
-import { apiEndpoints, businessFlows, systemModels } from '../../db/schema';
+import { apiEndpoints, businessFlows, projects, systemModels } from '../../db/schema';
 import { buildFlowsFromEndpoints, parseRoutesFromFiles, type RepoFile } from './git-parser';
 
 export interface SystemModelDetail {
@@ -179,7 +179,7 @@ export class SystemModelService {
           ?.replace(/\.git$/, '') ?? 'repository';
       const summary = `${repoName}（${input.branch ?? 'default'}@${commit}）：${endpoints.length} 个接口，${flows.length} 条业务流（高风险 ${riskProfile.high}，中风险 ${riskProfile.medium}，低风险 ${riskProfile.low}）`;
 
-      return this.saveModel(projectId, userId, {
+      const model = await this.saveModel(projectId, userId, {
         title: repoName,
         apiVersion: commit,
         summary,
@@ -190,6 +190,11 @@ export class SystemModelService {
         endpoints,
         flows,
       });
+      await this.db.db
+        .update(projects)
+        .set({ repoUrl: input.repoUrl.trim(), updatedAt: new Date() })
+        .where(eq(projects.id, projectId));
+      return model;
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }

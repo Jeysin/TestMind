@@ -1,27 +1,51 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { useQuery } from '@tanstack/react-query';
-import { history, useParams } from '@umijs/max';
-import { Button, Result, Spin, Tabs, Tag } from 'antd';
+import { history, useLocation, useParams } from '@umijs/max';
+import { Button, Result, Space, Spin, Tabs, Tag } from 'antd';
+import { useState } from 'react';
+import { ProjectSyncTag } from '@/components/ProjectSyncTag';
 import { projectsApi } from '@/services/api';
 import { AuditTab } from './AuditTab';
-import { ChangesTab } from './ChangesTab';
 import { DataSetsTab } from './DataSetsTab';
 import { DefectsTab } from './DefectsTab';
-import { EnvironmentSecretsTab } from './EnvironmentSecretsTab';
-import { MembersTab } from './MembersTab';
-import { ModelConfigsTab } from './ModelConfigsTab';
+import { EndpointsTab } from './EndpointsTab';
+import { FlowsTab } from './FlowsTab';
 import { OverviewTab } from './OverviewTab';
 import { PerfTab } from './PerfTab';
-import { PlanningTab } from './PlanningTab';
 import { RunsTab } from './RunsTab';
 import { SuitesTab } from './SuitesTab';
-import { SystemModelTab } from './SystemModelTab';
 import { TestCasesTab } from './TestCasesTab';
 import { TestPlansTab } from './TestPlansTab';
 import { UiTab } from './UiTab';
 
+const TAB_KEYS = [
+  'overview',
+  'flows',
+  'endpoints',
+  'test-plans',
+  'test-cases',
+  'suites',
+  'data-sets',
+  'perf',
+  'ui',
+  'runs',
+  'defects',
+  'audit',
+] as const;
+
+type TabKey = (typeof TAB_KEYS)[number];
+
+function resolveTab(value: string | null): TabKey {
+  return value && (TAB_KEYS as readonly string[]).includes(value) ? (value as TabKey) : 'overview';
+}
+
 export default function ProjectDetailPage() {
   const { projectId } = useParams<{ projectId: string }>();
+  const location = useLocation();
+  const [activeKey, setActiveKey] = useState<TabKey>(() =>
+    resolveTab(new URLSearchParams(location.search).get('tab')),
+  );
+
   const overviewQuery = useQuery({
     queryKey: ['project', projectId, 'overview'],
     queryFn: () => projectsApi.overview(projectId as string),
@@ -61,44 +85,58 @@ export default function ProjectDetailPage() {
   const project = overview.project;
   const role = overview.role ?? 'viewer';
 
+  const navigateTab = (key: string) => {
+    const next = resolveTab(key);
+    setActiveKey(next);
+    history.replace(`/projects/${projectId}${next === 'overview' ? '' : `?tab=${next}`}`);
+  };
+
   return (
     <PageContainer
       title={project.name}
       subTitle={project.description}
       onBack={() => history.push('/projects')}
       tags={
-        <Tag color={project.status === 'active' ? 'green' : 'default'}>
-          {project.status === 'active' ? '进行中' : '已归档'}
-        </Tag>
+        <Space size={6} wrap>
+          <ProjectSyncTag status={overview.sync.status} sync={overview.sync} />
+          <Tag>
+            {(
+              { owner: '所有者', admin: '管理员', member: '成员', viewer: '查看者' } as Record<
+                string,
+                string
+              >
+            )[role] ?? role}
+          </Tag>
+        </Space>
       }
     >
       <Tabs
-        defaultActiveKey="overview"
+        activeKey={activeKey}
+        onChange={navigateTab}
         items={[
           {
             key: 'overview',
             label: '概览',
-            children: <OverviewTab projectId={projectId} role={role} overview={overview} />,
+            children: (
+              <OverviewTab
+                projectId={projectId}
+                role={role}
+                overview={overview}
+                onNavigateTab={navigateTab}
+              />
+            ),
           },
           {
-            key: 'members',
-            label: '成员',
-            children: <MembersTab projectId={projectId} role={role} />,
+            key: 'flows',
+            label: '业务流',
+            children: <FlowsTab projectId={projectId} role={role} onNavigateTab={navigateTab} />,
           },
           {
-            key: 'environment',
-            label: '环境与密钥',
-            children: <EnvironmentSecretsTab projectId={projectId} role={role} />,
-          },
-          {
-            key: 'planning',
-            label: '需求与迭代',
-            children: <PlanningTab projectId={projectId} role={role} />,
-          },
-          {
-            key: 'system-model',
-            label: '系统画像',
-            children: <SystemModelTab projectId={projectId} role={role} />,
+            key: 'endpoints',
+            label: '接口列表',
+            children: (
+              <EndpointsTab projectId={projectId} role={role} onNavigateTab={navigateTab} />
+            ),
           },
           {
             key: 'test-plans',
@@ -121,21 +159,6 @@ export default function ProjectDetailPage() {
             children: <DataSetsTab projectId={projectId} role={role} />,
           },
           {
-            key: 'runs',
-            label: '运行报告',
-            children: <RunsTab projectId={projectId} role={role} />,
-          },
-          {
-            key: 'defects',
-            label: '缺陷管理',
-            children: <DefectsTab projectId={projectId} role={role} />,
-          },
-          {
-            key: 'changes',
-            label: '变更同步',
-            children: <ChangesTab projectId={projectId} role={role} />,
-          },
-          {
             key: 'perf',
             label: '性能测试',
             children: <PerfTab projectId={projectId} role={role} />,
@@ -146,9 +169,14 @@ export default function ProjectDetailPage() {
             children: <UiTab projectId={projectId} role={role} />,
           },
           {
-            key: 'models',
-            label: '模型配置',
-            children: <ModelConfigsTab projectId={projectId} role={role} />,
+            key: 'runs',
+            label: '测试报告',
+            children: <RunsTab projectId={projectId} role={role} />,
+          },
+          {
+            key: 'defects',
+            label: '缺陷管理',
+            children: <DefectsTab projectId={projectId} role={role} />,
           },
           {
             key: 'audit',

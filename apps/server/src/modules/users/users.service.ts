@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { uuidv7 } from '@testmind/shared';
-import { eq } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import { conflict } from '../../common/errors';
 import { DbService } from '../../db/db.service';
-import { users } from '../../db/schema';
+import { projectMembers, users } from '../../db/schema';
 import { TokenService } from '../auth/token.service';
 
 @Injectable()
@@ -14,7 +14,7 @@ export class UsersService {
   ) {}
 
   async list() {
-    return this.db.db
+    const rows = await this.db.db
       .select({
         id: users.id,
         email: users.email,
@@ -22,7 +22,17 @@ export class UsersService {
         role: users.role,
         createdAt: users.createdAt,
       })
-      .from(users);
+      .from(users)
+      .orderBy(users.createdAt);
+    const memberships = await this.db.db
+      .select({ userId: projectMembers.userId, value: count() })
+      .from(projectMembers)
+      .groupBy(projectMembers.userId);
+    const countByUser = new Map(memberships.map((item) => [item.userId, Number(item.value ?? 0)]));
+    return rows.map((row) => ({
+      ...row,
+      projectCount: countByUser.get(row.id) ?? 0,
+    }));
   }
 
   async findByEmail(email: string) {

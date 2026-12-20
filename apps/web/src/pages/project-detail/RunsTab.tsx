@@ -159,7 +159,7 @@ function ResultDetail({
         </div>
       </Space>
       {result.artifacts?.snapshotKey ? (
-        <div style={{ marginTop: 8, fontSize: 12, color: 'rgba(0,0,0,0.45)' }}>
+        <div style={{ marginTop: 8, fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
           Artifact: {String(result.artifacts.snapshotKey)}
         </div>
       ) : null}
@@ -322,7 +322,7 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
           }))}
         />
         <Button onClick={() => refresh()}>刷新</Button>
-        <span style={{ color: 'rgba(0,0,0,0.45)' }}>
+        <span style={{ color: 'var(--tm-text-tertiary)' }}>
           运行由套件或临时用例触发，进行中会自动刷新进度
         </span>
       </Space>
@@ -368,7 +368,7 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                           : 'active'
                     }
                   />
-                  <span style={{ fontSize: 12, color: 'rgba(0,0,0,0.55)' }}>
+                  <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                     {stats.completed ?? 0}/{stats.total ?? record.caseIds.length}
                   </span>
                 </div>
@@ -602,7 +602,7 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                         <Tag color="blue">{record.method}</Tag>
                         {record.path}
                       </div>
-                      <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.65)' }}>
+                      <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                         {record.caseName} · {record.scenario} · v{record.caseVersion}
                       </div>
                     </div>

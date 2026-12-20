@@ -1,9 +1,9 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { MODEL_PROVIDERS } from '@testmind/shared';
+import { MODEL_PROVIDERS, type UserSummary } from '@testmind/shared';
 import { z } from 'zod';
-import { RequireRole } from '../../common/auth.decorators';
-import { ProjectRoleGuard } from '../../common/project-role.guard';
+import { CurrentUser } from '../../common/auth.decorators';
+import { forbidden } from '../../common/errors';
 import { parseInput } from '../../common/validation';
 import { ModelConfigsService } from './model-configs.service';
 
@@ -29,38 +29,38 @@ const updateSchema = z.object({
   enabled: z.boolean().optional(),
 });
 
+function assertInstanceAdmin(user: UserSummary) {
+  if (user.role !== 'admin') {
+    throw forbidden('仅实例管理员可在设置中管理模型配置');
+  }
+}
+
 @ApiTags('model-configs')
-@Controller('projects/:projectId/model-configs')
-@UseGuards(ProjectRoleGuard)
+@Controller('model-configs')
 export class ModelConfigsController {
   constructor(private readonly modelConfigs: ModelConfigsService) {}
 
   @Get()
-  @RequireRole('member')
-  async list(@Param('projectId') projectId: string) {
-    return { items: await this.modelConfigs.list(projectId) };
+  async list() {
+    return { items: await this.modelConfigs.list() };
   }
 
   @Post()
-  @RequireRole('admin')
-  async create(@Param('projectId') projectId: string, @Body() body: unknown) {
-    return this.modelConfigs.create(projectId, parseInput(createSchema, body));
+  async create(@CurrentUser() user: UserSummary, @Body() body: unknown) {
+    assertInstanceAdmin(user);
+    return this.modelConfigs.create(parseInput(createSchema, body));
   }
 
   @Patch(':id')
-  @RequireRole('admin')
-  async update(
-    @Param('projectId') projectId: string,
-    @Param('id') id: string,
-    @Body() body: unknown,
-  ) {
-    return this.modelConfigs.update(projectId, id, parseInput(updateSchema, body));
+  async update(@Param('id') id: string, @CurrentUser() user: UserSummary, @Body() body: unknown) {
+    assertInstanceAdmin(user);
+    return this.modelConfigs.update(id, parseInput(updateSchema, body));
   }
 
   @Delete(':id')
-  @RequireRole('admin')
-  async remove(@Param('projectId') projectId: string, @Param('id') id: string) {
-    await this.modelConfigs.remove(projectId, id);
+  async remove(@Param('id') id: string, @CurrentUser() user: UserSummary) {
+    assertInstanceAdmin(user);
+    await this.modelConfigs.remove(id);
     return { ok: true };
   }
 }

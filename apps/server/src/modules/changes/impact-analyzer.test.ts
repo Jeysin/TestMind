@@ -76,11 +76,9 @@ const flows = [
   { name: 'stats', endpointRefs: ['GET /todos/stats'] },
 ];
 
-const requirements = [{ id: 'req-1', title: 'Todo CRUD', linkedCaseIds: ['case-1', 'case-2'] }];
-
 describe('impact analyzer', () => {
-  it('classifies affected cases, coverage gaps and traceability', () => {
-    const result = analyzeImpact({ cases, changes, flows, requirements });
+  it('classifies affected cases, coverage gaps and business flow traceability', () => {
+    const result = analyzeImpact({ cases, changes, flows });
     expect(result.degraded).toBe(false);
     expect(result.summary.totalCases).toBe(3);
     expect(result.summary.affectedCases).toBe(2);
@@ -88,13 +86,11 @@ describe('impact analyzer', () => {
     expect(result.summary.coverageGap).toBe(1);
     expect(result.summary.unaffected).toBe(1);
     expect(result.summary.flowsAffected).toEqual(expect.arrayContaining(['todos', 'stats']));
-    expect(result.summary.requirementsAffected.map((item) => item.id)).toEqual(['req-1']);
 
     const deleteItem = result.items.find((item) => item.caseId === 'case-1');
     expect(deleteItem?.category).toBe('will_fail');
     expect(deleteItem?.caseVersion).toBe(2);
     expect(deleteItem?.flows).toContain('todos');
-    expect(deleteItem?.requirements.map((item) => item.id)).toEqual(['req-1']);
 
     const gapItem = result.items.find((item) => item.category === 'coverage_gap');
     expect(gapItem?.caseId).toBeNull();
@@ -118,7 +114,6 @@ describe('impact analyzer', () => {
       cases: [cases[1]],
       changes: degradedChanges,
       flows,
-      requirements,
       degraded: true,
       confidence: 0.4,
       suspectedEndpoints: ['POST /todos'],
@@ -148,7 +143,6 @@ describe('impact analyzer', () => {
         },
       ],
       flows: [],
-      requirements: [],
       degraded: true,
       confidence: 0.3,
       suspectedEndpoints: [],

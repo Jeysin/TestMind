@@ -40,15 +40,6 @@ export function roleAtLeast(actual: ProjectRole, required: ProjectRole): boolean
 export const MODEL_PROVIDERS = ['openai-compatible', 'anthropic', 'deepseek', 'qwen'] as const;
 export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
 
-export const REQUIREMENT_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
-export type RequirementPriority = (typeof REQUIREMENT_PRIORITIES)[number];
-
-export const REQUIREMENT_STATUSES = ['open', 'in_progress', 'done', 'cancelled'] as const;
-export type RequirementStatus = (typeof REQUIREMENT_STATUSES)[number];
-
-export const ITERATION_STATUSES = ['planned', 'active', 'completed'] as const;
-export type IterationStatus = (typeof ITERATION_STATUSES)[number];
-
 export const ERROR_CODES = {
   VALIDATION_ERROR: 'VALIDATION_ERROR',
   AUTH_REQUIRED: 'AUTH_REQUIRED',
