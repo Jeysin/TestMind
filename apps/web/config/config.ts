@@ -13,18 +13,21 @@ export default defineConfig({
     { path: '/share/runs/:token', component: '@/pages/share-runs', layout: false },
     {
       name: '项目管理',
+      icon: 'project',
       path: '/projects',
       component: '@/pages/projects',
       wrappers: ['@/components/AuthGuard'],
     },
     {
       name: '成员管理',
+      icon: 'team',
       path: '/members',
       component: '@/pages/members',
       wrappers: ['@/components/AuthGuard'],
     },
     {
       name: '设置',
+      icon: 'setting',
       path: '/settings',
       component: '@/pages/settings',
       wrappers: ['@/components/AuthGuard'],
@@ -45,5 +48,6 @@ export default defineConfig({
   },
   npmClient: 'pnpm',
   title: 'TestMind',
+  favicons: ['/favicon.svg'],
   esbuildMinifyIIFE: true,
 });

@@ -1,17 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from '@umijs/max';
-import {
-  Alert,
-  Button,
-  Card,
-  Descriptions,
-  Result,
-  Space,
-  Spin,
-  Table,
-  Tag,
-  Typography,
-} from 'antd';
+import { Alert, Button, Card, Descriptions, Result, Space, Spin, Table, Tag } from 'antd';
+import { BrandLockup } from '@/components/BrandLogo';
 import { DEFECT_SEVERITY_META, DEFECT_STATUS_META } from '@/constants/defects';
 import type {
   AssertionResultView,
@@ -22,6 +12,7 @@ import type {
   RunResult,
 } from '@/services/api';
 import { apiRequest } from '@/services/http';
+import styles from './share.module.css';
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
   queued: { label: '排队中', color: 'blue' },
@@ -156,20 +147,30 @@ export default function ShareRunPage() {
   };
 
   return (
-    <div style={{ maxWidth: 1200, margin: '0 auto', padding: '32px 24px' }}>
-      <Space style={{ marginBottom: 16, width: '100%', justifyContent: 'space-between' }} wrap>
-        <div>
-          <Typography.Title level={3} style={{ margin: 0 }}>
-            TestMind 运行报告
-          </Typography.Title>
-          <Typography.Text type="secondary">
-            {report.run.name} · 只读分享 · 生成于 {formatTime(report.generatedAt)}
-          </Typography.Text>
+    <div className={styles.page}>
+      <header className={styles.hero}>
+        <div className={styles.heroContent}>
+          <BrandLockup subtitle="SHARED RUN REPORT" />
+          <div className={styles.heroTop}>
+            <div>
+              <div className={styles.eyebrow}>SHARED RUN REPORT · 只读分享</div>
+              <h1 className={styles.title}>TestMind 运行报告</h1>
+              <p className={styles.subtitle}>
+                {report.run.name} · 只读分享 · 生成于 {formatTime(report.generatedAt)}
+              </p>
+            </div>
+            <div className={styles.heroStats}>
+              <Tag color={statusMeta.color}>{statusMeta.label}</Tag>
+              <span className={styles.passRate}>
+                {Math.round((report.summary.passRate ?? 0) * 100)}%<small>通过率</small>
+              </span>
+              <Button onClick={() => window.location.reload()}>刷新</Button>
+            </div>
+          </div>
         </div>
-        <Button onClick={() => window.location.reload()}>刷新</Button>
-      </Space>
+      </header>
 
-      <Card style={{ marginBottom: 16 }}>
+      <Card>
         <Descriptions size="small" column={3}>
           <Descriptions.Item label="状态">
             <Tag color={statusMeta.color}>{statusMeta.label}</Tag>
@@ -200,7 +201,6 @@ export default function ShareRunPage() {
         <Alert
           type="error"
           showIcon
-          style={{ marginBottom: 16 }}
           message="失败原因汇总"
           description={
             <Space wrap>
@@ -218,7 +218,6 @@ export default function ShareRunPage() {
         <Card
           size="small"
           title={`关联缺陷（共 ${report.defects.total} · 未关闭 ${report.defects.open} · 已关闭 ${report.defects.closed}）`}
-          style={{ marginBottom: 16 }}
         >
           <Table<DefectReportItem>
             rowKey="id"
@@ -291,10 +290,11 @@ export default function ShareRunPage() {
               title: '失败原因',
               width: 280,
               render: (_, record) => {
-                if (record.error) return <span style={{ color: '#cf1322' }}>{record.error}</span>;
+                if (record.error)
+                  return <span style={{ color: 'var(--tm-danger)' }}>{record.error}</span>;
                 if (record.failedAssertions.length === 0) return '-';
                 return (
-                  <span style={{ color: '#cf1322', fontSize: 12 }}>
+                  <span style={{ color: 'var(--tm-danger)', fontSize: 12 }}>
                     {record.failedAssertions
                       .map((item) => item.message ?? `${item.type} 断言失败`)
                       .join('; ')}

@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { App as AntdApp, theme as antdTheme, ConfigProvider } from 'antd';
+import { history } from '@umijs/max';
+import { App as AntdApp, theme as antdTheme, ConfigProvider, type ThemeConfig } from 'antd';
 import type { ReactNode } from 'react';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
+import { BrandLockup } from '@/components/BrandLogo';
 import { LayoutRight } from '@/components/LayoutRight';
 import { ThemeModeProvider, useThemeMode } from '@/theme';
 import './global.css';
@@ -16,18 +18,152 @@ const queryClient = new QueryClient({
   },
 });
 
+const fontFamily =
+  "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif";
+
+const sharedComponents: ThemeConfig['components'] = {
+  Button: {
+    fontWeight: 500,
+    paddingInline: 16,
+  },
+  Table: {
+    headerBg: 'transparent',
+    headerSplitColor: 'transparent',
+    cellPaddingBlock: 14,
+    cellPaddingInline: 16,
+    cellPaddingBlockSM: 10,
+    cellPaddingInlineSM: 12,
+  },
+  Modal: {
+    titleFontSize: 16,
+    borderRadiusLG: 20,
+  },
+  Input: {
+    paddingBlock: 7,
+    paddingInline: 12,
+  },
+  Select: {
+    optionSelectedBg: 'rgba(47, 98, 255, 0.10)',
+  },
+  InputNumber: {
+    paddingBlock: 7,
+    paddingInline: 12,
+  },
+};
+
+const lightTheme: ThemeConfig = {
+  algorithm: antdTheme.defaultAlgorithm,
+  token: {
+    colorPrimary: '#2f62ff',
+    colorInfo: '#2f62ff',
+    colorLink: '#2f62ff',
+    colorSuccess: '#0fa47a',
+    colorWarning: '#e08a0b',
+    colorError: '#e5484d',
+    borderRadius: 10,
+    borderRadiusLG: 16,
+    borderRadiusSM: 8,
+    controlHeight: 36,
+    controlHeightLG: 42,
+    controlHeightSM: 28,
+    fontFamily,
+    fontSize: 14,
+    colorBgLayout: '#f3f5fb',
+    colorBgContainer: '#ffffff',
+    colorBgElevated: '#ffffff',
+    colorText: '#0b1226',
+    colorTextSecondary: '#4f5b76',
+    colorTextTertiary: '#8591aa',
+    colorTextQuaternary: '#b4bdd0',
+    colorBorder: '#dde3ef',
+    colorBorderSecondary: '#e8edf6',
+    colorFillAlter: '#f5f7fc',
+    colorFillSecondary: 'rgba(15, 30, 70, 0.06)',
+    colorFillTertiary: 'rgba(15, 30, 70, 0.04)',
+    colorFillQuaternary: 'rgba(15, 30, 70, 0.03)',
+    controlOutline: 'rgba(47, 98, 255, 0.16)',
+    controlOutlineWidth: 3,
+    boxShadowSecondary: '0 18px 48px -16px rgba(15, 30, 70, 0.22)',
+    wireframe: false,
+  },
+  components: {
+    ...sharedComponents,
+    Table: {
+      ...sharedComponents?.Table,
+      headerColor: '#6b7790',
+      rowHoverBg: 'rgba(47, 98, 255, 0.045)',
+      borderColor: '#edf1f8',
+      headerBorderRadius: 14,
+    },
+    Segmented: {
+      itemSelectedBg: '#ffffff',
+      trackBg: 'rgba(15, 30, 70, 0.05)',
+    },
+    Descriptions: {
+      labelBg: '#f7f9fd',
+    },
+  },
+};
+
+const darkTheme: ThemeConfig = {
+  algorithm: antdTheme.darkAlgorithm,
+  token: {
+    colorPrimary: '#5b7cff',
+    colorInfo: '#5b7cff',
+    colorLink: '#7f9bff',
+    colorSuccess: '#34d399',
+    colorWarning: '#fbbf24',
+    colorError: '#f87171',
+    borderRadius: 10,
+    borderRadiusLG: 16,
+    borderRadiusSM: 8,
+    controlHeight: 36,
+    controlHeightLG: 42,
+    controlHeightSM: 28,
+    fontFamily,
+    fontSize: 14,
+    colorBgLayout: '#05070e',
+    colorBgContainer: '#0d1324',
+    colorBgElevated: '#121a2e',
+    colorText: 'rgba(235, 240, 255, 0.93)',
+    colorTextSecondary: 'rgba(196, 208, 238, 0.72)',
+    colorTextTertiary: 'rgba(152, 168, 208, 0.56)',
+    colorTextQuaternary: 'rgba(130, 148, 190, 0.34)',
+    colorBorder: 'rgba(129, 150, 220, 0.22)',
+    colorBorderSecondary: 'rgba(129, 150, 220, 0.12)',
+    colorFillAlter: 'rgba(120, 140, 200, 0.08)',
+    colorFillSecondary: 'rgba(120, 140, 200, 0.12)',
+    colorFillTertiary: 'rgba(120, 140, 200, 0.08)',
+    colorFillQuaternary: 'rgba(120, 140, 200, 0.05)',
+    colorBgMask: 'rgba(2, 6, 16, 0.68)',
+    controlOutline: 'rgba(91, 124, 255, 0.22)',
+    controlOutlineWidth: 3,
+    boxShadowSecondary: '0 24px 60px -18px rgba(0, 0, 0, 0.75)',
+    wireframe: false,
+  },
+  components: {
+    ...sharedComponents,
+    Table: {
+      ...sharedComponents?.Table,
+      headerColor: 'rgba(186, 200, 236, 0.72)',
+      rowHoverBg: 'rgba(91, 124, 255, 0.08)',
+      borderColor: 'rgba(129, 150, 220, 0.12)',
+      headerBorderRadius: 14,
+    },
+    Segmented: {
+      itemSelectedBg: 'rgba(91, 124, 255, 0.22)',
+      trackBg: 'rgba(120, 140, 200, 0.10)',
+    },
+    Descriptions: {
+      labelBg: 'rgba(120, 140, 200, 0.07)',
+    },
+  },
+};
+
 function ThemedRoot({ children }: { children: ReactNode }) {
   const { mode } = useThemeMode();
   return (
-    <ConfigProvider
-      theme={{
-        algorithm: mode === 'dark' ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
-        token: {
-          colorPrimary: '#1677ff',
-          borderRadius: 8,
-        },
-      }}
-    >
+    <ConfigProvider theme={mode === 'dark' ? darkTheme : lightTheme}>
       <AntdApp>
         <AppErrorBoundary>{children}</AppErrorBoundary>
       </AntdApp>
@@ -47,8 +183,16 @@ export function rootContainer(container: ReactNode) {
 
 export const layout = () => ({
   title: 'TestMind',
-  navTheme: 'light',
-  siderWidth: 216,
+  logo: false,
+  navTheme: 'dark',
+  siderWidth: 236,
   fixedHeader: true,
-  menuFooterRender: () => <LayoutRight />,
+  fixSiderbar: true,
+  menuHeaderRender: (_logo: ReactNode, _title: ReactNode, props: { collapsed?: boolean }) => (
+    <BrandLockup collapsed={Boolean(props?.collapsed)} />
+  ),
+  menuFooterRender: (props: { collapsed?: boolean }) => (
+    <LayoutRight collapsed={Boolean(props?.collapsed)} />
+  ),
+  onMenuHeaderClick: () => history.push('/projects'),
 });

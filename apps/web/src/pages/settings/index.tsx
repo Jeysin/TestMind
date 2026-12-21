@@ -1,7 +1,30 @@
+import { CheckCircleFilled, MoonOutlined, SunOutlined } from '@ant-design/icons';
 import { PageContainer } from '@ant-design/pro-components';
-import { Card, Radio, Space, Tabs, Typography } from 'antd';
+import { Card, Tabs, Typography } from 'antd';
+import type { ReactNode } from 'react';
 import { ModelConfigManager } from '@/components/ModelConfigManager';
-import { useThemeMode } from '@/theme';
+import { type ThemeMode, useThemeMode } from '@/theme';
+import styles from './settings.module.css';
+
+const THEME_OPTIONS: Array<{
+  value: ThemeMode;
+  label: string;
+  desc: string;
+  icon: ReactNode;
+}> = [
+  {
+    value: 'light',
+    label: '浅色模式',
+    desc: '明亮清爽，适合白天与文档阅读',
+    icon: <SunOutlined />,
+  },
+  {
+    value: 'dark',
+    label: '深色模式',
+    desc: '深空控制台，适合长时间专注调试',
+    icon: <MoonOutlined />,
+  },
+];
 
 export default function SettingsPage() {
   const { mode, setMode } = useThemeMode();
@@ -19,22 +42,53 @@ export default function SettingsPage() {
               key: 'appearance',
               label: '外观',
               children: (
-                <Space direction="vertical" size={12}>
+                <div className={styles.appearance}>
                   <Typography.Text strong>界面主题</Typography.Text>
-                  <Radio.Group
-                    value={mode}
-                    onChange={(event) => setMode(event.target.value)}
-                    optionType="button"
-                    buttonStyle="solid"
-                    options={[
-                      { label: '浅色模式', value: 'light' },
-                      { label: '深色模式', value: 'dark' },
-                    ]}
-                  />
+                  <div className={styles.themeGrid}>
+                    {THEME_OPTIONS.map((option) => {
+                      const active = mode === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={active}
+                          className={`${styles.themeCard}${active ? ` ${styles.themeCardActive}` : ''}`}
+                          onClick={() => setMode(option.value)}
+                        >
+                          <span
+                            className={`${styles.preview} ${
+                              option.value === 'dark' ? styles.previewDark : styles.previewLight
+                            }`}
+                          >
+                            <span className={styles.previewSide} />
+                            <span className={styles.previewMain}>
+                              <span className={styles.previewBar} />
+                              <span className={styles.previewRow}>
+                                <i />
+                                <i />
+                              </span>
+                              <span className={styles.previewRow}>
+                                <i />
+                                <i />
+                              </span>
+                            </span>
+                            {active && <CheckCircleFilled className={styles.check} />}
+                          </span>
+                          <span className={styles.themeMeta}>
+                            <span className={styles.themeName}>
+                              {option.icon}
+                              {option.label}
+                            </span>
+                            <span className={styles.themeDesc}>{option.desc}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                   <Typography.Text type="secondary">
-                    主题偏好保存在当前浏览器中；也可以在页面右上角快速切换。
+                    主题偏好保存在当前浏览器中；也可以在页面左下角用户信息旁快速切换。
                   </Typography.Text>
-                </Space>
+                </div>
               ),
             },
           ]}

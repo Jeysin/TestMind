@@ -1,6 +1,8 @@
+import { LockOutlined, MailOutlined } from '@ant-design/icons';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { history } from '@umijs/max';
-import { Alert, Button, Card, Form, Input, message, Typography } from 'antd';
+import { Alert, Button, Form, Input, message, Typography } from 'antd';
+import { AuthShell } from '@/components/AuthShell';
 import { authApi } from '@/services/api';
 import { setSession } from '@/services/http';
 import styles from '../auth.module.css';
@@ -29,54 +31,68 @@ export default function LoginPage() {
   });
 
   return (
-    <div className={styles.container}>
-      <Card className={styles.card}>
-        <Typography.Title level={3} className={styles.title}>
-          TestMind
+    <AuthShell>
+      <div className={styles.formHead}>
+        <span className={styles.formBadge}>WELCOME BACK</span>
+        <Typography.Title level={3} className={styles.formTitle}>
+          登录 TestMind
         </Typography.Title>
-        <Typography.Paragraph className={styles.subtitle}>
-          登录你的测试资产平台
+        <Typography.Paragraph className={styles.formSubtitle}>
+          登录你的测试资产平台，让每一次代码变更都有测试兜底。
         </Typography.Paragraph>
-        {statusQuery.data?.setupRequired ? (
-          <Alert
-            type="warning"
-            message="系统尚未初始化"
-            description="请先创建第一个管理员账号。"
-            action={
-              <Button type="primary" size="small" onClick={() => history.replace('/setup')}>
-                去初始化
-              </Button>
-            }
-          />
-        ) : (
-          <Form<LoginForm>
-            layout="vertical"
-            onFinish={(values) => loginMutation.mutate(values)}
-            requiredMark={false}
-          >
-            <Form.Item
-              label="邮箱"
-              name="email"
-              rules={[
-                { required: true, message: '请输入邮箱' },
-                { type: 'email', message: '邮箱格式不正确' },
-              ]}
-            >
-              <Input placeholder="admin@example.com" autoComplete="email" />
-            </Form.Item>
-            <Form.Item
-              label="密码"
-              name="password"
-              rules={[{ required: true, message: '请输入密码' }]}
-            >
-              <Input.Password placeholder="请输入密码" autoComplete="current-password" />
-            </Form.Item>
-            <Button type="primary" htmlType="submit" block loading={loginMutation.isPending}>
-              登录
+      </div>
+      {statusQuery.data?.setupRequired ? (
+        <Alert
+          type="warning"
+          message="系统尚未初始化"
+          description="请先创建第一个管理员账号。"
+          action={
+            <Button type="primary" size="small" onClick={() => history.replace('/setup')}>
+              去初始化
             </Button>
-          </Form>
-        )}
-      </Card>
-    </div>
+          }
+        />
+      ) : (
+        <Form<LoginForm>
+          layout="vertical"
+          onFinish={(values) => loginMutation.mutate(values)}
+          requiredMark={false}
+        >
+          <Form.Item
+            label="邮箱"
+            name="email"
+            rules={[
+              { required: true, message: '请输入邮箱' },
+              { type: 'email', message: '邮箱格式不正确' },
+            ]}
+          >
+            <Input
+              size="large"
+              prefix={<MailOutlined />}
+              placeholder="admin@example.com"
+              autoComplete="email"
+            />
+          </Form.Item>
+          <Form.Item
+            label="密码"
+            name="password"
+            rules={[{ required: true, message: '请输入密码' }]}
+          >
+            <Input.Password
+              size="large"
+              prefix={<LockOutlined />}
+              placeholder="请输入密码"
+              autoComplete="current-password"
+            />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" block loading={loginMutation.isPending}>
+            登录
+          </Button>
+        </Form>
+      )}
+      <div className={styles.formHint}>
+        开源 AI 原生测试资产平台 · 接口 / 性能 / UI 全链路质量工程
+      </div>
+    </AuthShell>
   );
 }

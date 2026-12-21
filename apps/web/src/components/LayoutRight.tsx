@@ -1,15 +1,18 @@
-import { MoonOutlined, SunOutlined, UserOutlined } from '@ant-design/icons';
+import { LogoutOutlined, MoonOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { history } from '@umijs/max';
-import { Avatar, Button, Dropdown, Space, Tooltip, Typography } from 'antd';
+import { Dropdown, Tooltip } from 'antd';
 import { authApi } from '@/services/api';
 import { clearSession, getStoredUser } from '@/services/http';
 import { useThemeMode } from '@/theme';
 
-export function LayoutRight() {
+export function LayoutRight({ collapsed = false }: { collapsed?: boolean }) {
   const { mode, toggle } = useThemeMode();
   const queryClient = useQueryClient();
   const user = getStoredUser();
+  const displayName = user?.name ?? '未登录';
+  const initial = displayName.trim().slice(0, 1).toUpperCase() || 'T';
+  const roleLabel = user?.role === 'admin' ? '实例管理员' : '团队成员';
 
   const handleLogout = async () => {
     const refreshToken = window.localStorage.getItem('tm_refresh_token');
@@ -22,36 +25,21 @@ export function LayoutRight() {
   };
 
   return (
-    <div
-      style={{
-        width: '100%',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 8,
-        padding: '4px 4px',
-      }}
-    >
-      <Tooltip title={mode === 'dark' ? '切换到浅色模式' : '切换到深色模式'}>
-        <Button
-          type="text"
-          shape="circle"
-          aria-label="切换主题"
-          icon={mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
-          onClick={toggle}
-        />
-      </Tooltip>
+    <div className={`tm-sider-dock${collapsed ? ' tm-sider-dock-collapsed' : ''}`}>
       <Dropdown
         trigger={['click']}
+        placement="topRight"
         menu={{
           items: [
             {
               key: 'settings',
+              icon: <SettingOutlined />,
               label: '设置',
               onClick: () => history.push('/settings'),
             },
             {
               key: 'logout',
+              icon: <LogoutOutlined />,
               label: '退出登录',
               danger: true,
               onClick: () => void handleLogout(),
@@ -59,17 +47,23 @@ export function LayoutRight() {
           ],
         }}
       >
-        <Space size={8} style={{ cursor: 'pointer', minWidth: 0 }}>
-          <Avatar size="small" icon={<UserOutlined />} />
-          <Typography.Text
-            ellipsis
-            style={{ maxWidth: 110, margin: 0 }}
-            title={user?.name ?? '未登录'}
-          >
-            {user?.name ?? '未登录'}
-          </Typography.Text>
-        </Space>
+        <button type="button" className="tm-sider-user" title={displayName}>
+          <span className="tm-sider-avatar" aria-hidden="true">
+            {initial}
+          </span>
+          {!collapsed && (
+            <span className="tm-sider-user-meta">
+              <span className="tm-sider-user-name">{displayName}</span>
+              <span className="tm-sider-user-role">{roleLabel}</span>
+            </span>
+          )}
+        </button>
       </Dropdown>
+      <Tooltip title={mode === 'dark' ? '切换到浅色模式' : '切换到深色模式'}>
+        <button type="button" className="tm-theme-toggle" aria-label="切换主题" onClick={toggle}>
+          {mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+        </button>
+      </Tooltip>
     </div>
   );
 }

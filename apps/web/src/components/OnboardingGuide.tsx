@@ -1,6 +1,8 @@
+import { CheckCircleOutlined } from '@ant-design/icons';
 import { Button, Card, Space, Steps } from 'antd';
 import { t } from '@/i18n';
 import type { ProjectOverview } from '@/services/api';
+import styles from '../pages/project-detail/detail.module.css';
 
 export function ProjectOnboardingGuide({
   overview,
@@ -69,10 +71,11 @@ export function ProjectOnboardingGuide({
   return (
     <Card
       size="small"
-      style={{ marginBottom: 16 }}
+      className={styles.onboarding}
       title={t('onboarding.title')}
       extra={
-        <span style={{ color: 'var(--tm-text-tertiary)' }}>
+        <span className={styles.onboardingPill}>
+          <CheckCircleOutlined />
           {t('onboarding.done', { done: doneCount, total: steps.length })}
         </span>
       }

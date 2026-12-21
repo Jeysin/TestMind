@@ -1,3 +1,11 @@
+import {
+  ApiOutlined,
+  BugOutlined,
+  ExperimentOutlined,
+  FileDoneOutlined,
+  RobotOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { history } from '@umijs/max';
 import {
@@ -32,6 +40,7 @@ import {
   projectsApi,
 } from '@/services/api';
 import { ChangesPanel } from './ChangesTab';
+import styles from './detail.module.css';
 import { EnvironmentSecretsTab } from './EnvironmentSecretsTab';
 import { MembersTab } from './MembersTab';
 import { SystemModelActions } from './SystemModelActions';
@@ -66,6 +75,17 @@ function formatTime(value?: string | null): string {
   return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
 }
 
+type KpiTone = 'blue' | 'violet' | 'rose' | 'cyan' | 'amber' | 'green';
+
+const KPI_TONE_CLASS: Record<KpiTone, string> = {
+  blue: styles.kpiBlue,
+  violet: styles.kpiViolet,
+  rose: styles.kpiRose,
+  cyan: styles.kpiCyan,
+  amber: styles.kpiAmber,
+  green: styles.kpiGreen,
+};
+
 function KpiCard({
   title,
   value,
@@ -73,6 +93,8 @@ function KpiCard({
   extra,
   onClick,
   hint,
+  icon,
+  tone = 'blue',
 }: {
   title: string;
   value: number | string;
@@ -80,19 +102,30 @@ function KpiCard({
   extra?: React.ReactNode;
   onClick?: () => void;
   hint?: string;
+  icon?: React.ReactNode;
+  tone?: KpiTone;
 }) {
   return (
     <Card
       size="small"
       hoverable={Boolean(onClick)}
-      className={onClick ? 'tm-clickable-card' : undefined}
+      className={`${styles.kpiCard} ${KPI_TONE_CLASS[tone]}${onClick ? ' tm-clickable-card' : ''}`}
       onClick={onClick}
     >
-      <Statistic title={title} value={value} suffix={suffix} />
-      {hint && (
-        <div style={{ marginTop: 4, fontSize: 12, color: 'var(--tm-text-tertiary)' }}>{hint}</div>
-      )}
-      {extra && <div style={{ marginTop: 6 }}>{extra}</div>}
+      <div className={styles.kpiInner}>
+        <div className={styles.kpiHead}>
+          <span className={styles.kpiIcon}>{icon}</span>
+          <span className={styles.kpiTitle} title={title}>
+            {title}
+          </span>
+        </div>
+        <div className={styles.kpiValueRow}>
+          <span className={styles.kpiValue}>{value}</span>
+          {suffix && <span className={styles.kpiSuffix}>{suffix}</span>}
+        </div>
+        {hint && <div className={styles.kpiHint}>{hint}</div>}
+        {extra && <div style={{ marginTop: 4 }}>{extra}</div>}
+      </div>
     </Card>
   );
 }
@@ -183,6 +216,8 @@ export function OverviewTab({
             title="接口与业务流"
             value={counts.endpoints}
             suffix="接口"
+            icon={<ApiOutlined />}
+            tone="blue"
             hint={`${counts.flows} 条业务流 · ${counts.highRiskEndpoints} 个高风险接口`}
             onClick={() => onNavigateTab('endpoints')}
           />
@@ -192,6 +227,8 @@ export function OverviewTab({
             title="测试报告"
             value={counts.runs}
             suffix="份"
+            icon={<FileDoneOutlined />}
+            tone="violet"
             hint={`成功 ${counts.runsSucceeded} · 失败 ${counts.runsFailed} · 进行中 ${counts.runsRunning}`}
             onClick={() => onNavigateTab('runs')}
           />
@@ -201,6 +238,8 @@ export function OverviewTab({
             title="未关闭缺陷"
             value={counts.openDefects}
             suffix={`/ ${counts.defects}`}
+            icon={<BugOutlined />}
+            tone="rose"
             hint={`高优先级未关闭 ${counts.openHighDefects}`}
             onClick={() => onNavigateTab('defects')}
           />
@@ -210,6 +249,8 @@ export function OverviewTab({
             title="测试用例"
             value={counts.testCases}
             suffix="条"
+            icon={<ExperimentOutlined />}
+            tone="cyan"
             hint={`接口 ${Math.max(0, counts.testCases - counts.uiCases)} · UI ${counts.uiCases} · 套件 ${counts.suites}`}
             onClick={() => onNavigateTab('test-cases')}
           />
@@ -218,6 +259,8 @@ export function OverviewTab({
           <KpiCard
             title="性能 / UI 资产"
             value={`${counts.perfScenarios} / ${counts.uiCases}`}
+            icon={<ThunderboltOutlined />}
+            tone="amber"
             hint={`性能场景 ${counts.perfScenarios} · UI 用例 ${counts.uiCases}`}
             onClick={() => onNavigateTab('perf')}
           />
@@ -227,6 +270,8 @@ export function OverviewTab({
             title="生成任务"
             value={counts.runningTasks}
             suffix="进行中"
+            icon={<RobotOutlined />}
+            tone="green"
             hint={`累计 ${counts.generationTasks} 个任务`}
             onClick={() =>
               document.getElementById('overview-generation-tasks')?.scrollIntoView({
@@ -409,7 +454,7 @@ export function OverviewTab({
                   <Statistic
                     title="高风险接口"
                     value={counts.highRiskEndpoints}
-                    valueStyle={{ color: '#cf1322' }}
+                    valueStyle={{ color: 'var(--tm-danger)' }}
                   />
                 </Space>
                 <div style={{ marginBottom: 8 }}>
@@ -457,9 +502,13 @@ export function OverviewTab({
               <Statistic
                 title="成功"
                 value={counts.runsSucceeded}
-                valueStyle={{ color: '#389e0d' }}
+                valueStyle={{ color: 'var(--tm-success)' }}
               />
-              <Statistic title="失败" value={counts.runsFailed} valueStyle={{ color: '#cf1322' }} />
+              <Statistic
+                title="失败"
+                value={counts.runsFailed}
+                valueStyle={{ color: 'var(--tm-danger)' }}
+              />
             </Space>
             {overview.recentRuns.length === 0 ? (
               <Typography.Text type="secondary">暂无运行报告</Typography.Text>
@@ -505,13 +554,13 @@ export function OverviewTab({
               <Statistic
                 title="未关闭"
                 value={counts.openDefects}
-                valueStyle={{ color: counts.openDefects > 0 ? '#cf1322' : undefined }}
+                valueStyle={{ color: counts.openDefects > 0 ? 'var(--tm-danger)' : undefined }}
               />
               <Statistic title="缺陷总数" value={counts.defects} />
               <Statistic
                 title="高优先级未关闭"
                 value={counts.openHighDefects}
-                valueStyle={{ color: counts.openHighDefects > 0 ? '#d46b08' : undefined }}
+                valueStyle={{ color: counts.openHighDefects > 0 ? 'var(--tm-warning)' : undefined }}
               />
             </Space>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -578,7 +627,7 @@ export function OverviewTab({
                 title: '结果 / 错误',
                 render: (_, record) => {
                   if (record.error) {
-                    return <span style={{ color: '#cf1322' }}>{record.error}</span>;
+                    return <span style={{ color: 'var(--tm-danger)' }}>{record.error}</span>;
                   }
                   const result = record.result ?? {};
                   if (record.type === 'test_plan' && result.planId) {
