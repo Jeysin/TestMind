@@ -186,7 +186,7 @@ test('M4 UI: defect creation from failed result, regression loop and close', asy
   await page.getByPlaceholder('admin@example.com').fill(ADMIN_EMAIL);
   await page.getByPlaceholder('请输入密码').fill(ADMIN_PASSWORD);
   await page.locator('button[type="submit"]').click();
-  await expect(page).toHaveURL(/\/projects/);
+  await expect(page).toHaveURL(/\/workbench/);
   await page.goto(`/projects/${projectId}`);
 
   // Runs tab -> open report -> expand failed result -> create defect

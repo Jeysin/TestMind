@@ -1,4 +1,9 @@
-import { ArrowLeftOutlined, BranchesOutlined, ClockCircleOutlined } from '@ant-design/icons';
+import {
+  ArrowLeftOutlined,
+  BranchesOutlined,
+  ClockCircleOutlined,
+  TeamOutlined,
+} from '@ant-design/icons';
 import { PageContainer } from '@ant-design/pro-components';
 import { useQuery } from '@tanstack/react-query';
 import { history, useLocation, useParams } from '@umijs/max';
@@ -113,49 +118,46 @@ export default function ProjectDetailPage() {
 
   return (
     <PageContainer title={false}>
-      <header className={styles.hero}>
-        <div className={styles.heroGrid} aria-hidden="true" />
-        <div className={styles.heroGlow} aria-hidden="true" />
-        <div className={styles.heroRing} aria-hidden="true" />
+      <div className={styles.page}>
+        <header className={styles.head}>
+          <div className={styles.headTop}>
+            <button
+              type="button"
+              className={styles.backLink}
+              onClick={() => history.push('/projects')}
+            >
+              <ArrowLeftOutlined />
+              项目列表
+            </button>
+            <span className={styles.headUpdated}>
+              <ClockCircleOutlined />
+              更新于 {formatTime(project.updatedAt)}
+            </span>
+          </div>
 
-        <div className={styles.heroTop}>
-          <button
-            type="button"
-            className={styles.backBtn}
-            onClick={() => history.push('/projects')}
-          >
-            <ArrowLeftOutlined />
-            返回项目列表
-          </button>
-          <span className={styles.heroUpdated}>
-            <ClockCircleOutlined />
-            更新于 {formatTime(project.updatedAt)}
-          </span>
-        </div>
-
-        <div className={styles.heroMain}>
-          <span className={styles.heroEyebrow}>
-            <span className={styles.heroDot} />
-            PROJECT · {projectId.slice(0, 8).toUpperCase()}
-          </span>
-          <h1 className={styles.heroTitle}>{project.name}</h1>
-          <p className={styles.heroDesc}>
-            {project.description || '暂无项目描述，可在「编辑项目」中补充项目简介与 Git 仓库信息。'}
-          </p>
-          <div className={styles.heroTags}>
+          <div className={styles.titleRow}>
+            <h1 className={styles.title}>{project.name}</h1>
             <ProjectSyncTag status={overview.sync.status} sync={overview.sync} />
             <Tag>{ROLE_LABELS[role] ?? role}</Tag>
+          </div>
+
+          {project.description && <p className={styles.desc}>{project.description}</p>}
+
+          <div className={styles.meta}>
             {project.repoUrl && (
-              <span className={styles.heroRepo} title={project.repoUrl}>
+              <span className={styles.metaItem} title={project.repoUrl}>
                 <BranchesOutlined />
                 <span>{shortRepoUrl(project.repoUrl)}</span>
               </span>
             )}
+            <span className={styles.metaItem}>
+              <TeamOutlined />
+              <span>{overview.counts.members} 位成员</span>
+            </span>
+            <span className={styles.metaItem}>项目 ID · {projectId.slice(0, 8).toUpperCase()}</span>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <div className={styles.tabsShell}>
         <Tabs
           className="tm-project-tabs"
           activeKey={activeKey}

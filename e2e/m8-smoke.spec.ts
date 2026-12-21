@@ -32,7 +32,7 @@ async function loginUi(page: Page) {
   await page.getByPlaceholder('admin@example.com').fill(ADMIN_EMAIL);
   await page.getByPlaceholder('请输入密码').fill(ADMIN_PASSWORD);
   await page.locator('button[type="submit"]').click();
-  await expect(page).toHaveURL(/\/projects/);
+  await expect(page).toHaveURL(/\/workbench/);
 }
 
 async function createProjectWithEnvironment(

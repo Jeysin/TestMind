@@ -99,7 +99,7 @@ test('M7 UI: generate UI cases, run with Playwright, layer-2 heal, proposals and
   await page.getByPlaceholder('admin@example.com').fill(ADMIN_EMAIL);
   await page.getByPlaceholder('请输入密码').fill(ADMIN_PASSWORD);
   await page.locator('button[type="submit"]').click();
-  await expect(page).toHaveURL(/\/projects/);
+  await expect(page).toHaveURL(/\/workbench/);
   await page.goto(`/projects/${projectId}`);
 
   await openProjectTab(page, 'UI 自动化');

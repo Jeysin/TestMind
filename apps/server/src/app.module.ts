@@ -11,6 +11,7 @@ import { AuditModule } from './modules/audit/audit.service';
 import { AuthGuard } from './modules/auth/auth.guard';
 import { AuthModule } from './modules/auth/auth.module';
 import { ChangesModule } from './modules/changes/changes.module';
+import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { DefectsModule } from './modules/defects/defects.module';
 import { GenerationModule } from './modules/generation/generation.module';
 import { HealthModule } from './modules/health/health.module';
@@ -36,6 +37,7 @@ import { UsersModule } from './modules/users/users.module';
     UsersModule,
     AiModule,
     SystemModelModule,
+    DashboardModule,
     GenerationModule,
     RunsModule,
     DefectsModule,

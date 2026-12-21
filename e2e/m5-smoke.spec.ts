@@ -128,7 +128,7 @@ test('M5 UI: OpenAPI change sync, proposal diff/accept, apply model and rerun af
   await page.getByPlaceholder('admin@example.com').fill(ADMIN_EMAIL);
   await page.getByPlaceholder('请输入密码').fill(ADMIN_PASSWORD);
   await page.locator('button[type="submit"]').click();
-  await expect(page).toHaveURL(/\/projects/);
+  await expect(page).toHaveURL(/\/workbench/);
   await page.goto(`/projects/${projectId}`);
 
   // Change sync is embedded in the project overview by default.

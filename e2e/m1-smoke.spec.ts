@@ -15,7 +15,7 @@ test('admin can log in and create a project', async ({ page, request }) => {
   await page.getByPlaceholder('请输入密码').fill(ADMIN_PASSWORD);
   await page.locator('button[type="submit"]').click();
 
-  await expect(page).toHaveURL(/\/projects/);
+  await expect(page).toHaveURL(/\/workbench/);
   await expect(page.getByRole('button', { name: '创建项目' })).toBeVisible();
 
   const projectName = `E2E Project ${Date.now()}`;

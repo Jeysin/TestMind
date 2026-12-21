@@ -194,5 +194,5 @@ export const layout = () => ({
   menuFooterRender: (props: { collapsed?: boolean }) => (
     <LayoutRight collapsed={Boolean(props?.collapsed)} />
   ),
-  onMenuHeaderClick: () => history.push('/projects'),
+  onMenuHeaderClick: () => history.push('/workbench'),
 });

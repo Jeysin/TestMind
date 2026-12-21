@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from '@umijs/max';
 import { Alert, Button, Card, Descriptions, Result, Space, Spin, Table, Tag } from 'antd';
-import { BrandLockup } from '@/components/BrandLogo';
+import { BrandMark } from '@/components/BrandLogo';
 import { DEFECT_SEVERITY_META, DEFECT_STATUS_META } from '@/constants/defects';
 import type {
   AssertionResultView,
@@ -148,25 +148,25 @@ export default function ShareRunPage() {
 
   return (
     <div className={styles.page}>
-      <header className={styles.hero}>
-        <div className={styles.heroContent}>
-          <BrandLockup subtitle="SHARED RUN REPORT" />
-          <div className={styles.heroTop}>
-            <div>
-              <div className={styles.eyebrow}>SHARED RUN REPORT · 只读分享</div>
-              <h1 className={styles.title}>TestMind 运行报告</h1>
-              <p className={styles.subtitle}>
-                {report.run.name} · 只读分享 · 生成于 {formatTime(report.generatedAt)}
-              </p>
-            </div>
-            <div className={styles.heroStats}>
-              <Tag color={statusMeta.color}>{statusMeta.label}</Tag>
-              <span className={styles.passRate}>
-                {Math.round((report.summary.passRate ?? 0) * 100)}%<small>通过率</small>
-              </span>
-              <Button onClick={() => window.location.reload()}>刷新</Button>
-            </div>
+      <header className={styles.header}>
+        <div className={styles.headerMain}>
+          <div className={styles.brandRow}>
+            <BrandMark size={24} />
+            <span>TestMind</span>
+            <span className={styles.brandDivider} />
+            <span>只读分享报告</span>
           </div>
+          <h1 className={styles.title}>TestMind 运行报告</h1>
+          <p className={styles.subtitle}>
+            {report.run.name} · 生成于 {formatTime(report.generatedAt)}
+          </p>
+        </div>
+        <div className={styles.actions}>
+          <Tag color={statusMeta.color}>{statusMeta.label}</Tag>
+          <span className={styles.passRate}>
+            {Math.round((report.summary.passRate ?? 0) * 100)}%<small>通过率</small>
+          </span>
+          <Button onClick={() => window.location.reload()}>刷新</Button>
         </div>
       </header>
 

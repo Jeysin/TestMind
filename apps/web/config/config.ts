@@ -7,10 +7,17 @@ export default defineConfig({
     title: 'TestMind',
   },
   routes: [
-    { path: '/', redirect: '/projects' },
+    { path: '/', redirect: '/workbench' },
     { path: '/setup', component: '@/pages/setup', layout: false },
     { path: '/login', component: '@/pages/login', layout: false },
     { path: '/share/runs/:token', component: '@/pages/share-runs', layout: false },
+    {
+      name: '工作台',
+      icon: 'dashboard',
+      path: '/workbench',
+      component: '@/pages/workbench',
+      wrappers: ['@/components/AuthGuard'],
+    },
     {
       name: '项目管理',
       icon: 'project',

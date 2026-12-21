@@ -56,10 +56,70 @@
   --tm-aurora-3: rgba(6, 182, 212, 0.09);
   --tm-grid-line: rgba(15, 30, 70, 0.035);
 
-  /* Dark-space sider (constant across themes) */
-  --tm-sider-bg: linear-gradient(180deg, #070b17 0%, #090f1f 52%, #0b1226 100%);
-  --tm-sider-border: rgba(130, 155, 255, 0.1);
-  --tm-sider-text: rgba(202, 214, 246, 0.72);
+  /* Adaptive sider (light theme) */
+  --tm-sider-bg: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.9) 0%,
+    rgba(247, 249, 254, 0.92) 100%
+  );
+  --tm-sider-border: rgba(15, 30, 70, 0.08);
+  --tm-sider-shadow: 8px 0 32px -28px rgba(20, 35, 80, 0.35);
+  --tm-sider-text: #56617a;
+  --tm-sider-icon: #8b97ae;
+  --tm-sider-hover-bg: rgba(47, 98, 255, 0.06);
+  --tm-sider-hover-text: #0b1226;
+  --tm-sider-hover-icon: #2f62ff;
+  --tm-sider-selected-bg: linear-gradient(
+    95deg,
+    rgba(47, 98, 255, 0.14) 0%,
+    rgba(124, 58, 237, 0.08) 100%
+  );
+  --tm-sider-selected-text: #2447d8;
+  --tm-sider-selected-border: rgba(47, 98, 255, 0.2);
+  --tm-sider-selected-shadow: 0 10px 20px -16px rgba(47, 98, 255, 0.55);
+  --tm-sider-selected-icon: #2f62ff;
+  --tm-sider-selected-icon-filter: none;
+  --tm-sider-glow-1: rgba(47, 98, 255, 0.1);
+  --tm-sider-glow-2: rgba(124, 58, 237, 0.06);
+  --tm-sider-grid-line: rgba(15, 30, 70, 0.03);
+  --tm-sider-logo-border: rgba(15, 30, 70, 0.07);
+  --tm-sider-divider: rgba(15, 30, 70, 0.08);
+  --tm-sider-dock-bg: rgba(255, 255, 255, 0.85);
+  --tm-sider-dock-border: rgba(15, 30, 70, 0.09);
+  --tm-sider-dock-shadow: 0 6px 16px -12px rgba(20, 35, 80, 0.25);
+  --tm-sider-dock-name: #0b1226;
+  --tm-sider-dock-role: #8591aa;
+  --tm-sider-toggle-bg: rgba(255, 255, 255, 0.9);
+  --tm-sider-toggle-border: rgba(15, 30, 70, 0.12);
+  --tm-sider-toggle-color: #56617a;
+  --tm-sider-toggle-hover-bg: rgba(47, 98, 255, 0.1);
+  --tm-sider-toggle-hover-color: #2f62ff;
+  --tm-sider-collapse-border: rgba(15, 30, 70, 0.08);
+  --tm-sider-collapse-color: rgba(90, 105, 140, 0.7);
+  --tm-sider-collapse-hover: #2f62ff;
+
+  /* Adaptive header (mobile / top) */
+  --tm-header-bg: rgba(255, 255, 255, 0.9);
+  --tm-header-border: rgba(15, 30, 70, 0.08);
+  --tm-header-icon: #3f4b66;
+
+  /* Brand lockup defaults (for dark showcase surfaces) */
+  --tm-brand-name-bg: linear-gradient(92deg, #ffffff 10%, #c9dcff 60%, #b9a6ff 100%);
+  --tm-brand-sub: rgba(148, 170, 225, 0.62);
+  --tm-brand-mark-bg: linear-gradient(145deg, rgba(56, 166, 255, 0.18), rgba(139, 92, 246, 0.14));
+  --tm-brand-mark-ring: rgba(140, 170, 255, 0.24);
+  --tm-brand-mark-shadow: 0 10px 24px -12px rgba(56, 120, 255, 0.8);
+
+  /* Brand lockup on adaptive surfaces (light theme: dark ink) */
+  --tm-brand-auto-name-bg: linear-gradient(92deg, #0a1226 8%, #2144cf 58%, #6d3fe0 100%);
+  --tm-brand-auto-sub: rgba(96, 112, 148, 0.78);
+  --tm-brand-auto-mark-bg: linear-gradient(
+    145deg,
+    rgba(47, 98, 255, 0.1),
+    rgba(124, 58, 237, 0.07)
+  );
+  --tm-brand-auto-mark-ring: rgba(47, 98, 255, 0.16);
+  --tm-brand-auto-mark-shadow: 0 8px 18px -12px rgba(47, 98, 255, 0.5);
 
   --tm-auth-bg: linear-gradient(135deg, #eef4ff 0%, #ffffff 55%, #f6f9ff 100%);
 
@@ -112,6 +172,61 @@ html[data-theme="dark"] {
   --tm-grid-line: rgba(120, 150, 255, 0.045);
 
   --tm-auth-bg: linear-gradient(135deg, #0b1220 0%, #111827 55%, #0f172a 100%);
+
+  /* Adaptive sider (dark theme) */
+  --tm-sider-bg: linear-gradient(180deg, #070b17 0%, #090f1f 52%, #0b1226 100%);
+  --tm-sider-border: rgba(130, 155, 255, 0.1);
+  --tm-sider-shadow: 12px 0 40px -28px rgba(2, 8, 23, 0.75);
+  --tm-sider-text: rgba(202, 214, 246, 0.72);
+  --tm-sider-icon: rgba(156, 174, 222, 0.78);
+  --tm-sider-hover-bg: rgba(110, 140, 255, 0.1);
+  --tm-sider-hover-text: #ffffff;
+  --tm-sider-hover-icon: #cfe0ff;
+  --tm-sider-selected-bg: linear-gradient(
+    95deg,
+    rgba(47, 98, 255, 0.46) 0%,
+    rgba(91, 107, 255, 0.26) 52%,
+    rgba(139, 92, 246, 0.16) 100%
+  );
+  --tm-sider-selected-text: #ffffff;
+  --tm-sider-selected-border: rgba(140, 165, 255, 0.3);
+  --tm-sider-selected-shadow: 0 12px 26px -16px rgba(47, 98, 255, 0.95);
+  --tm-sider-selected-icon: #dbe6ff;
+  --tm-sider-selected-icon-filter: drop-shadow(0 0 6px rgba(120, 160, 255, 0.75));
+  --tm-sider-glow-1: rgba(59, 91, 253, 0.3);
+  --tm-sider-glow-2: rgba(124, 58, 237, 0.18);
+  --tm-sider-grid-line: rgba(130, 155, 255, 0.05);
+  --tm-sider-logo-border: rgba(130, 155, 255, 0.08);
+  --tm-sider-divider: rgba(130, 155, 255, 0.09);
+  --tm-sider-dock-bg: rgba(124, 150, 255, 0.08);
+  --tm-sider-dock-border: rgba(130, 155, 255, 0.14);
+  --tm-sider-dock-shadow: none;
+  --tm-sider-dock-name: #edf2ff;
+  --tm-sider-dock-role: rgba(160, 178, 224, 0.62);
+  --tm-sider-toggle-bg: rgba(130, 155, 255, 0.08);
+  --tm-sider-toggle-border: rgba(140, 165, 255, 0.16);
+  --tm-sider-toggle-color: rgba(205, 220, 255, 0.82);
+  --tm-sider-toggle-hover-bg: rgba(120, 150, 255, 0.2);
+  --tm-sider-toggle-hover-color: #ffffff;
+  --tm-sider-collapse-border: rgba(130, 155, 255, 0.1);
+  --tm-sider-collapse-color: rgba(190, 205, 245, 0.58);
+  --tm-sider-collapse-hover: #ffffff;
+
+  /* Adaptive header (dark theme) */
+  --tm-header-bg: linear-gradient(120deg, rgba(7, 11, 23, 0.97), rgba(12, 18, 40, 0.97));
+  --tm-header-border: rgba(130, 155, 255, 0.1);
+  --tm-header-icon: #dbe6ff;
+
+  /* Brand lockup on adaptive surfaces (dark theme: light on dark) */
+  --tm-brand-auto-name-bg: linear-gradient(92deg, #ffffff 10%, #c9dcff 60%, #b9a6ff 100%);
+  --tm-brand-auto-sub: rgba(148, 170, 225, 0.62);
+  --tm-brand-auto-mark-bg: linear-gradient(
+    145deg,
+    rgba(56, 166, 255, 0.18),
+    rgba(139, 92, 246, 0.14)
+  );
+  --tm-brand-auto-mark-ring: rgba(140, 170, 255, 0.24);
+  --tm-brand-auto-mark-shadow: 0 10px 24px -12px rgba(56, 120, 255, 0.8);
 
   --tm-scroll-thumb: rgba(120, 140, 200, 0.25);
   --tm-scroll-thumb-hover: rgba(140, 160, 225, 0.42);
@@ -200,10 +315,10 @@ body {
   height: 36px;
   flex: none;
   border-radius: 11px;
-  background: linear-gradient(145deg, rgba(56, 166, 255, 0.18), rgba(139, 92, 246, 0.14));
+  background: var(--tm-brand-mark-bg);
   box-shadow:
-    inset 0 0 0 1px rgba(140, 170, 255, 0.24),
-    0 10px 24px -12px rgba(56, 120, 255, 0.8);
+    inset 0 0 0 1px var(--tm-brand-mark-ring),
+    var(--tm-brand-mark-shadow);
 }
 
 .tm-brand-mark svg {
@@ -223,7 +338,7 @@ body {
   font-weight: 700;
   letter-spacing: -0.015em;
   color: #f5f8ff;
-  background: linear-gradient(92deg, #ffffff 10%, #c9dcff 60%, #b9a6ff 100%);
+  background: var(--tm-brand-name-bg);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -233,7 +348,17 @@ body {
   font-size: 8.5px;
   font-weight: 600;
   letter-spacing: 0.24em;
-  color: rgba(148, 170, 225, 0.62);
+  color: var(--tm-brand-sub);
+}
+
+/* Brand lockup adapts to the current theme inside layout chrome */
+.ant-pro-sider .tm-brand-lockup,
+.ant-pro-layout-header .tm-brand-lockup {
+  --tm-brand-name-bg: var(--tm-brand-auto-name-bg);
+  --tm-brand-sub: var(--tm-brand-auto-sub);
+  --tm-brand-mark-bg: var(--tm-brand-auto-mark-bg);
+  --tm-brand-mark-ring: var(--tm-brand-auto-mark-ring);
+  --tm-brand-mark-shadow: var(--tm-brand-auto-mark-shadow);
 }
 
 /* ==========================================================================
@@ -253,11 +378,11 @@ body {
   color: var(--tm-text-primary);
 }
 
-/* Mobile / top header — match the deep-space sider */
+/* Mobile / top header — follows the active theme */
 .ant-pro-layout .ant-pro-layout-header {
   padding-inline: 12px;
-  border-bottom: 1px solid var(--tm-sider-border) !important;
-  background: linear-gradient(120deg, rgba(7, 11, 23, 0.97), rgba(12, 18, 40, 0.97)) !important;
+  border-bottom: 1px solid var(--tm-header-border) !important;
+  background: var(--tm-header-bg) !important;
   backdrop-filter: blur(16px);
 }
 
@@ -266,14 +391,16 @@ body {
 }
 
 .ant-pro-layout .ant-pro-layout-header .ant-pro-global-header-collapsed-button .anticon {
-  color: #dbe6ff;
+  color: var(--tm-header-icon);
   font-size: 18px;
 }
 
 .ant-pro-layout .ant-pro-sider {
   background: var(--tm-sider-bg) !important;
   border-right: 1px solid var(--tm-sider-border) !important;
-  box-shadow: 12px 0 40px -28px rgba(2, 8, 23, 0.75);
+  box-shadow: var(--tm-sider-shadow);
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
   overflow: hidden;
 }
 
@@ -283,10 +410,10 @@ body {
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(240px 200px at 12% 0%, rgba(59, 91, 253, 0.3), transparent 70%),
-    radial-gradient(280px 240px at 96% 100%, rgba(124, 58, 237, 0.18), transparent 72%),
-    linear-gradient(rgba(130, 155, 255, 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(130, 155, 255, 0.05) 1px, transparent 1px);
+    radial-gradient(240px 200px at 12% 0%, var(--tm-sider-glow-1), transparent 70%),
+    radial-gradient(280px 240px at 96% 100%, var(--tm-sider-glow-2), transparent 72%),
+    linear-gradient(var(--tm-sider-grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--tm-sider-grid-line) 1px, transparent 1px);
   background-size:
     auto,
     auto,
@@ -305,7 +432,7 @@ body {
   padding: 22px 18px 16px;
   margin-bottom: 4px;
   line-height: normal;
-  border-bottom: 1px solid rgba(130, 155, 255, 0.08);
+  border-bottom: 1px solid var(--tm-sider-logo-border);
   cursor: pointer;
 }
 
@@ -327,11 +454,11 @@ body {
   display: flex;
   align-items: center;
   width: 100%;
-  height: 44px;
-  line-height: 44px;
-  margin: 4px 0;
+  height: 42px;
+  line-height: 42px;
+  margin: 3px 0;
   padding-inline: 14px !important;
-  border-radius: 12px;
+  border-radius: 11px;
   color: var(--tm-sider-text) !important;
   font-size: 13.5px;
   font-weight: 500;
@@ -345,7 +472,7 @@ body {
 .ant-pro-layout .ant-pro-sider .ant-pro-base-menu-inline .ant-menu-item .anticon {
   font-size: 16px;
   margin-inline-end: 10px;
-  color: rgba(156, 174, 222, 0.78);
+  color: var(--tm-sider-icon);
   transition:
     color 0.2s ease,
     filter 0.2s ease;
@@ -355,8 +482,8 @@ body {
   .ant-pro-sider
   .ant-pro-base-menu-inline
   .ant-menu-item:not(.ant-menu-item-selected):hover {
-  background: rgba(110, 140, 255, 0.1) !important;
-  color: #ffffff !important;
+  background: var(--tm-sider-hover-bg) !important;
+  color: var(--tm-sider-hover-text) !important;
 }
 
 .ant-pro-layout
@@ -364,25 +491,20 @@ body {
   .ant-pro-base-menu-inline
   .ant-menu-item:not(.ant-menu-item-selected):hover
   .anticon {
-  color: #cfe0ff;
+  color: var(--tm-sider-hover-icon);
 }
 
 .ant-pro-layout .ant-pro-sider .ant-pro-base-menu-inline .ant-menu-item-selected {
-  background: linear-gradient(
-    95deg,
-    rgba(47, 98, 255, 0.46) 0%,
-    rgba(91, 107, 255, 0.26) 52%,
-    rgba(139, 92, 246, 0.16) 100%
-  ) !important;
-  color: #ffffff !important;
+  background: var(--tm-sider-selected-bg) !important;
+  color: var(--tm-sider-selected-text) !important;
   box-shadow:
-    inset 0 0 0 1px rgba(140, 165, 255, 0.3),
-    0 12px 26px -16px rgba(47, 98, 255, 0.95);
+    inset 0 0 0 1px var(--tm-sider-selected-border),
+    var(--tm-sider-selected-shadow);
 }
 
 .ant-pro-layout .ant-pro-sider .ant-pro-base-menu-inline .ant-menu-item-selected .anticon {
-  color: #dbe6ff;
-  filter: drop-shadow(0 0 6px rgba(120, 160, 255, 0.75));
+  color: var(--tm-sider-selected-icon);
+  filter: var(--tm-sider-selected-icon-filter);
 }
 
 .ant-pro-layout .ant-pro-sider .ant-pro-base-menu-inline .ant-menu-item::after {
@@ -391,18 +513,18 @@ body {
 
 .ant-pro-layout .ant-pro-sider .ant-pro-sider-footer {
   padding: 12px;
-  border-top: 1px solid rgba(130, 155, 255, 0.09);
+  border-top: 1px solid var(--tm-sider-divider);
 }
 
 .ant-pro-layout .ant-pro-sider .ant-pro-sider-collapsed-button {
   background: transparent !important;
-  border-top: 1px solid rgba(130, 155, 255, 0.1) !important;
-  color: rgba(190, 205, 245, 0.58) !important;
+  border-top: 1px solid var(--tm-sider-collapse-border) !important;
+  color: var(--tm-sider-collapse-color) !important;
   transition: color 0.2s ease;
 }
 
 .ant-pro-layout .ant-pro-sider .ant-pro-sider-collapsed-button:hover {
-  color: #ffffff !important;
+  color: var(--tm-sider-collapse-hover) !important;
 }
 
 /* Sider user dock */
@@ -411,9 +533,10 @@ body {
   align-items: center;
   gap: 7px;
   padding: 8px 7px 8px 8px;
-  border: 1px solid rgba(130, 155, 255, 0.14);
+  border: 1px solid var(--tm-sider-dock-border);
   border-radius: 14px;
-  background: rgba(124, 150, 255, 0.08);
+  background: var(--tm-sider-dock-bg);
+  box-shadow: var(--tm-sider-dock-shadow);
 }
 
 .tm-sider-dock-collapsed {
@@ -465,7 +588,7 @@ body {
 
 .tm-sider-user-name {
   overflow: hidden;
-  color: #edf2ff;
+  color: var(--tm-sider-dock-name);
   font-size: 13px;
   font-weight: 600;
   line-height: 1.25;
@@ -474,7 +597,7 @@ body {
 }
 
 .tm-sider-user-role {
-  color: rgba(160, 178, 224, 0.62);
+  color: var(--tm-sider-dock-role);
   font-size: 10.5px;
   letter-spacing: 0.06em;
   line-height: 1.3;
@@ -486,10 +609,10 @@ body {
   place-items: center;
   width: 30px;
   height: 30px;
-  border: 1px solid rgba(140, 165, 255, 0.16);
+  border: 1px solid var(--tm-sider-toggle-border);
   border-radius: 10px;
-  background: rgba(130, 155, 255, 0.08);
-  color: rgba(205, 220, 255, 0.82);
+  background: var(--tm-sider-toggle-bg);
+  color: var(--tm-sider-toggle-color);
   font-size: 15px;
   cursor: pointer;
   transition:
@@ -500,9 +623,9 @@ body {
 }
 
 .tm-theme-toggle:hover {
-  border-color: rgba(140, 165, 255, 0.36);
-  background: rgba(120, 150, 255, 0.2);
-  color: #ffffff;
+  border-color: var(--tm-brand-border);
+  background: var(--tm-sider-toggle-hover-bg);
+  color: var(--tm-sider-toggle-hover-color);
   transform: rotate(-12deg);
 }
 
@@ -510,7 +633,7 @@ body {
 .ant-pro-layout .ant-pro-page-container-children-container {
   max-width: 1640px;
   margin-inline: auto;
-  padding: 22px 28px 40px !important;
+  padding: 18px 28px 36px !important;
 }
 
 .ant-pro-layout .ant-pro-page-container-children-container > * {
@@ -518,7 +641,7 @@ body {
 }
 
 .ant-pro-layout .ant-pro-page-container-warp-page-header {
-  padding: 26px 28px 2px !important;
+  padding: 22px 28px 0 !important;
   background: transparent !important;
 }
 
@@ -536,7 +659,7 @@ body {
 
 .ant-pro-page-container-warp-page-header .ant-page-header-heading-title {
   color: var(--tm-text-primary) !important;
-  font-size: 25px !important;
+  font-size: 23px !important;
   font-weight: 700 !important;
   letter-spacing: -0.02em;
   line-height: 1.25 !important;
@@ -545,7 +668,7 @@ body {
 .ant-pro-page-container-warp-page-header .ant-page-header-heading-sub-title {
   margin-inline-start: 0;
   color: var(--tm-text-tertiary);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 400;
 }
 
@@ -775,24 +898,23 @@ body {
   color: var(--tm-text-secondary);
 }
 
-/* Project detail command tabs — pill style */
+/* Project detail tabs — refined underline style */
 .ant-tabs.tm-project-tabs > .ant-tabs-nav {
-  margin: 0 !important;
+  margin: 0 0 14px !important;
 }
 
 .ant-tabs.tm-project-tabs > .ant-tabs-nav::before {
-  display: none !important;
+  border-bottom: 1px solid var(--tm-border) !important;
 }
 
 .ant-tabs.tm-project-tabs > .ant-tabs-nav .ant-tabs-tab {
-  margin: 2px !important;
-  padding: 7px 11px !important;
-  border-radius: 10px;
+  margin: 0 2px !important;
+  padding: 9px 10px !important;
+  border-radius: 8px 8px 0 0;
   font-size: 13px;
   transition:
     background 0.2s ease,
-    color 0.2s ease,
-    box-shadow 0.2s ease;
+    color 0.2s ease;
 }
 
 .ant-tabs.tm-project-tabs > .ant-tabs-nav .ant-tabs-tab:hover {
@@ -800,16 +922,16 @@ body {
 }
 
 .ant-tabs.tm-project-tabs > .ant-tabs-nav .ant-tabs-tab.ant-tabs-tab-active {
-  background: linear-gradient(135deg, var(--tm-brand-soft-strong), var(--tm-brand-2-soft));
-  box-shadow: inset 0 0 0 1px var(--tm-brand-border);
+  background: transparent;
 }
 
 .ant-tabs.tm-project-tabs > .ant-tabs-nav .ant-tabs-ink-bar {
-  display: none;
+  display: block;
+  height: 2.5px !important;
 }
 
 .ant-tabs.tm-project-tabs > .ant-tabs-content-holder {
-  margin-top: 16px;
+  margin-top: 0;
 }
 
 /* ==========================================================================

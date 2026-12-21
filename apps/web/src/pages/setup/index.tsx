@@ -31,7 +31,7 @@ export default function SetupPage() {
     onSuccess: (session) => {
       setSession(session);
       message.success('初始化完成，已登录为管理员');
-      history.replace('/projects');
+      history.replace('/workbench');
     },
     onError: (error: Error) => {
       message.error(error.message);

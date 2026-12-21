@@ -171,6 +171,56 @@ export interface AuditLog {
   createdAt: string;
 }
 
+export interface DashboardSyncBreakdown {
+  synced: number;
+  pending: number;
+  syncing: number;
+  failed: number;
+  unlinked: number;
+}
+
+export interface DashboardSummary {
+  projects: { total: number; sync: DashboardSyncBreakdown };
+  assets: {
+    testPlans: number;
+    testCases: number;
+    apiCases: number;
+    uiCases: number;
+    suites: number;
+    dataSets: number;
+    perfScenarios: number;
+  };
+  runs: {
+    total: number;
+    succeeded: number;
+    failed: number;
+    cancelled: number;
+    running: number;
+    passRate: number | null;
+  };
+  defects: { total: number; open: number; openHigh: number };
+  generation: { total: number; active: number };
+  models: {
+    enabled: number;
+    defaultModel: { name: string; provider: string; model: string } | null;
+  };
+  recentProjects: Project[];
+  recentRuns: Array<{
+    id: string;
+    projectId: string;
+    projectName: string;
+    name: string;
+    type: string;
+    status: string;
+    createdAt: string;
+    finishedAt: string | null;
+  }>;
+}
+
+export const dashboardApi = {
+  summary: () => apiRequest<DashboardSummary>('/dashboard/summary'),
+};
+
 export const authApi = {
   setupStatus: () =>
     apiRequest<{ setupRequired: boolean }>('/auth/setup-status', { skipAuth: true }),

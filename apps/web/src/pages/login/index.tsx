@@ -23,7 +23,7 @@ export default function LoginPage() {
     onSuccess: (session) => {
       setSession(session);
       message.success('登录成功');
-      history.replace('/projects');
+      history.replace('/workbench');
     },
     onError: (error: Error) => {
       message.error(error.message);

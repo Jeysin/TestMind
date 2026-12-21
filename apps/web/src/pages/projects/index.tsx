@@ -1,44 +1,25 @@
 import {
   ArrowRightOutlined,
   BranchesOutlined,
-  CheckCircleOutlined,
-  CloudSyncOutlined,
-  FolderOpenOutlined,
   LinkOutlined,
   PlusOutlined,
   RocketOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
 import { PageContainer } from '@ant-design/pro-components';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { history } from '@umijs/max';
-import {
-  Alert,
-  Button,
-  Empty,
-  Form,
-  Input,
-  Modal,
-  message,
-  Pagination,
-  Segmented,
-  Skeleton,
-} from 'antd';
+import { useQuery } from '@tanstack/react-query';
+import { history, useLocation } from '@umijs/max';
+import { Alert, Button, Empty, Input, Pagination, Segmented, Skeleton } from 'antd';
 import { Fragment, useMemo, useState } from 'react';
+import { CreateProjectModal } from '@/components/CreateProjectModal';
 import { ProjectSyncTag } from '@/components/ProjectSyncTag';
 import { t } from '@/i18n';
 import { projectsApi } from '@/services/api';
 import styles from './projects.module.css';
 
-interface ProjectForm {
-  name: string;
-  description?: string;
-  repoUrl?: string;
-}
-
 type FilterKey = 'all' | 'synced' | 'pending' | 'unlinked';
 
-const PAGE_SIZE = 9;
+const PAGE_SIZE = 12;
 
 const ROLE_LABELS: Record<string, string> = {
   owner: '所有者',
@@ -51,7 +32,7 @@ const MARK_TONES = [styles.markBlue, styles.markViolet, styles.markCyan, styles.
 
 const FLOW_STEPS = ['创建项目', '接入 OpenAPI / Git', '生成用例', '运行测试', '查看报告'];
 
-const SKELETON_SLOTS = ['s1', 's2', 's3', 's4', 's5', 's6'];
+const SKELETON_SLOTS = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8'];
 
 function markTone(id: string): string {
   let sum = 0;
@@ -71,29 +52,25 @@ function formatUpdated(value?: string | null): string {
   });
 }
 
+function shortRepoUrl(url: string): string {
+  return url.replace(/^https?:\/\//, '').replace(/\.git$/, '');
+}
+
+function resolveInitialFilter(search: string): FilterKey {
+  const value = new URLSearchParams(search).get('status');
+  return value === 'synced' || value === 'pending' || value === 'unlinked' ? value : 'all';
+}
+
 export default function ProjectsPage() {
-  const queryClient = useQueryClient();
-  const [modalOpen, setModalOpen] = useState(false);
-  const [form] = Form.useForm<ProjectForm>();
+  const location = useLocation();
+  const [createOpen, setCreateOpen] = useState(false);
   const [keyword, setKeyword] = useState('');
-  const [filter, setFilter] = useState<FilterKey>('all');
+  const [filter, setFilter] = useState<FilterKey>(() => resolveInitialFilter(location.search));
   const [page, setPage] = useState(1);
 
   const projectsQuery = useQuery({
     queryKey: ['projects'],
     queryFn: () => projectsApi.list({ page: 1, pageSize: 100 }),
-  });
-
-  const createMutation = useMutation({
-    mutationFn: projectsApi.create,
-    onSuccess: (project) => {
-      message.success('项目已创建');
-      setModalOpen(false);
-      form.resetFields();
-      queryClient.invalidateQueries({ queryKey: ['projects'] });
-      history.push(`/projects/${project.id}`);
-    },
-    onError: (error: Error) => message.error(error.message),
   });
 
   const projects = projectsQuery.data?.items ?? [];
@@ -128,8 +105,6 @@ export default function ProjectsPage() {
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
-
-  const openCreateModal = () => setModalOpen(true);
 
   const renderContent = () => {
     if (projectsQuery.isError) {
@@ -181,7 +156,12 @@ export default function ProjectsPage() {
               </Fragment>
             ))}
           </ol>
-          <Button type="primary" size="large" icon={<PlusOutlined />} onClick={openCreateModal}>
+          <Button
+            type="primary"
+            size="large"
+            icon={<PlusOutlined />}
+            onClick={() => setCreateOpen(true)}
+          >
             {t('projects.empty.create')}
           </Button>
         </div>
@@ -210,10 +190,42 @@ export default function ProjectsPage() {
                 setPage(1);
               }}
               options={[
-                { label: `全部 ${stats.total}`, value: 'all' },
-                { label: `已同步 ${stats.synced}`, value: 'synced' },
-                { label: `待处理 ${stats.attention}`, value: 'pending' },
-                { label: `未接入 ${stats.unlinked}`, value: 'unlinked' },
+                {
+                  value: 'all',
+                  label: (
+                    <span className={styles.segLabel}>
+                      <i className={`${styles.segDot} ${styles.segDotAll}`} />
+                      全部 {stats.total}
+                    </span>
+                  ),
+                },
+                {
+                  value: 'synced',
+                  label: (
+                    <span className={styles.segLabel}>
+                      <i className={`${styles.segDot} ${styles.segDotSynced}`} />
+                      已同步 {stats.synced}
+                    </span>
+                  ),
+                },
+                {
+                  value: 'pending',
+                  label: (
+                    <span className={styles.segLabel}>
+                      <i className={`${styles.segDot} ${styles.segDotPending}`} />
+                      待处理 {stats.attention}
+                    </span>
+                  ),
+                },
+                {
+                  value: 'unlinked',
+                  label: (
+                    <span className={styles.segLabel}>
+                      <i className={`${styles.segDot} ${styles.segDotUnlinked}`} />
+                      未接入 {stats.unlinked}
+                    </span>
+                  ),
+                },
               ]}
             />
           </div>
@@ -244,7 +256,7 @@ export default function ProjectsPage() {
                   key={project.id}
                   href={`/projects/${project.id}`}
                   className={styles.card}
-                  style={{ animationDelay: `${index * 40}ms` }}
+                  style={{ animationDelay: `${index * 25}ms` }}
                   onClick={(event) => {
                     event.preventDefault();
                     history.push(`/projects/${project.id}`);
@@ -277,7 +289,7 @@ export default function ProjectsPage() {
                       {project.repoUrl ? (
                         <>
                           <BranchesOutlined className={styles.repoIcon} />
-                          <span>{project.repoUrl}</span>
+                          <span>{shortRepoUrl(project.repoUrl)}</span>
                         </>
                       ) : (
                         <>
@@ -310,96 +322,21 @@ export default function ProjectsPage() {
   };
 
   return (
-    <PageContainer title={false} className="tm-projects-page">
+    <PageContainer title={false}>
       <div className={styles.page}>
-        <section className={styles.hero}>
-          <div className={styles.heroContent}>
-            <span className={styles.eyebrow}>
-              <span className={styles.pulseDot} />
-              WORKSPACE · 项目空间
-            </span>
+        <div className={styles.pageHead}>
+          <div className={styles.pageHeadTitle}>
             <h1 className={styles.title}>项目管理</h1>
-            <p className={styles.subtitle}>管理被测系统、代码同步状态与测试资产</p>
+            <span className={styles.subtitle}>管理被测系统、代码同步状态与测试资产</span>
           </div>
-          <div className={styles.heroAction}>
-            <Button type="primary" size="large" icon={<PlusOutlined />} onClick={openCreateModal}>
-              创建项目
-            </Button>
-          </div>
-        </section>
-
-        {projects.length > 0 && (
-          <section className={styles.stats} aria-label="项目概览">
-            <div className={styles.stat}>
-              <span className={`${styles.statIcon} ${styles.statBlue}`}>
-                <FolderOpenOutlined />
-              </span>
-              <span className={styles.statMeta}>
-                <span className={styles.statValue}>{stats.total}</span>
-                <span className={styles.statLabel}>项目总数</span>
-              </span>
-            </div>
-            <div className={styles.stat}>
-              <span className={`${styles.statIcon} ${styles.statViolet}`}>
-                <CheckCircleOutlined />
-              </span>
-              <span className={styles.statMeta}>
-                <span className={styles.statValue}>{stats.synced}</span>
-                <span className={styles.statLabel}>已同步最新代码</span>
-              </span>
-            </div>
-            <div className={styles.stat}>
-              <span className={`${styles.statIcon} ${styles.statAmber}`}>
-                <CloudSyncOutlined />
-              </span>
-              <span className={styles.statMeta}>
-                <span className={styles.statValue}>{stats.attention}</span>
-                <span className={styles.statLabel}>待处理变更 / 同步异常</span>
-              </span>
-            </div>
-            <div className={styles.stat}>
-              <span className={`${styles.statIcon} ${styles.statSlate}`}>
-                <LinkOutlined />
-              </span>
-              <span className={styles.statMeta}>
-                <span className={styles.statValue}>{stats.unlinked}</span>
-                <span className={styles.statLabel}>未接入 Git 仓库</span>
-              </span>
-            </div>
-          </section>
-        )}
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
+            创建项目
+          </Button>
+        </div>
 
         {renderContent()}
 
-        <Modal
-          title="创建项目"
-          open={modalOpen}
-          onCancel={() => setModalOpen(false)}
-          onOk={() => form.submit()}
-          confirmLoading={createMutation.isPending}
-          destroyOnHidden
-        >
-          <Form<ProjectForm>
-            form={form}
-            layout="vertical"
-            onFinish={(values) => createMutation.mutate(values)}
-            requiredMark={false}
-          >
-            <Form.Item
-              label="项目名称"
-              name="name"
-              rules={[{ required: true, message: '请输入项目名称' }]}
-            >
-              <Input placeholder="例如：订单系统" maxLength={120} />
-            </Form.Item>
-            <Form.Item label="描述" name="description">
-              <Input.TextArea rows={3} placeholder="可选：项目简介" maxLength={2000} />
-            </Form.Item>
-            <Form.Item label="Git 仓库地址（可选）" name="repoUrl">
-              <Input placeholder="https://github.com/org/repo.git 或本地路径" maxLength={500} />
-            </Form.Item>
-          </Form>
-        </Modal>
+        <CreateProjectModal open={createOpen} onClose={() => setCreateOpen(false)} />
       </div>
     </PageContainer>
   );
