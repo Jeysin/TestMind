@@ -633,7 +633,7 @@ body {
 .ant-pro-layout .ant-pro-page-container-children-container {
   max-width: 1640px;
   margin-inline: auto;
-  padding: 18px 28px 36px !important;
+  padding: 12px 28px 28px !important;
 }
 
 .ant-pro-layout .ant-pro-page-container-children-container > * {

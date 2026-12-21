@@ -10,7 +10,7 @@ import { PageContainer } from '@ant-design/pro-components';
 import { useQuery } from '@tanstack/react-query';
 import { history, useLocation } from '@umijs/max';
 import { Alert, Button, Empty, Input, Pagination, Segmented, Skeleton } from 'antd';
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { CreateProjectModal } from '@/components/CreateProjectModal';
 import { ProjectSyncTag } from '@/components/ProjectSyncTag';
 import { t } from '@/i18n';
@@ -19,7 +19,28 @@ import styles from './projects.module.css';
 
 type FilterKey = 'all' | 'synced' | 'pending' | 'unlinked';
 
-const PAGE_SIZE = 12;
+const CARD_MIN_WIDTH = 255;
+const GRID_GAP = 14;
+const CARD_HEIGHT = 156;
+const PAGE_BOTTOM_RESERVE = 80;
+const MIN_PAGE_SIZE = 12;
+const MAX_PAGE_SIZE = 60;
+
+function computePageSize(width: number, height: number, top: number): number {
+  const cols = Math.max(1, Math.floor((width + GRID_GAP) / (CARD_MIN_WIDTH + GRID_GAP)));
+  const rows = Math.max(
+    2,
+    Math.floor((height - top - PAGE_BOTTOM_RESERVE + GRID_GAP) / (CARD_HEIGHT + GRID_GAP)),
+  );
+  return Math.min(MAX_PAGE_SIZE, Math.max(MIN_PAGE_SIZE, cols * rows));
+}
+
+function estimatePageSize(): number {
+  if (typeof window === 'undefined') return 20;
+  const siderWidth = window.innerWidth >= 992 ? 236 : 0;
+  const width = Math.max(320, window.innerWidth - siderWidth - 56);
+  return computePageSize(width, window.innerHeight, 140);
+}
 
 const ROLE_LABELS: Record<string, string> = {
   owner: '所有者',
@@ -67,6 +88,8 @@ export default function ProjectsPage() {
   const [keyword, setKeyword] = useState('');
   const [filter, setFilter] = useState<FilterKey>(() => resolveInitialFilter(location.search));
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(estimatePageSize);
+  const gridRef = useRef<HTMLDivElement>(null);
 
   const projectsQuery = useQuery({
     queryKey: ['projects'],
@@ -102,9 +125,29 @@ export default function ProjectsPage() {
     });
   }, [projects, filter, keyword]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
-  const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const paged = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const hasGrid = !projectsQuery.isLoading && !projectsQuery.isError && filtered.length > 0;
+
+  useEffect(() => {
+    if (!hasGrid) return;
+    const recompute = () => {
+      const grid = gridRef.current;
+      if (!grid) return;
+      const top = grid.getBoundingClientRect().top + window.scrollY;
+      const next = computePageSize(grid.clientWidth, window.innerHeight, top);
+      setPageSize((prev) => (prev === next ? prev : next));
+    };
+    recompute();
+    const observer = new ResizeObserver(recompute);
+    if (gridRef.current) observer.observe(gridRef.current);
+    window.addEventListener('resize', recompute);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', recompute);
+    };
+  }, [hasGrid]);
 
   const renderContent = () => {
     if (projectsQuery.isError) {
@@ -250,13 +293,14 @@ export default function ProjectsPage() {
           </div>
         ) : (
           <>
-            <div className={styles.grid}>
+            <div className={styles.grid} ref={gridRef}>
               {paged.map((project, index) => (
                 <a
                   key={project.id}
                   href={`/projects/${project.id}`}
                   className={styles.card}
-                  style={{ animationDelay: `${index * 25}ms` }}
+                  data-project-card
+                  style={{ animationDelay: `${Math.min(index, 11) * 25}ms` }}
                   onClick={(event) => {
                     event.preventDefault();
                     history.push(`/projects/${project.id}`);
@@ -304,11 +348,11 @@ export default function ProjectsPage() {
               ))}
             </div>
 
-            {filtered.length > PAGE_SIZE && (
+            {filtered.length > pageSize && (
               <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                 <Pagination
                   current={safePage}
-                  pageSize={PAGE_SIZE}
+                  pageSize={pageSize}
                   total={filtered.length}
                   showSizeChanger={false}
                   onChange={(nextPage) => setPage(nextPage)}
