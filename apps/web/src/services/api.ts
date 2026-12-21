@@ -2223,3 +2223,217 @@ export const defectsApi = {
       body: JSON.stringify(body),
     }),
 };
+
+export interface GlobalProjectOption {
+  id: string;
+  name: string;
+}
+
+export interface GlobalListParams {
+  projectId?: string;
+  q?: string;
+  status?: string;
+  type?: string;
+  method?: string;
+  riskLevel?: string;
+  platform?: string;
+  severity?: string;
+  priority?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface GlobalFlow {
+  id: string;
+  modelId: string;
+  projectId: string;
+  projectName: string;
+  name: string;
+  description: string;
+  endpointRefs: string[];
+  riskLevel: string;
+  modelVersion: number | null;
+  modelTitle: string;
+}
+
+export interface GlobalEndpoint {
+  id: string;
+  modelId: string;
+  projectId: string;
+  projectName: string;
+  method: string;
+  path: string;
+  operationId: string | null;
+  summary: string | null;
+  tags: string[];
+  successCode: number;
+  requiresAuth: boolean;
+  riskLevel: string;
+  source: string;
+  modelVersion: number | null;
+  modelTitle: string;
+}
+
+export interface GlobalTestPlan {
+  id: string;
+  projectId: string;
+  projectName: string;
+  name: string;
+  scope: { endpoints: string[]; excluded: string[] };
+  riskLevel: string;
+  summary: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GlobalTestCase {
+  id: string;
+  projectId: string;
+  projectName: string;
+  type: string;
+  name: string;
+  description: string;
+  method: string;
+  path: string;
+  scenario: string;
+  status: string;
+  source: string;
+  confidence: number;
+  version: number;
+  tags: string[];
+  runCount: number;
+  passCount: number;
+  lastRunStatus: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GlobalSuite {
+  id: string;
+  projectId: string;
+  projectName: string;
+  name: string;
+  description: string;
+  type: string;
+  caseIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GlobalDataSet {
+  id: string;
+  projectId: string;
+  projectName: string;
+  name: string;
+  description: string;
+  rowCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GlobalPerfScenario {
+  id: string;
+  projectId: string;
+  projectName: string;
+  name: string;
+  description: string;
+  template: string;
+  targetEndpoints: string[];
+  version: number;
+  status: string;
+  source: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GlobalUiCase {
+  id: string;
+  projectId: string;
+  projectName: string;
+  type: string;
+  name: string;
+  description: string;
+  path: string;
+  scenario: string;
+  platform: string;
+  status: string;
+  version: number;
+  tags: string[];
+  runCount: number;
+  passCount: number;
+  lastRunStatus: string | null;
+  healCount: number;
+  uiHealthStatus: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GlobalRun {
+  id: string;
+  projectId: string;
+  projectName: string;
+  name: string;
+  type: string;
+  trigger: string;
+  status: string;
+  stats: RunStats;
+  suiteName: string | null;
+  environmentName: string | null;
+  dataSetName: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface GlobalDefect {
+  id: string;
+  projectId: string;
+  projectName: string;
+  number: number;
+  code: string;
+  title: string;
+  description: string;
+  status: DefectStatus;
+  severity: DefectSeverity;
+  priority: DefectPriority;
+  caseId: string | null;
+  runId: string | null;
+  foundVersion: string;
+  fixedVersion: string;
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+  closedAt: string | null;
+}
+
+export interface GlobalAuditLog extends Omit<AuditLog, 'projectId'> {
+  projectId: string | null;
+  projectName: string | null;
+}
+
+function globalList<T>(resource: string, params: GlobalListParams): Promise<Paginated<T>> {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') {
+      search.set(key, String(value));
+    }
+  }
+  const suffix = search.toString() ? `?${search.toString()}` : '';
+  return apiRequest<Paginated<T>>(`/global/${resource}${suffix}`);
+}
+
+export const globalApi = {
+  projects: () => apiRequest<{ items: GlobalProjectOption[] }>('/global/projects'),
+  flows: (params: GlobalListParams = {}) => globalList<GlobalFlow>('flows', params),
+  endpoints: (params: GlobalListParams = {}) => globalList<GlobalEndpoint>('endpoints', params),
+  testPlans: (params: GlobalListParams = {}) => globalList<GlobalTestPlan>('test-plans', params),
+  testCases: (params: GlobalListParams = {}) => globalList<GlobalTestCase>('test-cases', params),
+  suites: (params: GlobalListParams = {}) => globalList<GlobalSuite>('suites', params),
+  dataSets: (params: GlobalListParams = {}) => globalList<GlobalDataSet>('data-sets', params),
+  perf: (params: GlobalListParams = {}) => globalList<GlobalPerfScenario>('perf', params),
+  uiCases: (params: GlobalListParams = {}) => globalList<GlobalUiCase>('ui-cases', params),
+  runs: (params: GlobalListParams = {}) => globalList<GlobalRun>('runs', params),
+  defects: (params: GlobalListParams = {}) => globalList<GlobalDefect>('defects', params),
+  auditLogs: (params: GlobalListParams = {}) => globalList<GlobalAuditLog>('audit-logs', params),
+};

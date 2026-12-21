@@ -14,6 +14,7 @@ import { ChangesModule } from './modules/changes/changes.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { DefectsModule } from './modules/defects/defects.module';
 import { GenerationModule } from './modules/generation/generation.module';
+import { GlobalModule } from './modules/global/global.module';
 import { HealthModule } from './modules/health/health.module';
 import { ModelConfigsModule } from './modules/model-configs/model-configs.module';
 import { PerfModule } from './modules/perf/perf.module';
@@ -38,6 +39,7 @@ import { UsersModule } from './modules/users/users.module';
     AiModule,
     SystemModelModule,
     DashboardModule,
+    GlobalModule,
     GenerationModule,
     RunsModule,
     DefectsModule,

@@ -257,7 +257,7 @@ export default function WorkbenchPage() {
             value={assets.testCases}
             unit="条"
             hint={`接口 ${assets.apiCases} · UI ${assets.uiCases} · 套件 ${assets.suites}`}
-            onClick={() => history.push('/projects')}
+            onClick={() => history.push('/test-cases')}
           />
           <StatTile
             icon={<FileDoneOutlined />}
@@ -266,7 +266,7 @@ export default function WorkbenchPage() {
             value={runs.total}
             unit="份"
             hint={`成功 ${runs.succeeded} · 失败 ${runs.failed} · 进行中 ${runs.running}`}
-            onClick={() => history.push('/projects')}
+            onClick={() => history.push('/runs')}
           />
           <StatTile
             icon={<BugOutlined />}
@@ -275,7 +275,7 @@ export default function WorkbenchPage() {
             value={defects.open}
             unit="个"
             hint={`高优先级 ${defects.openHigh} · 缺陷总数 ${defects.total}`}
-            onClick={() => history.push('/projects')}
+            onClick={() => history.push('/defects')}
           />
           <StatTile
             icon={<RobotOutlined />}
@@ -284,7 +284,7 @@ export default function WorkbenchPage() {
             value={generation.active}
             unit="进行中"
             hint={`累计 ${generation.total} 个 · 性能场景 ${assets.perfScenarios}`}
-            onClick={() => history.push('/projects')}
+            onClick={() => history.push('/test-plans')}
           />
         </section>
 
@@ -314,7 +314,7 @@ export default function WorkbenchPage() {
               className={styles.listCard}
               title="最近测试报告"
               extra={
-                <Button type="link" size="small" onClick={() => history.push('/projects')}>
+                <Button type="link" size="small" onClick={() => history.push('/runs')}>
                   查看报告
                 </Button>
               }
