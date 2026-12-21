@@ -191,8 +191,12 @@ export const layout = () => ({
   menuHeaderRender: (_logo: ReactNode, _title: ReactNode, props: { collapsed?: boolean }) => (
     <BrandLockup collapsed={Boolean(props?.collapsed)} />
   ),
-  menuFooterRender: (props: { collapsed?: boolean }) => (
-    <LayoutRight collapsed={Boolean(props?.collapsed)} />
+  collapsedButtonRender: () => null,
+  menuFooterRender: (props: { collapsed?: boolean; onCollapse?: (collapsed: boolean) => void }) => (
+    <LayoutRight
+      collapsed={Boolean(props?.collapsed)}
+      onToggleCollapse={() => props?.onCollapse?.(!props?.collapsed)}
+    />
   ),
   onMenuHeaderClick: () => history.push('/workbench'),
 });

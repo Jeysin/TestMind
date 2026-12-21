@@ -1,4 +1,11 @@
-import { LogoutOutlined, MoonOutlined, SettingOutlined, SunOutlined } from '@ant-design/icons';
+import {
+  LogoutOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  MoonOutlined,
+  SettingOutlined,
+  SunOutlined,
+} from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { history } from '@umijs/max';
 import { Dropdown, Tooltip } from 'antd';
@@ -6,7 +13,13 @@ import { authApi } from '@/services/api';
 import { clearSession, getStoredUser } from '@/services/http';
 import { useThemeMode } from '@/theme';
 
-export function LayoutRight({ collapsed = false }: { collapsed?: boolean }) {
+export function LayoutRight({
+  collapsed = false,
+  onToggleCollapse,
+}: {
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
+}) {
   const { mode, toggle } = useThemeMode();
   const queryClient = useQueryClient();
   const user = getStoredUser();
@@ -59,11 +72,25 @@ export function LayoutRight({ collapsed = false }: { collapsed?: boolean }) {
           )}
         </button>
       </Dropdown>
-      <Tooltip title={mode === 'dark' ? '切换到浅色模式' : '切换到深色模式'}>
-        <button type="button" className="tm-theme-toggle" aria-label="切换主题" onClick={toggle}>
-          {mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
-        </button>
-      </Tooltip>
+      <div className="tm-sider-dock-actions">
+        <Tooltip title={mode === 'dark' ? '切换到浅色模式' : '切换到深色模式'}>
+          <button type="button" className="tm-theme-toggle" aria-label="切换主题" onClick={toggle}>
+            {mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+          </button>
+        </Tooltip>
+        {onToggleCollapse && (
+          <Tooltip title={collapsed ? '展开侧边栏' : '收起侧边栏'}>
+            <button
+              type="button"
+              className="tm-collapse-toggle"
+              aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'}
+              onClick={onToggleCollapse}
+            >
+              {collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+            </button>
+          </Tooltip>
+        )}
+      </div>
     </div>
   );
 }
