@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./brand/final/logo-mark.svg" alt="TestMind Logo" width="112" height="112">
+</p>
+
 # TestMind
 
 > 开源的 AI 原生测试资产平台 —— 让每一次发布都有底气。
@@ -135,6 +139,21 @@ node apps/cli/dist/index.js --help
 ## 贡献
 
 欢迎参与贡献！请先阅读 [CONTRIBUTING.md](./CONTRIBUTING.md) 与 [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)。架构与关键决策见 [docs/adr](./docs/adr/README.md)。
+
+## 品牌标识
+
+官方 Logo 位于 [`brand/final/`](./brand/final/)：蓝色渐变护盾 + 白色粗体 T（横杠右臂折成对勾，寓意测试通过）。
+
+| 文件 | 用途 |
+|---|---|
+| `logo-mark.svg` | 主标（盾牌渐变 `#0A30EE → #1B4CF5 → #2F72F8` + 白色 T） |
+| `logo-mark-flat.svg` | 纯色版（`#1B4DFF`），印刷 / 周边 |
+| `logo-mark-mono.svg` | 单色镂空版（`currentColor`，T 为镂空） |
+| `favicon.svg` | 浏览器标签页图标（白底圆角方块 + 盾牌） |
+| `apple-touch-icon.png` / `icon-192.png` / `icon-512.png` | iOS 主屏 / PWA 图标 |
+| `icon-tile.svg` | 白底圆角应用图标母版 |
+
+前端统一通过 `apps/web/src/components/BrandLogo.tsx`（`BrandMark` / `BrandLockup`）引用，运行时的静态文件位于 `apps/web/public/`。
 
 ## 许可证
 
