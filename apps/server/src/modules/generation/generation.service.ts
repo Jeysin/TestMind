@@ -2,7 +2,9 @@ import { Injectable } from '@nestjs/common';
 import {
   buildApiCasesMessages,
   buildSystemContext,
+  buildTestDataSetsMessages,
   buildTestPlanMessages,
+  buildTestSuitesMessages,
   generateFixtureApiCases,
   generateFixtureTestPlan,
   PROMPT_VERSIONS,
@@ -53,6 +55,19 @@ import { runCasesInSandbox } from './sandbox-runner';
 type TaskRow = typeof generationTasks.$inferSelect;
 type PlanRow = typeof testPlans.$inferSelect;
 type CaseRow = typeof testCases.$inferSelect;
+
+export type GenerationTaskType = 'test_plan' | 'api_cases' | 'test_suites' | 'test_data_sets';
+
+const SUPPORTED_TASK_TYPES: GenerationTaskType[] = [
+  'test_plan',
+  'api_cases',
+  'test_suites',
+  'test_data_sets',
+];
+
+function normalizePrompt(value: unknown): string {
+  return typeof value === 'string' ? value.trim().slice(0, 2000) : '';
+}
 
 export interface CaseUpdateInput {
   name?: string;
@@ -141,6 +156,135 @@ function normalizePlanDraft(raw: unknown, fallbackName: string): TestPlanDraft {
   };
 }
 
+interface SuiteDraft {
+  name: string;
+  description: string;
+  type: 'smoke' | 'regression' | 'custom';
+  caseIds: string[];
+}
+
+interface DataSetDraft {
+  name: string;
+  description: string;
+  rows: Array<Record<string, unknown>>;
+}
+
+function normalizeSuiteType(value: unknown): SuiteDraft['type'] {
+  return value === 'smoke' || value === 'regression' ? value : 'custom';
+}
+
+function buildFixtureSuiteDrafts(cases: CaseRow[]): SuiteDraft[] {
+  const smokeCases = cases
+    .filter(
+      (item) =>
+        ['smoke', 'login', 'critical_path', 'positive'].includes(item.scenario) ||
+        (item.tags ?? []).some((tag) => /smoke|冒烟/i.test(tag)),
+    )
+    .slice(0, 30);
+  const drafts: SuiteDraft[] = [];
+  if (smokeCases.length > 0) {
+    drafts.push({
+      name: '核心冒烟套件',
+      description: '覆盖登录、关键路径与正向核心场景，用于快速验证主链路',
+      type: 'smoke',
+      caseIds: smokeCases.map((item) => item.id),
+    });
+  }
+  const regression = cases.slice(0, 100);
+  if (regression.length > 0) {
+    const sameAsSmoke =
+      drafts.length === 1 &&
+      regression.length === smokeCases.length &&
+      regression.every((item, index) => item.id === smokeCases[index]?.id);
+    if (!sameAsSmoke) {
+      drafts.push({
+        name: '全量回归套件',
+        description: '覆盖当前全部可用用例，用于迭代回归验证',
+        type: 'regression',
+        caseIds: regression.map((item) => item.id),
+      });
+    }
+  }
+  if (drafts.length === 0) {
+    drafts.push({
+      name: '自定义套件',
+      description: '基于现有用例整理',
+      type: 'custom',
+      caseIds: cases.slice(0, 30).map((item) => item.id),
+    });
+  }
+  return drafts;
+}
+
+function collectDataFieldHints(
+  modelDetail: SystemModelDetail | null,
+  cases: CaseRow[],
+): Array<[string, string]> {
+  const hints = new Map<string, string>();
+  const add = (name: string, example?: unknown) => {
+    const key = name.trim();
+    if (!key || hints.has(key)) return;
+    const text =
+      typeof example === 'string' || typeof example === 'number' || typeof example === 'boolean'
+        ? String(example)
+        : '';
+    hints.set(key, text || 'sample');
+  };
+  for (const endpoint of modelDetail?.endpoints ?? []) {
+    for (const match of endpoint.path.matchAll(/\{([^}]+)\}/g)) {
+      add(match[1], '1');
+    }
+  }
+  for (const row of cases) {
+    const request = (row.request ?? {}) as Record<string, unknown>;
+    for (const groupKey of ['pathParams', 'query']) {
+      const group = request[groupKey];
+      if (group && typeof group === 'object' && !Array.isArray(group)) {
+        for (const [name, value] of Object.entries(group as Record<string, unknown>)) {
+          add(name, value);
+        }
+      }
+    }
+    for (const variable of Array.isArray(row.variables) ? row.variables : []) {
+      if (variable && typeof variable === 'object') {
+        const record = variable as Record<string, unknown>;
+        add(String(record.name ?? ''), record.example ?? record.default ?? record.value);
+      }
+    }
+  }
+  return [...hints.entries()].slice(0, 20);
+}
+
+function buildFixtureDataSets(
+  modelDetail: SystemModelDetail | null,
+  cases: CaseRow[],
+): DataSetDraft[] {
+  const title = modelDetail?.title ?? '接口';
+  const hints = collectDataFieldHints(modelDetail, cases);
+  if (hints.length === 0) {
+    return [
+      {
+        name: `${title} 示例测试数据`,
+        description: '通用示例数据，可按需修改字段',
+        rows: [{ sample: 'demo' }, { sample: 'boundary' }],
+      },
+    ];
+  }
+  const primary: Record<string, unknown> = {};
+  const alternative: Record<string, unknown> = {};
+  for (const [name, example] of hints) {
+    primary[name] = example;
+    alternative[name] = /^\d+$/.test(example) ? String(Number(example) + 1) : `${example}-2`;
+  }
+  return [
+    {
+      name: `${title} 标准测试数据`,
+      description: `覆盖 ${hints.map(([name]) => name).join('、')} 等字段的常规与备选取值`,
+      rows: [primary, alternative],
+    },
+  ];
+}
+
 @Injectable()
 export class GenerationService {
   constructor(
@@ -154,14 +298,20 @@ export class GenerationService {
   async createTask(
     projectId: string,
     userId: string,
-    input: { type: 'test_plan' | 'api_cases'; planId?: string; modelId?: string },
+    input: {
+      type: GenerationTaskType;
+      planId?: string;
+      modelId?: string;
+      prompt?: string;
+    },
   ) {
-    if (input.type !== 'test_plan' && input.type !== 'api_cases') {
+    if (!SUPPORTED_TASK_TYPES.includes(input.type)) {
       throw new AppError('VALIDATION_ERROR', 'Unsupported task type', 400);
     }
     if (input.planId) {
       await this.getPlan(projectId, input.planId);
     }
+    const prompt = normalizePrompt(input.prompt);
     const [task] = await this.db.db
       .insert(generationTasks)
       .values({
@@ -174,6 +324,7 @@ export class GenerationService {
         input: {
           ...(input.planId ? { planId: input.planId } : {}),
           ...(input.modelId ? { modelId: input.modelId } : {}),
+          ...(prompt ? { prompt } : {}),
         },
         createdBy: userId,
       })
@@ -306,17 +457,22 @@ export class GenerationService {
 
     try {
       const modelDetail = await this.systemModel.getLatest(task.projectId);
-      if (!modelDetail) {
+      const requiresModel = task.type === 'test_plan' || task.type === 'api_cases';
+      if (requiresModel && !modelDetail) {
         throw new Error(
-          'No system model found. Import an OpenAPI document or connect a Git repository first.',
+          'No system model found. Import an OpenAPI document, connect a Git repository or add endpoints manually first.',
         );
       }
       if (await this.isCancelled(taskId)) return;
 
-      if (task.type === 'test_plan') {
+      if (task.type === 'test_plan' && modelDetail) {
         await this.runTestPlanTask(task, modelDetail);
-      } else if (task.type === 'api_cases') {
+      } else if (task.type === 'api_cases' && modelDetail) {
         await this.runApiCasesTask(task, modelDetail);
+      } else if (task.type === 'test_suites') {
+        await this.runTestSuitesTask(task, modelDetail);
+      } else if (task.type === 'test_data_sets') {
+        await this.runTestDataSetsTask(task, modelDetail);
       } else {
         throw new Error(`Unsupported task type: ${task.type}`);
       }
@@ -343,7 +499,10 @@ export class GenerationService {
       plan = generateFixtureTestPlan(modelLike);
       promptVersion = 'fixture-v1';
     } else {
-      const messages = buildTestPlanMessages(buildSystemContext(modelLike));
+      const prompt = normalizePrompt(task.input.prompt);
+      const messages = buildTestPlanMessages(buildSystemContext(modelLike), {
+        ...(prompt ? { prompt } : {}),
+      });
       const result = await ai.gateway.completeJson<TestPlanDraft>({
         messages,
         purpose: 'test_plan',
@@ -421,6 +580,7 @@ export class GenerationService {
       await this.patchTask(task.id, { stage: 'validating_cases', progress: 55 });
     } else {
       promptVersion = PROMPT_VERSIONS.apiCases;
+      const prompt = normalizePrompt(task.input.prompt);
       const context = buildSystemContext(modelLike);
       const endpoints = context.endpoints;
       for (let index = 0; index < endpoints.length; index += CHUNK_SIZE) {
@@ -435,6 +595,7 @@ export class GenerationService {
           plan,
           existingSignatures: [...existingSignatures],
           endpointRefs: chunkRefs,
+          ...(prompt ? { prompt } : {}),
         });
         const response = await ai.gateway.completeJson<{ cases?: unknown[] }>({
           messages,
@@ -633,7 +794,316 @@ export class GenerationService {
     });
   }
 
+  private async runTestSuitesTask(task: TaskRow, modelDetail: SystemModelDetail | null) {
+    const prompt = normalizePrompt(task.input.prompt);
+    await this.patchTask(task.id, { stage: 'loading_test_cases', progress: 15 });
+    const caseRows = await this.db.db
+      .select()
+      .from(testCases)
+      .where(
+        and(
+          eq(testCases.projectId, task.projectId),
+          ne(testCases.status, 'rejected'),
+          ne(testCases.status, 'archived'),
+        ),
+      )
+      .orderBy(desc(testCases.updatedAt))
+      .limit(300);
+    if (caseRows.length === 0) {
+      throw new Error('暂无可用于生成套件的测试用例，请先创建或生成测试用例');
+    }
+    if (await this.isCancelled(task.id)) return;
+
+    const ai = await this.ai.createGateway(task.projectId, task.id);
+    await this.patchTask(task.id, { stage: 'generating_test_suites', progress: 35 });
+
+    let drafts: SuiteDraft[];
+    let promptVersion: string;
+    if (ai.isFixture || !ai.gateway) {
+      drafts = buildFixtureSuiteDrafts(caseRows);
+      promptVersion = 'fixture-v1';
+    } else {
+      const messages = buildTestSuitesMessages({
+        context: {
+          title: modelDetail?.title ?? '手工维护的测试资产',
+          version: modelDetail?.version ?? 1,
+          summary: modelDetail?.summary ?? '',
+          endpoints: (modelDetail?.endpoints ?? []).map((endpoint) => ({
+            method: endpoint.method,
+            path: endpoint.path,
+            summary: endpoint.summary,
+            tags: endpoint.tags,
+          })),
+          flows: (modelDetail?.flows ?? []).map((flow) => ({
+            name: flow.name,
+            endpointRefs: flow.endpointRefs,
+          })),
+        },
+        cases: caseRows.map((item) => ({
+          id: item.id,
+          name: item.name,
+          method: item.method,
+          path: item.path,
+          scenario: item.scenario,
+          type: item.type,
+          tags: item.tags,
+          status: item.status,
+        })),
+        ...(prompt ? { prompt } : {}),
+      });
+      const response = await ai.gateway.completeJson<{ suites?: unknown[] }>({
+        messages,
+        purpose: 'test_suites',
+        temperature: 0.2,
+      });
+      const raw = Array.isArray(response.data?.suites) ? response.data.suites : [];
+      drafts = raw.map((item) => {
+        const record = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+        return {
+          name: typeof record.name === 'string' ? record.name : '',
+          description: typeof record.description === 'string' ? record.description : '',
+          type: normalizeSuiteType(record.type),
+          caseIds: Array.isArray(record.caseIds) ? record.caseIds.map(String) : [],
+        };
+      });
+      promptVersion = PROMPT_VERSIONS.testSuites;
+    }
+
+    if (await this.isCancelled(task.id)) return;
+    const validCaseIds = new Set(caseRows.map((item) => item.id));
+    const seenNames = new Set<string>();
+    const generatedCount = drafts.length;
+    const normalized: SuiteDraft[] = [];
+    for (const draft of drafts) {
+      const name = draft.name.trim().slice(0, 200);
+      const caseIds = [...new Set(draft.caseIds)]
+        .filter((id) => validCaseIds.has(id))
+        .slice(0, 500);
+      if (!name || caseIds.length === 0 || seenNames.has(name)) continue;
+      seenNames.add(name);
+      normalized.push({
+        name,
+        description: draft.description.trim().slice(0, 2000),
+        type: draft.type,
+        caseIds,
+      });
+      if (normalized.length >= 10) break;
+    }
+    if (normalized.length === 0) {
+      throw new Error('AI 未生成有效的测试套件，请补充提示词后重试');
+    }
+    await this.patchTask(task.id, { stage: 'saving_test_suites', progress: 80 });
+
+    const suiteIds: string[] = [];
+    await this.db.db.transaction(async (tx) => {
+      for (const item of normalized) {
+        const [created] = await tx
+          .insert(testSuites)
+          .values({
+            id: uuidv7(),
+            projectId: task.projectId,
+            name: item.name,
+            description: item.description,
+            type: item.type,
+            caseIds: item.caseIds,
+            createdBy: task.createdBy,
+          })
+          .returning();
+        suiteIds.push(created.id);
+      }
+    });
+
+    if (await this.isCancelled(task.id)) return;
+    await this.finishTask(task.id, {
+      status: 'succeeded',
+      stage: 'completed',
+      progress: 100,
+      provider: ai.provider,
+      model: ai.model,
+      promptVersion,
+      result: {
+        generatedCount,
+        savedCount: suiteIds.length,
+        suiteIds,
+        names: normalized.map((item) => item.name),
+        provider: ai.provider,
+        model: ai.model,
+        promptVersion,
+      },
+      finishedAt: new Date(),
+    });
+  }
+
+  private async runTestDataSetsTask(task: TaskRow, modelDetail: SystemModelDetail | null) {
+    const prompt = normalizePrompt(task.input.prompt);
+    await this.patchTask(task.id, { stage: 'loading_test_cases', progress: 15 });
+    const caseRows = await this.db.db
+      .select()
+      .from(testCases)
+      .where(
+        and(
+          eq(testCases.projectId, task.projectId),
+          ne(testCases.status, 'rejected'),
+          ne(testCases.status, 'archived'),
+        ),
+      )
+      .orderBy(desc(testCases.updatedAt))
+      .limit(300);
+    if (!modelDetail && caseRows.length === 0) {
+      throw new Error('暂无可用于生成测试数据的接口或用例，请先导入接口或创建测试用例');
+    }
+    if (await this.isCancelled(task.id)) return;
+
+    const ai = await this.ai.createGateway(task.projectId, task.id);
+    await this.patchTask(task.id, { stage: 'generating_test_data_sets', progress: 35 });
+
+    let drafts: DataSetDraft[];
+    let promptVersion: string;
+    if (ai.isFixture || !ai.gateway) {
+      drafts = buildFixtureDataSets(modelDetail, caseRows);
+      promptVersion = 'fixture-v1';
+    } else {
+      const messages = buildTestDataSetsMessages({
+        context: {
+          title: modelDetail?.title ?? '手工维护的接口模型',
+          version: modelDetail?.version ?? 1,
+          summary: modelDetail?.summary ?? '',
+          endpoints: (modelDetail?.endpoints ?? []).slice(0, 80).map((endpoint) => ({
+            method: endpoint.method,
+            path: endpoint.path,
+            summary: endpoint.summary,
+            requestSchema: endpoint.requestSchema,
+          })),
+        },
+        cases: caseRows.slice(0, 120).map((item) => ({
+          method: item.method,
+          path: item.path,
+          scenario: item.scenario,
+          request: item.request,
+          variables: item.variables,
+        })),
+        ...(prompt ? { prompt } : {}),
+      });
+      const response = await ai.gateway.completeJson<{ datasets?: unknown[] }>({
+        messages,
+        purpose: 'test_data_sets',
+        temperature: 0.2,
+      });
+      const raw = Array.isArray(response.data?.datasets) ? response.data.datasets : [];
+      drafts = raw.map((item) => {
+        const record = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+        const rows = Array.isArray(record.rows)
+          ? record.rows
+              .filter(
+                (row): row is Record<string, unknown> =>
+                  Boolean(row) && typeof row === 'object' && !Array.isArray(row),
+              )
+              .slice(0, 500)
+          : [];
+        return {
+          name: typeof record.name === 'string' ? record.name : '',
+          description: typeof record.description === 'string' ? record.description : '',
+          rows,
+        };
+      });
+      promptVersion = PROMPT_VERSIONS.testDataSets;
+    }
+
+    if (await this.isCancelled(task.id)) return;
+    const seenNames = new Set<string>();
+    const generatedCount = drafts.length;
+    const normalized: DataSetDraft[] = [];
+    for (const draft of drafts) {
+      const name = draft.name.trim().slice(0, 200);
+      if (!name || draft.rows.length === 0 || seenNames.has(name)) continue;
+      seenNames.add(name);
+      normalized.push({
+        name,
+        description: draft.description.trim().slice(0, 2000),
+        rows: draft.rows,
+      });
+      if (normalized.length >= 10) break;
+    }
+    if (normalized.length === 0) {
+      throw new Error('AI 未生成有效的测试数据，请补充提示词后重试');
+    }
+    await this.patchTask(task.id, { stage: 'saving_test_data_sets', progress: 80 });
+
+    const datasetIds: string[] = [];
+    await this.db.db.transaction(async (tx) => {
+      for (const item of normalized) {
+        const [created] = await tx
+          .insert(testDataSets)
+          .values({
+            id: uuidv7(),
+            projectId: task.projectId,
+            name: item.name,
+            description: item.description,
+            rows: item.rows,
+          })
+          .returning();
+        datasetIds.push(created.id);
+      }
+    });
+
+    if (await this.isCancelled(task.id)) return;
+    await this.finishTask(task.id, {
+      status: 'succeeded',
+      stage: 'completed',
+      progress: 100,
+      provider: ai.provider,
+      model: ai.model,
+      promptVersion,
+      result: {
+        generatedCount,
+        savedCount: datasetIds.length,
+        datasetIds,
+        names: normalized.map((item) => item.name),
+        provider: ai.provider,
+        model: ai.model,
+        promptVersion,
+      },
+      finishedAt: new Date(),
+    });
+  }
+
   // ---------- Test plans ----------
+
+  async createPlan(
+    projectId: string,
+    userId: string,
+    input: {
+      name: string;
+      summary?: string;
+      riskLevel?: 'high' | 'medium' | 'low';
+      scope?: { endpoints: string[]; excluded: string[] };
+      strategy?: { approach: string; scenarios: string[]; notes?: string[] };
+      passCriteria?: { minPassRate: number; minCoverage: number; maxHighRiskFailures: number };
+    },
+  ) {
+    const modelDetail = await this.systemModel.getLatest(projectId);
+    const [created] = await this.db.db
+      .insert(testPlans)
+      .values({
+        id: uuidv7(),
+        projectId,
+        modelId: modelDetail?.id ?? null,
+        name: input.name.trim(),
+        scope: input.scope ?? { endpoints: [], excluded: [] },
+        riskLevel: input.riskLevel ?? 'medium',
+        strategy: input.strategy ?? { approach: '手工创建', scenarios: [] },
+        passCriteria: input.passCriteria ?? {
+          minPassRate: 1,
+          minCoverage: 0.9,
+          maxHighRiskFailures: 0,
+        },
+        summary: input.summary ?? '',
+        status: 'draft',
+        createdBy: userId,
+      })
+      .returning();
+    return created;
+  }
 
   async listPlans(projectId: string) {
     return this.db.db
@@ -876,6 +1346,77 @@ export class GenerationService {
   async deleteCase(projectId: string, caseId: string) {
     await this.getCase(projectId, caseId);
     await this.db.db.delete(testCases).where(eq(testCases.id, caseId));
+  }
+
+  // ---------- Manual test case creation ----------
+
+  async createManualCase(
+    projectId: string,
+    userId: string,
+    input: {
+      name: string;
+      description?: string;
+      method: string;
+      path: string;
+      scenario?: string;
+      request?: Record<string, unknown>;
+      assertions?: Array<Record<string, unknown>>;
+      variables?: Array<Record<string, unknown>>;
+      tags?: string[];
+      scripts?: { pre?: string; post?: string };
+      extractions?: Array<Record<string, unknown>>;
+      planId?: string;
+    },
+  ) {
+    if (input.planId) {
+      await this.getPlan(projectId, input.planId);
+    }
+    const assertions = input.assertions ?? [{ type: 'status', expected: 200 }];
+    const strength = assertionStrength(assertions as unknown as ApiAssertion[]);
+    const trimmedPath = input.path.trim();
+    const path = trimmedPath.startsWith('/') ? trimmedPath : `/${trimmedPath}`;
+    const id = uuidv7();
+    return this.db.db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(testCases)
+        .values({
+          id,
+          projectId,
+          planId: input.planId ?? null,
+          modelId: null,
+          type: 'api',
+          name: input.name.trim(),
+          description: input.description ?? '',
+          method: input.method.trim().toUpperCase(),
+          path,
+          scenario: input.scenario?.trim() || 'positive',
+          request: input.request ?? { pathParams: {}, query: {}, headers: {}, auth: true },
+          assertions,
+          variables: input.variables ?? [],
+          source: 'human',
+          confidence: 1,
+          assertionStrength: strength,
+          validationReport: { valid: true, warnings: [], errors: [], source: 'manual' },
+          status: 'draft',
+          taskId: null,
+          createdBy: userId,
+          version: 1,
+          tags: input.tags ?? [],
+          scripts: input.scripts ?? {},
+          extractions: input.extractions ?? [],
+        })
+        .returning();
+      await tx.insert(testCaseVersions).values({
+        id: uuidv7(),
+        caseId: created.id,
+        projectId,
+        version: created.version,
+        snapshot: buildCaseSnapshot(created as unknown as Record<string, unknown>),
+        changeSummary: '手动创建接口用例',
+        createdBy: userId,
+      });
+      return created;
+    });
   }
 
   // ---------- Create case (e.g. accepted change-sync new_case proposal) ----------

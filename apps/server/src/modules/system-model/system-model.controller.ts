@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { UserSummary } from '@testmind/shared';
 import { z } from 'zod';
@@ -14,10 +14,33 @@ const importOpenApiSchema = z.object({
   filename: z.string().max(200).optional(),
 });
 
-const connectGitSchema = z.object({
-  repoUrl: z.string().min(1).max(500),
-  branch: z.string().min(1).max(120).optional(),
+const riskLevelSchema = z.enum(['high', 'medium', 'low']);
+
+const createEndpointSchema = z.object({
+  method: z.string().trim().min(1).max(12),
+  path: z.string().trim().min(1).max(500),
+  summary: z.string().max(2000).optional(),
+  tags: z.array(z.string().min(1).max(60)).max(30).optional(),
+  parameters: z.array(z.unknown()).max(100).optional(),
+  requestSchema: z.unknown().optional(),
+  responseSchema: z.unknown().optional(),
+  successCode: z.number().int().min(100).max(599).optional(),
+  requiresAuth: z.boolean().optional(),
+  riskLevel: riskLevelSchema.optional(),
 });
+
+const updateEndpointSchema = createEndpointSchema
+  .partial()
+  .extend({ summary: z.string().max(2000).nullable().optional() });
+
+const createFlowSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  description: z.string().max(2000).optional(),
+  endpointRefs: z.array(z.string().min(1).max(500)).max(200).optional(),
+  riskLevel: riskLevelSchema.optional(),
+});
+
+const updateFlowSchema = createFlowSchema.partial();
 
 @ApiTags('system-model')
 @Controller('projects/:projectId/system-model')
@@ -53,11 +76,70 @@ export class SystemModelController {
 
   @Post('connect-git')
   @RequireRole('member')
-  async connectGit(
+  async connectGit(@Param('projectId') projectId: string, @CurrentUser() user: UserSummary) {
+    return this.systemModel.connectGit(projectId, user.id);
+  }
+
+  @Post('endpoints')
+  @RequireRole('member')
+  async createEndpoint(
     @Param('projectId') projectId: string,
     @CurrentUser() user: UserSummary,
     @Body() body: unknown,
   ) {
-    return this.systemModel.connectGit(projectId, user.id, parseInput(connectGitSchema, body));
+    return this.systemModel.createEndpoint(
+      projectId,
+      user.id,
+      parseInput(createEndpointSchema, body),
+    );
+  }
+
+  @Patch('endpoints/:endpointId')
+  @RequireRole('member')
+  async updateEndpoint(
+    @Param('projectId') projectId: string,
+    @Param('endpointId') endpointId: string,
+    @Body() body: unknown,
+  ) {
+    return this.systemModel.updateEndpoint(
+      projectId,
+      endpointId,
+      parseInput(updateEndpointSchema, body),
+    );
+  }
+
+  @Delete('endpoints/:endpointId')
+  @RequireRole('member')
+  async deleteEndpoint(
+    @Param('projectId') projectId: string,
+    @Param('endpointId') endpointId: string,
+  ) {
+    return this.systemModel.deleteEndpoint(projectId, endpointId);
+  }
+
+  @Post('flows')
+  @RequireRole('member')
+  async createFlow(
+    @Param('projectId') projectId: string,
+    @CurrentUser() user: UserSummary,
+    @Body() body: unknown,
+  ) {
+    return this.systemModel.createFlow(projectId, user.id, parseInput(createFlowSchema, body));
+  }
+
+  @Patch('flows/:flowId')
+  @RequireRole('member')
+  async updateFlow(
+    @Param('projectId') projectId: string,
+    @Param('flowId') flowId: string,
+    @Body() body: unknown,
+  ) {
+    return this.systemModel.updateFlow(projectId, flowId, parseInput(updateFlowSchema, body));
+  }
+
+  @Delete('flows/:flowId')
+  @RequireRole('member')
+  async deleteFlow(@Param('projectId') projectId: string, @Param('flowId') flowId: string) {
+    return this.systemModel.deleteFlow(projectId, flowId);
   }
 }

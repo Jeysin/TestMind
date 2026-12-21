@@ -12,6 +12,7 @@ import {
 import { uuidv7 } from '@testmind/shared';
 import { and, asc, count, desc, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 import { AppError, conflict, notFound, validationError } from '../../common/errors';
+import { normalizeGitBranch, normalizeGitRepoUrl } from '../../common/git-url';
 import { fetchTextSafely } from '../../common/safe-fetch';
 import { loadConfig } from '../../config';
 import { DbService } from '../../db/db.service';
@@ -54,7 +55,7 @@ export interface OpenApiChangeInput {
 }
 
 export interface GitChangeInput {
-  repoUrl: string;
+  repoUrl?: string;
   baseCommit: string;
   headCommit: string;
   branch?: string;
@@ -649,31 +650,38 @@ export class ChangesService {
   }
 
   async createGitChangeEvent(projectId: string, userId: string, input: GitChangeInput) {
+    const [project] = await this.db.db
+      .select({ repoUrl: projects.repoUrl, repoBranch: projects.repoBranch })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1);
+    if (!project) throw notFound('Project not found');
+    const repoUrl = normalizeGitRepoUrl(input.repoUrl?.trim() || project.repoUrl);
+    if (!repoUrl) {
+      throw validationError(undefined, '请先在项目概览中配置 Git 仓库地址与分支');
+    }
+    const branch = normalizeGitBranch(input.branch ?? project.repoBranch);
     const eventId = uuidv7();
-    await this.db.db
-      .update(projects)
-      .set({ repoUrl: input.repoUrl.trim(), updatedAt: new Date() })
-      .where(eq(projects.id, projectId));
     await this.db.db.insert(changeEvents).values({
       id: eventId,
       projectId,
       source: 'git',
       provider: 'manual',
       eventType: 'manual_sync',
-      title: `代码变更：${input.repoUrl} ${input.baseCommit.slice(0, 7)}..${input.headCommit.slice(0, 7)}`,
+      title: `代码变更：${repoUrl} ${input.baseCommit.slice(0, 7)}..${input.headCommit.slice(0, 7)}`,
       status: 'received',
-      repository: input.repoUrl,
-      branch: input.branch ?? '',
+      repository: repoUrl,
+      branch,
       baseRef: input.baseCommit,
       headRef: input.headCommit,
       baseCommit: input.baseCommit,
       headCommit: input.headCommit,
-      sourceRef: input.repoUrl,
+      sourceRef: repoUrl,
       incoming: {
-        repoUrl: input.repoUrl,
+        repoUrl,
         baseCommit: input.baseCommit,
         headCommit: input.headCommit,
-        branch: input.branch ?? '',
+        branch,
       },
       createdBy: userId,
     });

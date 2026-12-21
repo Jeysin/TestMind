@@ -20,7 +20,7 @@ const openApiChangeSchema = z.object({
 });
 
 const gitChangeSchema = z.object({
-  repoUrl: z.string().min(1).max(500),
+  repoUrl: z.string().max(500).optional(),
   baseCommit: z.string().min(1).max(100),
   headCommit: z.string().min(1).max(100),
   branch: z.string().max(120).optional(),

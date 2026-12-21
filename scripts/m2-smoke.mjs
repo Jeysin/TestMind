@@ -3,8 +3,9 @@
  * M2 API smoke test: system model ingestion (OpenAPI + Git), AI generation tasks,
  * validation, review workflow.
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -89,29 +90,85 @@ async function main() {
   ).data;
   const projectId = project.id;
 
-  // 1. Git repository ingestion using a temporary git repo copied from examples/sample-repo
-  const tempRepo = mkdtempSync(join(tmpdir(), 'testmind-m2-repo-'));
+  // 1. Git repository ingestion using a temporary remote served by `git daemon`.
+  // TestMind only accepts remote Git URLs, so local paths are intentionally rejected.
+  const tempWork = mkdtempSync(join(tmpdir(), 'testmind-m2-repo-'));
+  const tempRepo = join(tempWork, 'src');
+  const bareRepo = join(tempWork, 'repo.git');
+  let gitDaemon;
   try {
     cpSync(resolve(ROOT, 'examples/sample-repo'), tempRepo, { recursive: true });
     execFileSync('git', ['init'], { cwd: tempRepo, stdio: 'ignore' });
+    execFileSync('git', ['symbolic-ref', 'HEAD', 'refs/heads/main'], { cwd: tempRepo });
     execFileSync('git', ['config', 'user.email', 'smoke@example.com'], { cwd: tempRepo });
     execFileSync('git', ['config', 'user.name', 'Smoke'], { cwd: tempRepo });
     execFileSync('git', ['add', '.'], { cwd: tempRepo });
     execFileSync('git', ['commit', '-m', 'init'], { cwd: tempRepo, stdio: 'ignore' });
+    execFileSync('git', ['clone', '--bare', tempRepo, bareRepo], { stdio: 'ignore' });
+
+    const port = await new Promise((resolvePort) => {
+      const probe = createServer();
+      probe.listen(0, '127.0.0.1', () => {
+        const address = probe.address();
+        const picked = typeof address === 'object' && address ? address.port : 0;
+        probe.close(() => resolvePort(picked));
+      });
+    });
+    gitDaemon = spawn(
+      'git',
+      [
+        'daemon',
+        '--reuseaddr',
+        '--export-all',
+        `--base-path=${tempWork}`,
+        '--listen=127.0.0.1',
+        `--port=${port}`,
+        tempWork,
+      ],
+      { stdio: 'ignore' },
+    );
+    await new Promise((resolveReady) => setTimeout(resolveReady, 500));
+
+    const remoteUrl = `git://127.0.0.1:${port}/repo.git`;
+    await request(`/projects/${projectId}`, {
+      method: 'PATCH',
+      token,
+      body: { repoUrl: remoteUrl, repoBranch: 'main' },
+      expectedStatus: 200,
+    });
+    // Local paths are rejected by design.
+    const localPathRejected = await request(`/projects/${projectId}`, {
+      method: 'PATCH',
+      token,
+      body: { repoUrl: tempRepo },
+      expectedStatus: 400,
+    });
+    assert(localPathRejected.data?.error, 'local repo path rejected');
+
     const gitModel = (
       await request(`/projects/${projectId}/system-model/connect-git`, {
         method: 'POST',
         token,
-        body: { repoUrl: tempRepo },
         expectedStatus: 201,
       })
     ).data;
     assert(gitModel.version === 1, 'git model version 1');
     assert(gitModel.endpoints.length >= 6, `git parsed endpoints: ${gitModel.endpoints.length}`);
     assert(gitModel.sourceType === 'git', 'git source type');
+    assert(
+      gitModel.sourceRef.includes('repo.git#main@'),
+      'git source ref uses project repo config',
+    );
     console.log(`[m2-smoke] Git ingestion ok (${gitModel.endpoints.length} endpoints)`);
+    await request(`/projects/${projectId}`, {
+      method: 'PATCH',
+      token,
+      body: { repoUrl: '' },
+      expectedStatus: 200,
+    });
   } finally {
-    rmSync(tempRepo, { recursive: true, force: true });
+    if (gitDaemon) gitDaemon.kill();
+    rmSync(tempWork, { recursive: true, force: true });
   }
 
   // 2. OpenAPI ingestion (paste content from sample spec)

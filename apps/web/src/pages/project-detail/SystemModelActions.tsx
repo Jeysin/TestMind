@@ -1,7 +1,8 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Form, Input, Modal, message, Select, Space, Upload } from 'antd';
+import { BranchesOutlined } from '@ant-design/icons';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Button, Form, Input, Modal, message, Select, Space, Tooltip, Upload } from 'antd';
 import { useState } from 'react';
-import { systemModelApi } from '@/services/api';
+import { projectsApi, systemModelApi } from '@/services/api';
 
 export function SystemModelActions({
   projectId,
@@ -15,14 +16,19 @@ export function SystemModelActions({
   const queryClient = useQueryClient();
   const canEdit = role === 'owner' || role === 'admin' || role === 'member';
   const [importOpen, setImportOpen] = useState(false);
-  const [gitOpen, setGitOpen] = useState(false);
   const [importForm] = Form.useForm<{
     sourceType: 'paste' | 'url' | 'file';
     url?: string;
     content?: string;
     filename?: string;
   }>();
-  const [gitForm] = Form.useForm<{ repoUrl: string; branch?: string }>();
+
+  const overviewQuery = useQuery({
+    queryKey: ['project', projectId, 'overview'],
+    queryFn: () => projectsApi.overview(projectId),
+  });
+  const repoUrl = overviewQuery.data?.project.repoUrl ?? '';
+  const repoBranch = overviewQuery.data?.project.repoBranch ?? '';
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'system-model'] });
@@ -47,16 +53,17 @@ export function SystemModelActions({
   });
 
   const gitMutation = useMutation({
-    mutationFn: (values: { repoUrl: string; branch?: string }) =>
-      systemModelApi.connectGit(projectId, values),
+    mutationFn: () => systemModelApi.connectGit(projectId),
     onSuccess: (model) => {
-      message.success(`已接入仓库 ${model.title}（v${model.version}）`);
-      setGitOpen(false);
-      gitForm.resetFields();
+      message.success(`已同步仓库 ${model.title}（v${model.version}）`);
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
   });
+
+  const gitTip = repoUrl
+    ? `使用项目配置同步：${repoUrl}${repoBranch ? `（分支 ${repoBranch}）` : '（默认分支）'}`
+    : '请先在项目概览中配置 Git 仓库地址与分支';
 
   return (
     <>
@@ -72,9 +79,17 @@ export function SystemModelActions({
         >
           导入 OpenAPI
         </Button>
-        <Button size={size} disabled={!canEdit} onClick={() => setGitOpen(true)}>
-          接入 Git 仓库
-        </Button>
+        <Tooltip title={gitTip}>
+          <Button
+            size={size}
+            icon={<BranchesOutlined />}
+            disabled={!canEdit || !repoUrl}
+            loading={gitMutation.isPending}
+            onClick={() => gitMutation.mutate()}
+          >
+            同步 Git 仓库
+          </Button>
+        </Tooltip>
       </Space>
 
       <Modal
@@ -153,38 +168,6 @@ export function SystemModelActions({
               );
             }}
           </Form.Item>
-        </Form>
-      </Modal>
-
-      <Modal
-        title="接入 Git 仓库"
-        open={gitOpen}
-        onCancel={() => setGitOpen(false)}
-        onOk={() => gitForm.submit()}
-        confirmLoading={gitMutation.isPending}
-        destroyOnHidden
-      >
-        <Form
-          form={gitForm}
-          layout="vertical"
-          requiredMark={false}
-          onFinish={(values) => gitMutation.mutate(values)}
-        >
-          <Form.Item
-            label="仓库地址"
-            name="repoUrl"
-            rules={[{ required: true, message: '请输入仓库地址' }]}
-          >
-            <Input placeholder="https://github.com/org/repo.git 或本地路径" />
-          </Form.Item>
-          <Form.Item label="分支（可选）" name="branch">
-            <Input placeholder="默认分支" />
-          </Form.Item>
-          <Alert
-            type="info"
-            showIcon
-            message="浅克隆仓库并解析常见框架路由（Express / Fastify / NestJS / FastAPI），并自动写入项目 Git 地址"
-          />
         </Form>
       </Modal>
     </>

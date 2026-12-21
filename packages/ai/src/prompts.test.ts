@@ -5,7 +5,9 @@ import {
   buildDesktopUiHealMessages,
   buildPerfInterpretationMessages,
   buildPerfScenarioMessages,
+  buildTestDataSetsMessages,
   buildTestPlanMessages,
+  buildTestSuitesMessages,
   buildUiCasesMessages,
   buildUiHealMessages,
   buildUpdateProposalMessages,
@@ -25,6 +27,8 @@ const emptyContext = {
 const builders: Array<[string, () => Array<{ role: string; content: string }>]> = [
   ['testPlan', () => buildTestPlanMessages(emptyContext)],
   ['apiCases', () => buildApiCasesMessages(emptyContext)],
+  ['testSuites', () => buildTestSuitesMessages({ context: {}, cases: [] })],
+  ['testDataSets', () => buildTestDataSetsMessages({ context: {} })],
   ['updateProposal', () => buildUpdateProposalMessages({ testCase: {}, changes: [], reasons: [] })],
   ['perfScenario', () => buildPerfScenarioMessages({ context: {}, targetEndpoints: [] })],
   ['uiCases', () => buildUiCasesMessages({ context: {} })],

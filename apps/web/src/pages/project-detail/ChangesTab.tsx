@@ -17,6 +17,7 @@ import {
   Statistic,
   Table,
   Tag,
+  Tooltip,
   Typography,
 } from 'antd';
 import { useState } from 'react';
@@ -115,20 +116,20 @@ interface OpenApiFormValues {
 }
 
 interface GitFormValues {
-  repoUrl: string;
   baseCommit: string;
   headCommit: string;
-  branch?: string;
 }
 
 export function ChangesPanel({
   projectId,
   role,
   defaultRepoUrl,
+  defaultBranch,
 }: {
   projectId: string;
   role: string;
   defaultRepoUrl?: string;
+  defaultBranch?: string;
 }) {
   const queryClient = useQueryClient();
   const canEdit = role === 'owner' || role === 'admin' || role === 'member';
@@ -201,10 +202,8 @@ export function ChangesPanel({
   const gitMutation = useMutation({
     mutationFn: (values: GitFormValues) =>
       changesApi.syncGit(projectId, {
-        repoUrl: values.repoUrl,
         baseCommit: values.baseCommit,
         headCommit: values.headCommit,
-        ...(values.branch ? { branch: values.branch } : {}),
       }),
     onSuccess: (event) => {
       message.success(`分析完成：${event.summary || event.title}`);
@@ -310,15 +309,17 @@ export function ChangesPanel({
         <Button type="primary" disabled={!canEdit} onClick={() => setSyncMode('openapi')}>
           同步 OpenAPI 变更
         </Button>
-        <Button
-          disabled={!canEdit}
-          onClick={() => {
-            gitForm.setFieldsValue({ repoUrl: defaultRepoUrl ?? '' });
-            setSyncMode('git');
-          }}
-        >
-          检测代码变更
-        </Button>
+        <Tooltip title={defaultRepoUrl ? undefined : '请先在项目概览中配置 Git 仓库地址与分支'}>
+          <Button
+            disabled={!canEdit || !defaultRepoUrl}
+            onClick={() => {
+              gitForm.resetFields();
+              setSyncMode('git');
+            }}
+          >
+            检测代码变更
+          </Button>
+        </Tooltip>
         <Button
           disabled={!canManage}
           loading={webhookMutation.isPending}
@@ -863,19 +864,19 @@ export function ChangesPanel({
         width={640}
         destroyOnHidden
       >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={`使用项目配置的 Git 仓库：${defaultRepoUrl ?? ''}`}
+          description={`分支：${defaultBranch || '默认分支'}（在项目概览中修改）`}
+        />
         <Form
           form={gitForm}
           layout="vertical"
           requiredMark={false}
           onFinish={(values) => gitMutation.mutate(values)}
         >
-          <Form.Item
-            label="仓库地址（URL 或本地路径）"
-            name="repoUrl"
-            rules={[{ required: true, message: '请输入仓库地址' }]}
-          >
-            <Input placeholder="https://github.com/acme/todo-api.git 或本地路径" />
-          </Form.Item>
           <Form.Item
             label="基准提交（base commit）"
             name="baseCommit"
@@ -889,9 +890,6 @@ export function ChangesPanel({
             rules={[{ required: true, message: '请输入目标提交 SHA' }]}
           >
             <Input placeholder="head commit SHA" />
-          </Form.Item>
-          <Form.Item label="分支（可选）" name="branch">
-            <Input placeholder="main" />
           </Form.Item>
         </Form>
       </Modal>

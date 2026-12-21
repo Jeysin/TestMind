@@ -5,7 +5,7 @@ const catalogs: Record<Locale, Record<string, string>> = {
     'onboarding.title': '快速开始',
     'onboarding.done': '完成 {done}/{total}',
     'onboarding.step.model.title': '接入接口模型',
-    'onboarding.step.model.desc': '导入 OpenAPI 或接入 Git 仓库',
+    'onboarding.step.model.desc': '导入 OpenAPI、同步 Git 仓库或手工新建接口',
     'onboarding.step.associate.title': '关联 AI 模型（可选）',
     'onboarding.step.associate.desc': '未关联时回退确定性 fixture / 规则层',
     'onboarding.step.generate.title': '生成测试计划与用例',

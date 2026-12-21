@@ -165,27 +165,40 @@ program
   .description('Import an OpenAPI document or connect a Git repository to build the system model')
   .requiredOption('-p, --project <projectId>', 'Project ID')
   .option('--openapi <urlOrFile>', 'OpenAPI URL or local file path')
-  .option('--repo <repoUrl>', 'Git repository URL or local path')
-  .option('--branch <branch>', 'Git branch (optional)')
+  .option('--git', 'Sync using the Git repository configured on the project')
+  .option('--repo <repoUrl>', 'Remote Git repository URL (saved to the project before syncing)')
+  .option(
+    '--branch <branch>',
+    'Git branch (optional, saved to the project when --repo/--git is used)',
+  )
   .action(
-    async (options: { project: string; openapi?: string; repo?: string; branch?: string }) => {
+    async (options: {
+      project: string;
+      openapi?: string;
+      git?: boolean;
+      repo?: string;
+      branch?: string;
+    }) => {
       try {
         const config = loadConfig();
-        if (!options.openapi && !options.repo) {
-          throw new Error('Provide --openapi <url|file> or --repo <url>');
+        if (!options.openapi && !options.repo && !options.git) {
+          throw new Error('Provide --openapi <url|file>, --git or --repo <url>');
         }
         let model: Record<string, unknown>;
-        if (options.repo) {
+        if (options.repo || options.git) {
+          if (options.repo || options.branch) {
+            await apiFetch<Record<string, unknown>>(config, `/api/projects/${options.project}`, {
+              method: 'PATCH',
+              body: JSON.stringify({
+                ...(options.repo ? { repoUrl: options.repo } : {}),
+                ...(options.branch ? { repoBranch: options.branch } : {}),
+              }),
+            });
+          }
           model = await apiFetch<Record<string, unknown>>(
             config,
             `/api/projects/${options.project}/system-model/connect-git`,
-            {
-              method: 'POST',
-              body: JSON.stringify({
-                repoUrl: options.repo,
-                ...(options.branch ? { branch: options.branch } : {}),
-              }),
-            },
+            { method: 'POST' },
           );
         } else {
           const source = options.openapi as string;
@@ -223,13 +236,18 @@ generate
   .command('plan')
   .description('Generate a test plan from the latest system model')
   .requiredOption('-p, --project <projectId>', 'Project ID')
-  .action(async (options: { project: string }) => {
+  .option('--prompt <text>', 'Optional prompt to further guide AI on top of built-in prompt')
+  .action(async (options: { project: string; prompt?: string }) => {
     try {
       const config = loadConfig();
+      const prompt = options.prompt?.trim();
       const task = await apiFetch<Record<string, unknown>>(
         config,
         `/api/projects/${options.project}/generation-tasks`,
-        { method: 'POST', body: JSON.stringify({ type: 'test_plan' }) },
+        {
+          method: 'POST',
+          body: JSON.stringify({ type: 'test_plan', ...(prompt ? { prompt } : {}) }),
+        },
       );
       const finished = await waitForTask(config, options.project, String(task.id));
       console.log();
@@ -246,9 +264,11 @@ generate
   .description('Generate API test cases from the latest system model')
   .requiredOption('-p, --project <projectId>', 'Project ID')
   .option('--plan <planId>', 'Optional test plan ID')
-  .action(async (options: { project: string; plan?: string }) => {
+  .option('--prompt <text>', 'Optional prompt to further guide AI on top of built-in prompt')
+  .action(async (options: { project: string; plan?: string; prompt?: string }) => {
     try {
       const config = loadConfig();
+      const prompt = options.prompt?.trim();
       const task = await apiFetch<Record<string, unknown>>(
         config,
         `/api/projects/${options.project}/generation-tasks`,
@@ -257,6 +277,7 @@ generate
           body: JSON.stringify({
             type: 'api_cases',
             ...(options.plan ? { planId: options.plan } : {}),
+            ...(prompt ? { prompt } : {}),
           }),
         },
       );
@@ -307,23 +328,31 @@ project
   .description('Create a project')
   .requiredOption('-n, --name <name>', 'Project name')
   .option('-d, --description <description>', 'Project description')
-  .option('-r, --repo <repoUrl>', 'Git repository URL or local path')
-  .action(async (options: { name: string; description?: string; repo?: string }) => {
-    try {
-      const created = await apiFetch<{ id: string; name: string }>(loadConfig(), '/api/projects', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: options.name,
-          description: options.description,
-          ...(options.repo ? { repoUrl: options.repo } : {}),
-        }),
-      });
-      console.log(`Created project ${created.name} (${created.id})`);
-    } catch (error) {
-      console.error((error as Error).message);
-      process.exitCode = 1;
-    }
-  });
+  .option('-r, --repo <repoUrl>', 'Remote Git repository URL (optional)')
+  .option('-b, --branch <branch>', 'Git branch (optional, defaults to repository default branch)')
+  .action(
+    async (options: { name: string; description?: string; repo?: string; branch?: string }) => {
+      try {
+        const created = await apiFetch<{ id: string; name: string }>(
+          loadConfig(),
+          '/api/projects',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              name: options.name,
+              description: options.description,
+              ...(options.repo ? { repoUrl: options.repo } : {}),
+              ...(options.branch ? { repoBranch: options.branch } : {}),
+            }),
+          },
+        );
+        console.log(`Created project ${created.name} (${created.id})`);
+      } catch (error) {
+        console.error((error as Error).message);
+        process.exitCode = 1;
+      }
+    },
+  );
 
 project
   .command('get <projectId>')
@@ -662,15 +691,15 @@ sync
   .command('git')
   .description('Detect code changes between two commits of a repository')
   .requiredOption('-p, --project <projectId>', 'Project ID')
-  .requiredOption('--repo <repoUrl>', 'Git repository URL or local path')
+  .option('--repo <repoUrl>', 'Remote Git repository URL (optional, defaults to project config)')
   .requiredOption('--base <commit>', 'Base commit SHA')
   .requiredOption('--head <commit>', 'Head commit SHA')
-  .option('--branch <branch>', 'Branch name')
+  .option('--branch <branch>', 'Branch name (optional, defaults to project config)')
   .option('--json', 'Output JSON')
   .action(
     async (options: {
       project: string;
-      repo: string;
+      repo?: string;
       base: string;
       head: string;
       branch?: string;
@@ -683,7 +712,7 @@ sync
           {
             method: 'POST',
             body: JSON.stringify({
-              repoUrl: options.repo,
+              ...(options.repo ? { repoUrl: options.repo } : {}),
               baseCommit: options.base,
               headCommit: options.head,
               ...(options.branch ? { branch: options.branch } : {}),

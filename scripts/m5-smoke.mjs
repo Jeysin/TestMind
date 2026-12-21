@@ -10,6 +10,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as createPortProbe } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -163,6 +164,7 @@ async function main() {
   const mockBaseUrl = `http://127.0.0.1:${mockServer.address().port}`;
 
   const tempRoot = mkdtempSync(join(tmpdir(), 'testmind-m5-'));
+  let gitDaemon = null;
   try {
     // 0. Auth
     const setupStatus = await request('/auth/setup-status');
@@ -593,11 +595,41 @@ async function main() {
     git(['commit', '-m', 'remove todo detail, add stats']);
     const headSha = git(['rev-parse', 'HEAD']);
 
+    // Webhook payloads must point to a remote Git URL; serve the temp repo via git daemon.
+    const remoteRoot = join(tempRoot, 'git-remote');
+    mkdirSync(remoteRoot, { recursive: true });
+    execFileSync('git', ['clone', '--bare', repoDir, join(remoteRoot, 'repo.git')], {
+      stdio: 'ignore',
+    });
+    const gitPort = await new Promise((resolvePort) => {
+      const probe = createPortProbe();
+      probe.listen(0, '127.0.0.1', () => {
+        const address = probe.address();
+        const picked = typeof address === 'object' && address ? address.port : 0;
+        probe.close(() => resolvePort(picked));
+      });
+    });
+    gitDaemon = spawn(
+      'git',
+      [
+        'daemon',
+        '--reuseaddr',
+        '--export-all',
+        `--base-path=${remoteRoot}`,
+        '--listen=127.0.0.1',
+        `--port=${gitPort}`,
+        remoteRoot,
+      ],
+      { stdio: 'ignore' },
+    );
+    await sleep(500);
+    const remoteGitUrl = `git://127.0.0.1:${gitPort}/repo.git`;
+
     const pushPayload = JSON.stringify({
       ref: 'refs/heads/main',
       before: baseSha,
       after: headSha,
-      repository: { clone_url: repoDir, full_name: 'acme/todo-repo' },
+      repository: { clone_url: remoteGitUrl, full_name: 'acme/todo-repo' },
       commits: [
         {
           id: headSha,
@@ -670,7 +702,7 @@ async function main() {
       ref: 'refs/heads/main',
       before: baseSha,
       after: headSha,
-      project: { git_http_url: repoDir, path_with_namespace: 'acme/todo-repo' },
+      project: { git_http_url: remoteGitUrl, path_with_namespace: 'acme/todo-repo' },
       commits: [{ id: headSha, message: 'routes update', modified: ['src/routes/todos.ts'] }],
     });
     const gitlabHook = await postRaw(`/webhooks/git/${projectId}`, gitlabPayload, {
@@ -691,7 +723,7 @@ async function main() {
       ref: 'refs/heads/main',
       before: baseSha,
       after: headSha,
-      repository: { html_url: repoDir, full_name: 'acme/todo-repo' },
+      repository: { html_url: remoteGitUrl, full_name: 'acme/todo-repo' },
       commits: [{ id: headSha, message: 'routes update', modified: ['src/routes/todos.ts'] }],
     });
     const giteeHook = await postRaw(`/webhooks/git/${projectId}`, giteePayload, {
@@ -716,7 +748,7 @@ async function main() {
         method: 'POST',
         token,
         body: {
-          repoUrl: join(tempRoot, 'missing-repo'),
+          repoUrl: 'http://127.0.0.1:9/missing-repo.git',
           baseCommit: '0000000',
           headCommit: '1111111',
         },
@@ -795,6 +827,7 @@ async function main() {
 
     console.log('[m5-smoke] ALL CHECKS PASSED');
   } finally {
+    if (gitDaemon) gitDaemon.kill();
     await new Promise((resolveClose) => mockServer.close(() => resolveClose()));
     rmSync(tempRoot, { recursive: true, force: true });
   }

@@ -8,6 +8,8 @@ import {
   suitesApi,
   type TestSuite,
 } from '@/services/api';
+import { AiGenerateButton } from './AiGenerateButton';
+import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
 const SUITE_TYPE_LABELS: Record<string, string> = {
   smoke: '冒烟',
@@ -56,7 +58,13 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'suites'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
   };
+
+  const { hasActiveTask } = useGenerationTasks(projectId, () => {
+    refresh();
+  });
+  const createTask = useCreateGenerationTask(projectId);
 
   const saveMutation = useMutation({
     mutationFn: (values: SuiteFormValues) => {
@@ -140,9 +148,21 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
         <Button type="primary" disabled={!canEdit} onClick={openCreate}>
           新建套件
         </Button>
+        <AiGenerateButton
+          label="AI 生成测试套件"
+          title="AI 生成测试套件"
+          description="AI 将根据现有测试用例自动编排冒烟、回归或业务场景套件；你可以补充套件划分偏好。"
+          disabled={!canEdit || hasActiveTask || cases.length === 0}
+          loading={createTask.isPending}
+          onGenerate={(prompt) =>
+            createTask.mutate({ type: 'test_suites', ...(prompt ? { prompt } : {}) })
+          }
+        />
         <span style={{ color: 'var(--tm-text-tertiary)' }}>
           套件用于组织冒烟 / 回归 / 自定义用例集合并一键运行
         </span>
+        {cases.length === 0 && <Tag>请先在「测试用例」中创建或生成用例</Tag>}
+        {hasActiveTask && <Tag color="processing">生成中...</Tag>}
       </Space>
 
       <Table<TestSuite>

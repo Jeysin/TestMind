@@ -23,9 +23,51 @@ import { parseInput } from '../../common/validation';
 import { GenerationService } from './generation.service';
 
 const createTaskSchema = z.object({
-  type: z.enum(['test_plan', 'api_cases']),
+  type: z.enum(['test_plan', 'api_cases', 'test_suites', 'test_data_sets']),
   planId: z.string().uuid().optional(),
   modelId: z.string().uuid().optional(),
+  prompt: z.string().max(2000).optional(),
+});
+
+const createPlanSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  summary: z.string().max(2000).optional(),
+  riskLevel: z.enum(['high', 'medium', 'low']).optional(),
+  scope: z.object({ endpoints: z.array(z.string()), excluded: z.array(z.string()) }).optional(),
+  strategy: z
+    .object({
+      approach: z.string(),
+      scenarios: z.array(z.string()),
+      notes: z.array(z.string()).optional(),
+    })
+    .optional(),
+  passCriteria: z
+    .object({
+      minPassRate: z.number(),
+      minCoverage: z.number(),
+      maxHighRiskFailures: z.number(),
+    })
+    .optional(),
+});
+
+const createCaseSchema = z.object({
+  name: z.string().trim().min(1).max(300),
+  description: z.string().max(5000).optional(),
+  method: z.string().trim().min(1).max(12),
+  path: z.string().trim().min(1).max(500),
+  scenario: z.string().trim().min(1).max(40).optional(),
+  request: z.record(z.string(), z.unknown()).optional(),
+  assertions: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
+  variables: z.array(z.record(z.string(), z.unknown())).max(100).optional(),
+  tags: z.array(z.string().min(1).max(60)).max(30).optional(),
+  scripts: z
+    .object({
+      pre: z.string().max(20000).optional(),
+      post: z.string().max(20000).optional(),
+    })
+    .optional(),
+  extractions: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
+  planId: z.string().uuid().optional(),
 });
 
 const updatePlanSchema = z.object({
@@ -168,6 +210,16 @@ export class TestPlansController {
     return { items: await this.generation.listPlans(projectId) };
   }
 
+  @Post()
+  @RequireRole('member')
+  async create(
+    @Param('projectId') projectId: string,
+    @CurrentUser() user: UserSummary,
+    @Body() body: unknown,
+  ) {
+    return this.generation.createPlan(projectId, user.id, parseInput(createPlanSchema, body));
+  }
+
   @Get(':planId')
   @RequireRole('viewer')
   async get(@Param('projectId') projectId: string, @Param('planId') planId: string) {
@@ -231,6 +283,16 @@ export class TestCasesController {
     );
     const result = await this.generation.listCases(projectId, filters, page, pageSize, offset);
     return paginated(result.items, result.total, page, pageSize);
+  }
+
+  @Post()
+  @RequireRole('member')
+  async create(
+    @Param('projectId') projectId: string,
+    @CurrentUser() user: UserSummary,
+    @Body() body: unknown,
+  ) {
+    return this.generation.createManualCase(projectId, user.id, parseInput(createCaseSchema, body));
   }
 
   @Get(':caseId')

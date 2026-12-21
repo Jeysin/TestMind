@@ -2,11 +2,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { history } from '@umijs/max';
 import { Form, Input, Modal, message } from 'antd';
 import { projectsApi } from '@/services/api';
+import { validateRemoteGitRepo } from '@/utils/git';
 
 interface ProjectForm {
   name: string;
   description?: string;
   repoUrl?: string;
+  repoBranch?: string;
 }
 
 export function CreateProjectModal({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -51,8 +53,20 @@ export function CreateProjectModal({ open, onClose }: { open: boolean; onClose: 
         <Form.Item label="描述" name="description">
           <Input.TextArea rows={3} placeholder="可选：项目简介" maxLength={2000} />
         </Form.Item>
-        <Form.Item label="Git 仓库地址（可选）" name="repoUrl">
-          <Input placeholder="https://github.com/org/repo.git 或本地路径" maxLength={500} />
+        <Form.Item
+          label="Git 仓库地址（可选）"
+          name="repoUrl"
+          rules={[{ validator: validateRemoteGitRepo }]}
+          extra="仅支持远程仓库地址，例如 https://github.com/org/repo.git 或 git@github.com:org/repo.git"
+        >
+          <Input placeholder="https://github.com/org/repo.git" maxLength={500} />
+        </Form.Item>
+        <Form.Item
+          label="Git 分支（可选）"
+          name="repoBranch"
+          extra="留空时使用仓库默认分支；后续同步仓库时将直接使用这里的配置"
+        >
+          <Input placeholder="例如：main" maxLength={120} />
         </Form.Item>
       </Form>
     </Modal>

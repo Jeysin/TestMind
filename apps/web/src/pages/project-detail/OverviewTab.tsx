@@ -39,6 +39,7 @@ import {
   type ProjectOverview,
   projectsApi,
 } from '@/services/api';
+import { validateRemoteGitRepo } from '@/utils/git';
 import { ChangesPanel } from './ChangesTab';
 import styles from './detail.module.css';
 import { EnvironmentSecretsTab } from './EnvironmentSecretsTab';
@@ -144,7 +145,12 @@ export function OverviewTab({
   const queryClient = useQueryClient();
   const canManage = role === 'owner' || role === 'admin';
   const [editOpen, setEditOpen] = useState(false);
-  const [form] = Form.useForm<{ name: string; description?: string; repoUrl?: string }>();
+  const [form] = Form.useForm<{
+    name: string;
+    description?: string;
+    repoUrl?: string;
+    repoBranch?: string;
+  }>();
 
   const project = overview.project;
   const counts = overview.counts;
@@ -166,6 +172,7 @@ export function OverviewTab({
       name?: string;
       description?: string;
       repoUrl?: string;
+      repoBranch?: string;
       modelConfigId?: string | null;
     }) => projectsApi.update(projectId, values),
     onSuccess: () => {
@@ -296,6 +303,7 @@ export function OverviewTab({
                     name: project.name,
                     description: project.description,
                     repoUrl: project.repoUrl ?? '',
+                    repoBranch: project.repoBranch ?? '',
                   });
                   setEditOpen(true);
                 }}
@@ -322,14 +330,17 @@ export function OverviewTab({
               <Descriptions.Item label="描述" span={2}>
                 {project.description || '-'}
               </Descriptions.Item>
-              <Descriptions.Item label="Git 仓库地址" span={2}>
+              <Descriptions.Item label="Git 仓库" span={2}>
                 {project.repoUrl ? (
-                  <Typography.Text copyable style={{ wordBreak: 'break-all' }}>
-                    {project.repoUrl}
-                  </Typography.Text>
+                  <Space wrap>
+                    <Typography.Text copyable style={{ wordBreak: 'break-all' }}>
+                      {project.repoUrl}
+                    </Typography.Text>
+                    <Tag color="blue">分支：{project.repoBranch || '默认分支'}</Tag>
+                  </Space>
                 ) : (
                   <Typography.Text type="secondary">
-                    未配置（可在编辑项目中填写，或通过接入 Git 仓库自动写入）
+                    未配置（可在「编辑项目」中填写远程仓库地址与分支，接口列表将直接使用该配置同步）
                   </Typography.Text>
                 )}
               </Descriptions.Item>
@@ -599,7 +610,15 @@ export function OverviewTab({
                 title: '类型',
                 dataIndex: 'type',
                 width: 110,
-                render: (value: string) => (value === 'test_plan' ? '测试计划' : '接口用例'),
+                render: (value: string) =>
+                  (
+                    ({
+                      test_plan: '测试计划',
+                      api_cases: '接口用例',
+                      test_suites: '测试套件',
+                      test_data_sets: '测试数据',
+                    }) as Record<string, string>
+                  )[value] ?? value,
               },
               {
                 title: '状态',
@@ -635,6 +654,12 @@ export function OverviewTab({
                   }
                   if (record.type === 'api_cases' && record.status === 'succeeded') {
                     return `生成 ${result.generatedCount ?? 0} / 采纳候选 ${result.savedCount ?? 0} / 拒绝 ${result.rejectedCount ?? 0}`;
+                  }
+                  if (record.type === 'test_suites' && record.status === 'succeeded') {
+                    return `生成并保存 ${result.savedCount ?? 0} 个套件`;
+                  }
+                  if (record.type === 'test_data_sets' && record.status === 'succeeded') {
+                    return `生成并保存 ${result.savedCount ?? 0} 个数据集`;
                   }
                   return '-';
                 },
@@ -687,7 +712,12 @@ export function OverviewTab({
         extra={<ProjectSyncTag status={sync.status} sync={sync} />}
         style={{ marginBottom: 8 }}
       >
-        <ChangesPanel projectId={projectId} role={role} defaultRepoUrl={project.repoUrl} />
+        <ChangesPanel
+          projectId={projectId}
+          role={role}
+          defaultRepoUrl={project.repoUrl}
+          defaultBranch={project.repoBranch}
+        />
       </Card>
 
       <Modal
@@ -714,8 +744,20 @@ export function OverviewTab({
           <Form.Item label="描述" name="description">
             <Input.TextArea rows={3} maxLength={2000} />
           </Form.Item>
-          <Form.Item label="Git 仓库地址" name="repoUrl">
-            <Input placeholder="https://github.com/org/repo.git 或本地路径" maxLength={500} />
+          <Form.Item
+            label="Git 仓库地址（可选）"
+            name="repoUrl"
+            rules={[{ validator: validateRemoteGitRepo }]}
+            extra="仅支持远程仓库地址，例如 https://github.com/org/repo.git 或 git@github.com:org/repo.git"
+          >
+            <Input placeholder="https://github.com/org/repo.git" maxLength={500} />
+          </Form.Item>
+          <Form.Item
+            label="Git 分支（可选）"
+            name="repoBranch"
+            extra="留空时使用仓库默认分支；同步仓库与变更检测都会直接使用这里配置的地址和分支"
+          >
+            <Input placeholder="例如：main" maxLength={120} />
           </Form.Item>
         </Form>
       </Modal>

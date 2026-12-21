@@ -1003,7 +1003,11 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
               options={endpointOptions}
             />
           </Form.Item>
-          <Form.Item label="补充要求（可选）" name="prompt">
+          <Form.Item
+            label="提示词（可选）"
+            name="prompt"
+            extra="不填写时使用系统内置提示词；填写后会在内置提示词基础上进一步引导 AI，不会改变生成结构。"
+          >
             <Input.TextArea
               rows={2}
               placeholder="例如：重点关注登录与查询接口，P95 控制在 300ms 内"

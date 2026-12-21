@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ADD COLUMN "repo_branch" text DEFAULT '' NOT NULL;

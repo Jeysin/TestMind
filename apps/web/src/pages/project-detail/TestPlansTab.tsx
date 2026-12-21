@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input, InputNumber, Modal, message, Select, Space, Table, Tag } from 'antd';
 import { useState } from 'react';
 import { systemModelApi, type TestPlan, testPlansApi } from '@/services/api';
+import { AiGenerateButton } from './AiGenerateButton';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
 const RISK_COLORS: Record<string, string> = { high: 'red', medium: 'orange', low: 'green' };
@@ -43,10 +44,9 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'test-plans'] });
   };
 
-  const updateMutation = useMutation({
+  const saveMutation = useMutation({
     mutationFn: (values: PlanFormValues) => {
-      if (!editing) throw new Error('No plan selected');
-      return testPlansApi.update(projectId, editing.id, {
+      const payload = {
         name: values.name,
         summary: values.summary ?? '',
         riskLevel: values.riskLevel,
@@ -67,12 +67,15 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             .split('\n')
             .map((item) => item.trim())
             .filter(Boolean),
-          excluded: editing.scope.excluded ?? [],
+          excluded: editing?.scope.excluded ?? [],
         },
-      });
+      };
+      return editing
+        ? testPlansApi.update(projectId, editing.id, payload)
+        : testPlansApi.create(projectId, payload);
     },
     onSuccess: () => {
-      message.success('测试计划已保存');
+      message.success(editing ? '测试计划已保存' : '测试计划已创建');
       setModalOpen(false);
       setEditing(null);
       refresh();
@@ -91,6 +94,23 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
     },
     onError: (error: Error) => message.error(error.message),
   });
+
+  const openCreate = () => {
+    setEditing(null);
+    form.resetFields();
+    form.setFieldsValue({
+      name: '',
+      summary: '',
+      riskLevel: 'medium',
+      approach: '手工创建',
+      scenariosText: '',
+      minPassRate: 1,
+      minCoverage: 0.9,
+      maxHighRiskFailures: 0,
+      endpointsText: '',
+    });
+    setModalOpen(true);
+  };
 
   const openEdit = (plan: TestPlan) => {
     setEditing(plan);
@@ -111,15 +131,22 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
   return (
     <div>
       <Space wrap style={{ marginBottom: 16 }}>
-        <Button
-          type="primary"
+        <Button type="primary" disabled={!canEdit} onClick={openCreate}>
+          新建测试计划
+        </Button>
+        <AiGenerateButton
+          label="AI 生成测试计划"
+          title="AI 生成测试计划"
+          description="AI 将基于当前系统模型生成风险驱动的接口测试计划；你可以补充关注重点或约束。"
           disabled={!canEdit || !hasModel || hasActiveTask}
           loading={createTask.isPending}
-          onClick={() => createTask.mutate({ type: 'test_plan' })}
-        >
-          AI 生成测试计划
-        </Button>
-        {!hasModel && <Tag>请先在「接口列表」或「业务流」中导入 OpenAPI / 接入 Git 仓库</Tag>}
+          onGenerate={(prompt) =>
+            createTask.mutate({ type: 'test_plan', ...(prompt ? { prompt } : {}) })
+          }
+        />
+        {!hasModel && (
+          <Tag>请先在「接口列表」或「业务流」中导入 OpenAPI / 同步 Git 仓库 / 手工新建接口</Tag>
+        )}
         {hasActiveTask && <Tag color="processing">生成中...</Tag>}
       </Space>
       <Table<TestPlan>
@@ -193,11 +220,14 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
       />
 
       <Modal
-        title="测试计划"
+        title={editing ? '编辑测试计划' : '新建测试计划'}
         open={modalOpen}
-        onCancel={() => setModalOpen(false)}
+        onCancel={() => {
+          setModalOpen(false);
+          setEditing(null);
+        }}
         onOk={() => form.submit()}
-        confirmLoading={updateMutation.isPending}
+        confirmLoading={saveMutation.isPending}
         width={760}
         destroyOnHidden
       >
@@ -205,7 +235,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           form={form}
           layout="vertical"
           requiredMark={false}
-          onFinish={(values) => updateMutation.mutate(values)}
+          onFinish={(values) => saveMutation.mutate(values)}
         >
           <Form.Item
             label="计划名称"

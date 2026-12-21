@@ -1,9 +1,31 @@
-import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Empty, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Button,
+  Card,
+  Form,
+  Input,
+  Modal,
+  message,
+  Popconfirm,
+  Select,
+  Space,
+  Statistic,
+  Table,
+  Tag,
+  Typography,
+} from 'antd';
+import { useState } from 'react';
 import { type SystemFlow, systemModelApi } from '@/services/api';
 import { SystemModelActions } from './SystemModelActions';
 
 const RISK_COLORS: Record<string, string> = { high: 'red', medium: 'orange', low: 'green' };
+
+interface FlowFormValues {
+  name: string;
+  description?: string;
+  endpointRefs?: string[];
+  riskLevel: 'high' | 'medium' | 'low';
+}
 
 export function FlowsTab({
   projectId,
@@ -14,23 +36,76 @@ export function FlowsTab({
   role: string;
   onNavigateTab?: (key: string) => void;
 }) {
+  const queryClient = useQueryClient();
+  const canEdit = role === 'owner' || role === 'admin' || role === 'member';
+  const [editing, setEditing] = useState<SystemFlow | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [form] = Form.useForm<FlowFormValues>();
+
   const modelQuery = useQuery({
     queryKey: ['project', projectId, 'system-model'],
     queryFn: () => systemModelApi.getLatest(projectId),
   });
   const model = modelQuery.data?.model ?? null;
 
-  if (!model && !modelQuery.isLoading) {
-    return (
-      <Card>
-        <Empty description="尚未接入系统，暂无业务流">
-          <Space wrap style={{ marginTop: 8 }}>
-            <SystemModelActions projectId={projectId} role={role} />
-          </Space>
-        </Empty>
-      </Card>
-    );
-  }
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'system-model'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
+    queryClient.invalidateQueries({ queryKey: ['projects'] });
+  };
+
+  const saveMutation = useMutation({
+    mutationFn: (values: FlowFormValues) => {
+      const payload = {
+        name: values.name,
+        description: values.description ?? '',
+        endpointRefs: values.endpointRefs ?? [],
+        riskLevel: values.riskLevel,
+      };
+      return editing
+        ? systemModelApi.updateFlow(projectId, editing.id, payload)
+        : systemModelApi.createFlow(projectId, payload);
+    },
+    onSuccess: () => {
+      message.success(editing ? '业务流已更新' : '业务流已创建');
+      setModalOpen(false);
+      setEditing(null);
+      refresh();
+    },
+    onError: (error: Error) => message.error(error.message),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (flowId: string) => systemModelApi.deleteFlow(projectId, flowId),
+    onSuccess: () => {
+      message.success('业务流已删除');
+      refresh();
+    },
+    onError: (error: Error) => message.error(error.message),
+  });
+
+  const endpointRefOptions = (model?.endpoints ?? []).map((endpoint) => ({
+    value: `${endpoint.method} ${endpoint.path}`,
+    label: `${endpoint.method} ${endpoint.path}${endpoint.summary ? ` · ${endpoint.summary}` : ''}`,
+  }));
+
+  const openCreate = () => {
+    setEditing(null);
+    form.resetFields();
+    form.setFieldsValue({ name: '', description: '', endpointRefs: [], riskLevel: 'low' });
+    setModalOpen(true);
+  };
+
+  const openEdit = (flow: SystemFlow) => {
+    setEditing(flow);
+    form.setFieldsValue({
+      name: flow.name,
+      description: flow.description,
+      endpointRefs: flow.endpointRefs ?? [],
+      riskLevel: flow.riskLevel,
+    });
+    setModalOpen(true);
+  };
 
   return (
     <div>
@@ -76,13 +151,31 @@ export function FlowsTab({
         </Card>
       )}
 
-      <Card title="业务流列表">
+      <Card
+        title="业务流列表"
+        extra={
+          <Space wrap>
+            {canEdit && (
+              <Button size="small" onClick={openCreate}>
+                新建业务流
+              </Button>
+            )}
+            {!model && <SystemModelActions projectId={projectId} role={role} size="small" />}
+          </Space>
+        }
+      >
+        {!model && !modelQuery.isLoading && (
+          <Typography.Paragraph type="secondary">
+            尚未接入系统：可导入 OpenAPI、同步项目 Git 仓库，或直接「新建业务流」手工维护业务流程。
+          </Typography.Paragraph>
+        )}
         <Table<SystemFlow>
           rowKey="id"
           size="small"
           loading={modelQuery.isLoading}
           dataSource={model?.flows ?? []}
           pagination={false}
+          locale={{ emptyText: model ? '暂无业务流' : '尚未接入系统，暂无业务流' }}
           expandable={{
             expandedRowRender: (record) => (
               <Space wrap size={4}>
@@ -113,17 +206,86 @@ export function FlowsTab({
               width: 90,
               render: (value: string) => <Tag color={RISK_COLORS[value]}>{value}</Tag>,
             },
+            {
+              title: '操作',
+              width: 140,
+              render: (_, record) => (
+                <Space wrap size={0}>
+                  <Button
+                    type="link"
+                    size="small"
+                    disabled={!canEdit}
+                    onClick={() => openEdit(record)}
+                  >
+                    编辑
+                  </Button>
+                  <Popconfirm
+                    title="确定删除该业务流？"
+                    disabled={!canEdit}
+                    onConfirm={() => deleteMutation.mutate(record.id)}
+                  >
+                    <Button type="link" danger size="small" disabled={!canEdit}>
+                      删除
+                    </Button>
+                  </Popconfirm>
+                </Space>
+              ),
+            },
           ]}
         />
       </Card>
 
-      {!model && !modelQuery.isLoading && (
-        <Alert
-          type="info"
-          showIcon
-          message="导入 OpenAPI 或接入 Git 仓库后，将自动生成业务流与接口列表"
-        />
-      )}
+      <Modal
+        title={editing ? '编辑业务流' : '新建业务流'}
+        open={modalOpen}
+        onCancel={() => {
+          setModalOpen(false);
+          setEditing(null);
+        }}
+        onOk={() => form.submit()}
+        confirmLoading={saveMutation.isPending}
+        destroyOnHidden
+      >
+        <Form
+          form={form}
+          layout="vertical"
+          requiredMark={false}
+          onFinish={(values) => saveMutation.mutate(values)}
+        >
+          <Form.Item
+            label="业务流名称"
+            name="name"
+            rules={[{ required: true, message: '请输入业务流名称' }]}
+          >
+            <Input maxLength={200} placeholder="例如：用户下单主流程" />
+          </Form.Item>
+          <Form.Item label="描述" name="description">
+            <Input.TextArea rows={2} maxLength={2000} />
+          </Form.Item>
+          <Form.Item
+            label="关联接口"
+            name="endpointRefs"
+            extra="可从已有接口中选择，也可直接输入 METHOD /path 后回车"
+          >
+            <Select
+              mode="tags"
+              allowClear
+              placeholder="选择或输入接口，如 POST /api/orders"
+              options={endpointRefOptions}
+            />
+          </Form.Item>
+          <Form.Item label="风险等级" name="riskLevel" rules={[{ required: true }]}>
+            <Select
+              style={{ width: 140 }}
+              options={[
+                { value: 'high', label: 'high' },
+                { value: 'medium', label: 'medium' },
+                { value: 'low', label: 'low' },
+              ]}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }

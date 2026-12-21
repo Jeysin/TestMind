@@ -51,7 +51,18 @@ describe('ContextBuilder and prompts', () => {
     });
     expect(caseMessages[0].content).toContain('"assertions"');
     expect(caseMessages[1].content).toContain('existingSignatures');
-    expect(PROMPT_VERSIONS.testPlan).toBe('v1');
-    expect(PROMPT_VERSIONS.apiCases).toBe('v1');
+    expect(PROMPT_VERSIONS.testPlan).toBe('v2');
+    expect(PROMPT_VERSIONS.apiCases).toBe('v2');
+  });
+
+  it('passes optional user prompt guidance into messages', () => {
+    const context = buildSystemContext(loadModel());
+    const planPrompt = buildTestPlanMessages(context, { prompt: '重点覆盖下单与支付接口' });
+    expect(planPrompt[0].content).toContain('userPrompt');
+    expect(planPrompt[1].content).toContain('重点覆盖下单与支付接口');
+    const casePrompt = buildApiCasesMessages(context, { prompt: '补充幂等场景' });
+    expect(casePrompt[1].content).toContain('补充幂等场景');
+    const noPrompt = buildTestPlanMessages(context);
+    expect(noPrompt[1].content).not.toContain('userPrompt');
   });
 });

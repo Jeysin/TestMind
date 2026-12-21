@@ -79,6 +79,7 @@ export const projects = pgTable('projects', {
   name: text('name').notNull(),
   description: text('description').notNull().default(''),
   repoUrl: text('repo_url').notNull().default(''),
+  repoBranch: text('repo_branch').notNull().default(''),
   modelConfigId: uuid('model_config_id').references(() => modelConfigs.id, {
     onDelete: 'set null',
   }),

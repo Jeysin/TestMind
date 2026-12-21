@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input, Modal, message, Popconfirm, Space, Table, Tag } from 'antd';
 import { useState } from 'react';
 import { dataSetsApi, type TestDataSet } from '@/services/api';
+import { AiGenerateButton } from './AiGenerateButton';
+import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
 interface DataSetFormValues {
   name: string;
@@ -23,7 +25,13 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'data-sets'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
   };
+
+  const { hasActiveTask } = useGenerationTasks(projectId, () => {
+    refresh();
+  });
+  const createTask = useCreateGenerationTask(projectId);
 
   const saveMutation = useMutation({
     mutationFn: (values: DataSetFormValues) => {
@@ -85,9 +93,20 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
         <Button type="primary" disabled={!canEdit} onClick={openCreate}>
           新建数据集
         </Button>
+        <AiGenerateButton
+          label="AI 生成测试数据"
+          title="AI 生成测试数据"
+          description="AI 将结合接口参数与现有用例生成可复用的测试数据集；你可以补充需要覆盖的字段或业务场景。"
+          disabled={!canEdit || hasActiveTask}
+          loading={createTask.isPending}
+          onGenerate={(prompt) =>
+            createTask.mutate({ type: 'test_data_sets', ...(prompt ? { prompt } : {}) })
+          }
+        />
         <span style={{ color: 'var(--tm-text-tertiary)' }}>
           数据集行中的字段可在用例请求中通过 {'{{字段名}}'} 引用，每行迭代执行一次
         </span>
+        {hasActiveTask && <Tag color="processing">生成中...</Tag>}
       </Space>
 
       <Table<TestDataSet>

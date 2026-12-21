@@ -34,6 +34,7 @@ import {
   type UiLocatorView,
   uiApi,
 } from '@/services/api';
+import { AiGenerateButton } from './AiGenerateButton';
 import { CaseEditorModal, type UiPlatformView } from './UiCaseEditorModal';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
@@ -351,9 +352,8 @@ export function TestCasesTab({
     queryClient.invalidateQueries({ queryKey: ['ui-metrics', projectId] });
   }
 
-  const updateMutation = useMutation({
+  const saveMutation = useMutation({
     mutationFn: (values: CaseFormValues) => {
-      if (!editing) throw new Error('No case selected');
       let request: Record<string, unknown>;
       let assertions: Array<Record<string, unknown>>;
       let variables: Array<Record<string, unknown>>;
@@ -366,7 +366,7 @@ export function TestCasesTab({
       } catch {
         throw new Error('请求、断言、变量与提取规则必须是合法 JSON');
       }
-      return testCasesApi.update(projectId, editing.id, {
+      const base = {
         name: values.name,
         description: values.description ?? '',
         method: values.method,
@@ -381,11 +381,19 @@ export function TestCasesTab({
           ...(values.scriptsPost ? { post: values.scriptsPost } : {}),
         },
         extractions,
+      };
+      if (!editing) {
+        return testCasesApi.create(projectId, base);
+      }
+      return testCasesApi.update(projectId, editing.id, {
+        ...base,
         ...(values.changeSummary ? { changeSummary: values.changeSummary } : {}),
       });
     },
-    onSuccess: (updated) => {
-      message.success(`用例已保存（当前版本 v${updated.version}）`);
+    onSuccess: (saved) => {
+      message.success(
+        editing ? `用例已保存（当前版本 v${saved.version}）` : '接口用例已创建',
+      );
       setModalOpen(false);
       setEditing(null);
       refresh();
@@ -481,6 +489,27 @@ export function TestCasesTab({
     },
     onError: (error: Error) => message.error(error.message),
   });
+
+  const openCreateCase = () => {
+    setEditing(null);
+    form.resetFields();
+    form.setFieldsValue({
+      name: '',
+      description: '',
+      method: 'GET',
+      path: '/',
+      scenario: 'positive',
+      tags: [],
+      requestText: JSON.stringify({ pathParams: {}, query: {}, headers: {}, auth: true }, null, 2),
+      assertionsText: JSON.stringify([{ type: 'status', expected: 200 }], null, 2),
+      variablesText: '[]',
+      scriptsPre: '',
+      scriptsPost: '',
+      extractionsText: '[]',
+      changeSummary: '',
+    });
+    setModalOpen(true);
+  };
 
   const openEdit = (testCase: TestCase) => {
     if (isUiCase(testCase)) {
@@ -633,13 +662,8 @@ export function TestCasesTab({
         />
       </Space>
       <Space style={{ marginBottom: 16 }} wrap>
-        <Button
-          type="primary"
-          disabled={!canEdit || !hasModel || hasActiveTask}
-          loading={createTask.isPending}
-          onClick={() => createTask.mutate({ type: 'api_cases' })}
-        >
-          AI 生成接口用例
+        <Button type="primary" disabled={!canEdit} onClick={openCreateCase}>
+          新建接口用例
         </Button>
         <Button
           disabled={!canEdit}
@@ -650,6 +674,16 @@ export function TestCasesTab({
         >
           新建 UI 用例
         </Button>
+        <AiGenerateButton
+          label="AI 生成接口用例"
+          title="AI 生成接口用例"
+          description="AI 将基于当前系统模型与测试计划生成可执行接口用例；你可以补充关注重点、场景或风格要求。"
+          disabled={!canEdit || !hasModel || hasActiveTask}
+          loading={createTask.isPending}
+          onGenerate={(prompt) =>
+            createTask.mutate({ type: 'api_cases', ...(prompt ? { prompt } : {}) })
+          }
+        />
         <Button
           disabled={!canEdit}
           loading={bulkApproveMutation.isPending}
@@ -894,11 +928,14 @@ export function TestCasesTab({
       />
 
       <Modal
-        title="编辑用例"
+        title={editing ? '编辑用例' : '新建接口用例'}
         open={modalOpen}
-        onCancel={() => setModalOpen(false)}
+        onCancel={() => {
+          setModalOpen(false);
+          setEditing(null);
+        }}
         onOk={() => form.submit()}
-        confirmLoading={updateMutation.isPending}
+        confirmLoading={saveMutation.isPending}
         width={820}
         destroyOnHidden
       >
@@ -906,7 +943,7 @@ export function TestCasesTab({
           form={form}
           layout="vertical"
           requiredMark={false}
-          onFinish={(values) => updateMutation.mutate(values)}
+          onFinish={(values) => saveMutation.mutate(values)}
         >
           <Form.Item
             label="用例名称"
@@ -972,9 +1009,11 @@ export function TestCasesTab({
           >
             <Input.TextArea rows={3} />
           </Form.Item>
-          <Form.Item label="变更说明" name="changeSummary">
-            <Input maxLength={500} placeholder="可选：描述本次修改原因，将记录在版本历史中" />
-          </Form.Item>
+          {editing && (
+            <Form.Item label="变更说明" name="changeSummary">
+              <Input maxLength={500} placeholder="可选：描述本次修改原因，将记录在版本历史中" />
+            </Form.Item>
+          )}
         </Form>
       </Modal>
 

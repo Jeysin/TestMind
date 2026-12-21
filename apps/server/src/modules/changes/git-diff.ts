@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import type { OpenApiChange } from '@testmind/core';
+import { normalizeGitRepoUrl } from '../../common/git-url';
 import { parseRoutesFromFiles, type RepoFile } from '../system-model/git-parser';
 
 const CODE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.py']);
@@ -29,10 +30,14 @@ export function diffRepoCommits(input: {
   baseCommit: string;
   headCommit: string;
 }): GitDiffResult {
+  const repoUrl = normalizeGitRepoUrl(input.repoUrl);
+  if (!repoUrl) {
+    throw new Error('Git repository URL is not configured');
+  }
   const tempDir = mkdtempSync(join(tmpdir(), 'testmind-git-diff-'));
   try {
     try {
-      execFileSync('git', ['clone', '--no-checkout', input.repoUrl, tempDir], {
+      execFileSync('git', ['clone', '--no-checkout', repoUrl, tempDir], {
         timeout: 60_000,
         stdio: 'pipe',
       });

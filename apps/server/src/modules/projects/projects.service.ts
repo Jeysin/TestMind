@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { type UserSummary, uuidv7 } from '@testmind/shared';
 import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import { notFound, validationError } from '../../common/errors';
+import { normalizeGitBranch, normalizeGitRepoUrl } from '../../common/git-url';
 import { DbService } from '../../db/db.service';
 import {
   apiEndpoints,
@@ -179,6 +180,7 @@ export class ProjectsService {
           name: projects.name,
           description: projects.description,
           repoUrl: projects.repoUrl,
+          repoBranch: projects.repoBranch,
           modelConfigId: projects.modelConfigId,
           createdBy: projects.createdBy,
           createdAt: projects.createdAt,
@@ -216,11 +218,19 @@ export class ProjectsService {
 
   async create(
     user: UserSummary,
-    input: { name: string; description?: string; repoUrl?: string; modelConfigId?: string | null },
+    input: {
+      name: string;
+      description?: string;
+      repoUrl?: string;
+      repoBranch?: string;
+      modelConfigId?: string | null;
+    },
   ) {
     if (input.modelConfigId) {
       await this.assertModelConfig(input.modelConfigId);
     }
+    const repoUrl = normalizeGitRepoUrl(input.repoUrl);
+    const repoBranch = repoUrl ? normalizeGitBranch(input.repoBranch) : '';
     const projectId = uuidv7();
     const [project] = await this.db.db
       .insert(projects)
@@ -228,7 +238,8 @@ export class ProjectsService {
         id: projectId,
         name: input.name,
         description: input.description ?? '',
-        repoUrl: input.repoUrl?.trim() ?? '',
+        repoUrl,
+        repoBranch,
         modelConfigId: input.modelConfigId ?? null,
         createdBy: user.id,
       })
@@ -472,19 +483,30 @@ export class ProjectsService {
       name?: string;
       description?: string;
       repoUrl?: string;
+      repoBranch?: string;
       modelConfigId?: string | null;
     },
   ) {
-    await this.getById(projectId);
+    const existing = await this.getById(projectId);
     if (input.modelConfigId) {
       await this.assertModelConfig(input.modelConfigId);
+    }
+    const repoUrl = input.repoUrl !== undefined ? normalizeGitRepoUrl(input.repoUrl) : undefined;
+    let repoBranch =
+      input.repoBranch !== undefined ? normalizeGitBranch(input.repoBranch) : undefined;
+    if (
+      repoUrl === '' ||
+      (repoUrl === undefined && repoBranch !== undefined && !existing.repoUrl)
+    ) {
+      repoBranch = '';
     }
     const [updated] = await this.db.db
       .update(projects)
       .set({
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
-        ...(input.repoUrl !== undefined ? { repoUrl: input.repoUrl.trim() } : {}),
+        ...(repoUrl !== undefined ? { repoUrl } : {}),
+        ...(repoBranch !== undefined ? { repoBranch } : {}),
         ...(input.modelConfigId !== undefined ? { modelConfigId: input.modelConfigId } : {}),
         updatedAt: new Date(),
       })

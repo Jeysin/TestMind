@@ -837,7 +837,11 @@ function GenerateCasesModal({
             </Form.Item>
           </>
         )}
-        <Form.Item name="prompt" label="补充要求（可选）">
+        <Form.Item
+          name="prompt"
+          label="提示词（可选）"
+          extra="不填写时使用系统内置提示词；填写后会在内置提示词基础上进一步引导 AI，不会改变生成结构。"
+        >
           <Input.TextArea
             rows={3}
             maxLength={2000}

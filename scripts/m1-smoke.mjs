@@ -223,6 +223,7 @@ async function main() {
     body: {
       modelConfigId: model.data.id,
       repoUrl: 'https://github.com/acme/demo.git',
+      repoBranch: 'main',
     },
   });
   assert(linkedProject.data.modelConfigId === model.data.id, 'project links global model config');
@@ -230,6 +231,7 @@ async function main() {
     linkedProject.data.repoUrl === 'https://github.com/acme/demo.git',
     'project repo url saved',
   );
+  assert(linkedProject.data.repoBranch === 'main', 'project repo branch saved');
   assert(linkedProject.data.syncStatus === 'synced', 'repo-linked project sync status synced');
   console.log('[m1-smoke] global model config + project association + repo sync status ok');
 
@@ -240,6 +242,7 @@ async function main() {
   assert(overview.data.counts.secrets === 1, 'overview secrets count');
   assert(overview.data.modelConfig?.id === model.data.id, 'overview associated model config');
   assert(overview.data.project.repoUrl === 'https://github.com/acme/demo.git', 'overview repo url');
+  assert(overview.data.project.repoBranch === 'main', 'overview repo branch');
   assert(overview.data.sync?.status === 'synced', 'overview sync status');
   assert(typeof overview.data.counts.endpoints === 'number', 'overview endpoint count');
   assert(typeof overview.data.counts.runs === 'number', 'overview run count');

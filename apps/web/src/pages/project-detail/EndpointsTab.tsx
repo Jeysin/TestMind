@@ -1,20 +1,25 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Alert,
   Button,
   Card,
   Descriptions,
   Drawer,
-  Empty,
+  Form,
   Input,
+  InputNumber,
+  Modal,
+  message,
+  Popconfirm,
   Select,
   Space,
+  Switch,
   Table,
   Tag,
   Typography,
 } from 'antd';
 import { useMemo, useState } from 'react';
 import { type SystemEndpoint, systemModelApi } from '@/services/api';
+import { AiGenerateButton } from './AiGenerateButton';
 import { SystemModelActions } from './SystemModelActions';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
@@ -26,6 +31,19 @@ const METHOD_COLORS: Record<string, string> = {
   PATCH: 'gold',
   DELETE: 'red',
 };
+const METHOD_OPTIONS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map(
+  (value) => ({ value, label: value }),
+);
+
+interface EndpointFormValues {
+  method: string;
+  path: string;
+  summary?: string;
+  tags?: string[];
+  successCode: number;
+  requiresAuth: boolean;
+  riskLevel: 'high' | 'medium' | 'low';
+}
 
 function pretty(value: unknown): string {
   if (value === undefined || value === null) return '-';
@@ -45,20 +63,92 @@ export function EndpointsTab({
   role: string;
   onNavigateTab?: (key: string) => void;
 }) {
+  const queryClient = useQueryClient();
   const canEdit = role === 'owner' || role === 'admin' || role === 'member';
   const [keyword, setKeyword] = useState('');
   const [methodFilter, setMethodFilter] = useState<string | undefined>();
   const [detail, setDetail] = useState<SystemEndpoint | null>(null);
+  const [editing, setEditing] = useState<SystemEndpoint | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [form] = Form.useForm<EndpointFormValues>();
 
   const modelQuery = useQuery({
     queryKey: ['project', projectId, 'system-model'],
     queryFn: () => systemModelApi.getLatest(projectId),
   });
   const { hasActiveTask } = useGenerationTasks(projectId, () => {
-    modelQuery.refetch();
+    refresh();
   });
   const createTask = useCreateGenerationTask(projectId);
   const model = modelQuery.data?.model ?? null;
+
+  function refresh() {
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'system-model'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
+    queryClient.invalidateQueries({ queryKey: ['projects'] });
+  }
+
+  const saveMutation = useMutation({
+    mutationFn: (values: EndpointFormValues) => {
+      const payload = {
+        method: values.method,
+        path: values.path,
+        summary: values.summary ?? '',
+        tags: values.tags ?? [],
+        successCode: values.successCode,
+        requiresAuth: values.requiresAuth,
+        riskLevel: values.riskLevel,
+      };
+      return editing
+        ? systemModelApi.updateEndpoint(projectId, editing.id, payload)
+        : systemModelApi.createEndpoint(projectId, payload);
+    },
+    onSuccess: () => {
+      message.success(editing ? '接口已更新' : '接口已创建');
+      setModalOpen(false);
+      setEditing(null);
+      refresh();
+    },
+    onError: (error: Error) => message.error(error.message),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (endpointId: string) => systemModelApi.deleteEndpoint(projectId, endpointId),
+    onSuccess: () => {
+      message.success('接口已删除');
+      refresh();
+    },
+    onError: (error: Error) => message.error(error.message),
+  });
+
+  const openCreate = () => {
+    setEditing(null);
+    form.resetFields();
+    form.setFieldsValue({
+      method: 'GET',
+      path: '/',
+      summary: '',
+      tags: [],
+      successCode: 200,
+      requiresAuth: false,
+      riskLevel: 'low',
+    });
+    setModalOpen(true);
+  };
+
+  const openEdit = (endpoint: SystemEndpoint) => {
+    setEditing(endpoint);
+    form.setFieldsValue({
+      method: endpoint.method,
+      path: endpoint.path,
+      summary: endpoint.summary ?? '',
+      tags: endpoint.tags ?? [],
+      successCode: endpoint.successCode,
+      requiresAuth: endpoint.requiresAuth,
+      riskLevel: endpoint.riskLevel,
+    });
+    setModalOpen(true);
+  };
 
   const endpoints = useMemo(() => {
     const list = model?.endpoints ?? [];
@@ -74,18 +164,6 @@ export function EndpointsTab({
     });
   }, [model, keyword, methodFilter]);
 
-  if (!model && !modelQuery.isLoading) {
-    return (
-      <Card>
-        <Empty description="尚未接入系统，暂无接口">
-          <Space wrap style={{ marginTop: 8 }}>
-            <SystemModelActions projectId={projectId} role={role} />
-          </Space>
-        </Empty>
-      </Card>
-    );
-  }
-
   return (
     <div>
       <Card
@@ -93,16 +171,24 @@ export function EndpointsTab({
         style={{ marginBottom: 16 }}
         extra={
           <Space wrap>
+            {canEdit && (
+              <Button size="small" onClick={openCreate}>
+                新建接口
+              </Button>
+            )}
             <SystemModelActions projectId={projectId} role={role} size="small" />
-            <Button
-              type="primary"
+            <AiGenerateButton
+              label="AI 生成接口用例"
+              title="AI 生成接口用例"
+              description="AI 将基于当前接口模型生成可执行接口用例；你可以补充需要重点覆盖的接口、场景或风格。"
               size="small"
+              buttonType="default"
               disabled={!canEdit || !model || hasActiveTask}
               loading={createTask.isPending}
-              onClick={() => createTask.mutate({ type: 'api_cases' })}
-            >
-              AI 生成接口用例
-            </Button>
+              onGenerate={(prompt) =>
+                createTask.mutate({ type: 'api_cases', ...(prompt ? { prompt } : {}) })
+              }
+            />
             {onNavigateTab && (
               <Button size="small" onClick={() => onNavigateTab('test-cases')}>
                 查看测试用例
@@ -111,11 +197,17 @@ export function EndpointsTab({
           </Space>
         }
       >
-        {model && (
+        {model ? (
           <div style={{ marginBottom: 12 }}>
             <Tag>来源：{model.sourceType}</Tag>
             <Tag>{model.sourceRef}</Tag>
             <Typography.Text type="secondary">{model.summary}</Typography.Text>
+          </div>
+        ) : (
+          <div style={{ marginBottom: 12 }}>
+            <Typography.Text type="secondary">
+              尚未接入系统：可导入 OpenAPI、同步项目 Git 仓库，或直接「新建接口」手工维护接口列表。
+            </Typography.Text>
           </div>
         )}
         <Space wrap style={{ marginBottom: 12 }}>
@@ -134,12 +226,10 @@ export function EndpointsTab({
             style={{ width: 130 }}
             value={methodFilter}
             onChange={setMethodFilter}
-            options={['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((method) => ({
-              value: method,
-              label: method,
-            }))}
+            options={METHOD_OPTIONS}
           />
           <Typography.Text type="secondary">共 {endpoints.length} 个接口</Typography.Text>
+          {!model && <Tag>可手工新建接口，或导入 OpenAPI / 同步 Git 仓库</Tag>}
         </Space>
         <Table<SystemEndpoint>
           rowKey="id"
@@ -147,6 +237,7 @@ export function EndpointsTab({
           loading={modelQuery.isLoading}
           dataSource={endpoints}
           pagination={{ pageSize: 20 }}
+          locale={{ emptyText: model ? '暂无接口' : '尚未接入系统，暂无接口' }}
           columns={[
             {
               title: '方法',
@@ -154,7 +245,16 @@ export function EndpointsTab({
               width: 90,
               render: (value: string) => <Tag color={METHOD_COLORS[value] ?? 'blue'}>{value}</Tag>,
             },
-            { title: '路径', dataIndex: 'path' },
+            {
+              title: '路径',
+              dataIndex: 'path',
+              render: (value: string, record) => (
+                <Space size={6} wrap>
+                  <span>{value}</span>
+                  {record.source === 'manual' && <Tag>手工</Tag>}
+                </Space>
+              ),
+            },
             { title: '说明', dataIndex: 'summary', render: (value: string) => value || '-' },
             {
               title: '标签',
@@ -185,21 +285,39 @@ export function EndpointsTab({
             },
             {
               title: '操作',
-              width: 110,
+              width: 240,
               fixed: 'right',
               render: (_, record) => (
-                <Button type="link" size="small" onClick={() => setDetail(record)}>
-                  查看数据模型
-                </Button>
+                <Space wrap size={0}>
+                  <Button type="link" size="small" onClick={() => setDetail(record)}>
+                    查看数据模型
+                  </Button>
+                  <Button
+                    type="link"
+                    size="small"
+                    disabled={!canEdit}
+                    onClick={() => openEdit(record)}
+                  >
+                    编辑
+                  </Button>
+                  <Popconfirm
+                    title="确定删除该接口？"
+                    disabled={!canEdit}
+                    onConfirm={() => {
+                      if (detail?.id === record.id) setDetail(null);
+                      deleteMutation.mutate(record.id);
+                    }}
+                  >
+                    <Button type="link" danger size="small" disabled={!canEdit}>
+                      删除
+                    </Button>
+                  </Popconfirm>
+                </Space>
               ),
             },
           ]}
         />
       </Card>
-
-      {!model && !modelQuery.isLoading && (
-        <Alert type="info" showIcon message="导入 OpenAPI 或接入 Git 仓库后，将自动生成接口列表" />
-      )}
 
       <Drawer
         title={detail ? `${detail.method} ${detail.path}` : '接口详情'}
@@ -264,6 +382,58 @@ export function EndpointsTab({
           </div>
         )}
       </Drawer>
+
+      <Modal
+        title={editing ? '编辑接口' : '新建接口'}
+        open={modalOpen}
+        onCancel={() => {
+          setModalOpen(false);
+          setEditing(null);
+        }}
+        onOk={() => form.submit()}
+        confirmLoading={saveMutation.isPending}
+        destroyOnHidden
+      >
+        <Form
+          form={form}
+          layout="vertical"
+          requiredMark={false}
+          onFinish={(values) => saveMutation.mutate(values)}
+        >
+          <Space size={16} wrap>
+            <Form.Item label="方法" name="method" rules={[{ required: true }]}>
+              <Select style={{ width: 130 }} options={METHOD_OPTIONS} />
+            </Form.Item>
+            <Form.Item label="路径" name="path" rules={[{ required: true, message: '请输入路径' }]}>
+              <Input style={{ width: 320 }} placeholder="/api/orders/{id}" maxLength={500} />
+            </Form.Item>
+          </Space>
+          <Form.Item label="说明" name="summary">
+            <Input.TextArea rows={2} placeholder="可选：接口用途说明" maxLength={2000} />
+          </Form.Item>
+          <Form.Item label="标签" name="tags">
+            <Select mode="tags" placeholder="输入标签后回车，如 order / core" />
+          </Form.Item>
+          <Space size={16} wrap align="start">
+            <Form.Item label="成功状态码" name="successCode">
+              <InputNumber min={100} max={599} style={{ width: 130 }} />
+            </Form.Item>
+            <Form.Item label="需要鉴权" name="requiresAuth" valuePropName="checked">
+              <Switch />
+            </Form.Item>
+            <Form.Item label="风险等级" name="riskLevel" rules={[{ required: true }]}>
+              <Select
+                style={{ width: 130 }}
+                options={[
+                  { value: 'high', label: 'high' },
+                  { value: 'medium', label: 'medium' },
+                  { value: 'low', label: 'low' },
+                ]}
+              />
+            </Form.Item>
+          </Space>
+        </Form>
+      </Modal>
     </div>
   );
 }

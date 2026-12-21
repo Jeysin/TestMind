@@ -32,6 +32,7 @@ export interface Project {
   name: string;
   description: string;
   repoUrl: string;
+  repoBranch: string;
   modelConfigId: string | null;
   role?: 'owner' | 'admin' | 'member' | 'viewer';
   createdBy: string;
@@ -254,6 +255,7 @@ export const projectsApi = {
     name: string;
     description?: string;
     repoUrl?: string;
+    repoBranch?: string;
     modelConfigId?: string | null;
   }) => apiRequest<Project>('/projects', { method: 'POST', body: JSON.stringify(body) }),
   get: (projectId: string) => apiRequest<Project>(`/projects/${projectId}`),
@@ -264,6 +266,7 @@ export const projectsApi = {
       name?: string;
       description?: string;
       repoUrl?: string;
+      repoBranch?: string;
       modelConfigId?: string | null;
     },
   ) =>
@@ -856,7 +859,7 @@ export interface DefectRegressionResult {
 export interface GenerationTask {
   id: string;
   projectId: string;
-  type: 'test_plan' | 'api_cases';
+  type: 'test_plan' | 'api_cases' | 'test_suites' | 'test_data_sets';
   status: 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   progress: number;
   stage: string;
@@ -886,17 +889,92 @@ export const systemModelApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  connectGit: (projectId: string, body: { repoUrl: string; branch?: string }) =>
+  connectGit: (projectId: string) =>
     apiRequest<SystemModel>(`/projects/${projectId}/system-model/connect-git`, {
       method: 'POST',
+    }),
+  createEndpoint: (
+    projectId: string,
+    body: {
+      method: string;
+      path: string;
+      summary?: string;
+      tags?: string[];
+      successCode?: number;
+      requiresAuth?: boolean;
+      riskLevel?: 'high' | 'medium' | 'low';
+    },
+  ) =>
+    apiRequest<SystemEndpoint>(`/projects/${projectId}/system-model/endpoints`, {
+      method: 'POST',
       body: JSON.stringify(body),
+    }),
+  updateEndpoint: (
+    projectId: string,
+    endpointId: string,
+    body: Partial<{
+      method: string;
+      path: string;
+      summary: string | null;
+      tags: string[];
+      successCode: number;
+      requiresAuth: boolean;
+      riskLevel: 'high' | 'medium' | 'low';
+    }>,
+  ) =>
+    apiRequest<SystemEndpoint>(`/projects/${projectId}/system-model/endpoints/${endpointId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  deleteEndpoint: (projectId: string, endpointId: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/system-model/endpoints/${endpointId}`, {
+      method: 'DELETE',
+    }),
+  createFlow: (
+    projectId: string,
+    body: {
+      name: string;
+      description?: string;
+      endpointRefs?: string[];
+      riskLevel?: 'high' | 'medium' | 'low';
+    },
+  ) =>
+    apiRequest<SystemFlow>(`/projects/${projectId}/system-model/flows`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateFlow: (
+    projectId: string,
+    flowId: string,
+    body: Partial<{
+      name: string;
+      description: string;
+      endpointRefs: string[];
+      riskLevel: 'high' | 'medium' | 'low';
+    }>,
+  ) =>
+    apiRequest<SystemFlow>(`/projects/${projectId}/system-model/flows/${flowId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  deleteFlow: (projectId: string, flowId: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/system-model/flows/${flowId}`, {
+      method: 'DELETE',
     }),
 };
 
 export const generationApi = {
   listTasks: (projectId: string) =>
     apiRequest<{ items: GenerationTask[] }>(`/projects/${projectId}/generation-tasks`),
-  createTask: (projectId: string, body: { type: 'test_plan' | 'api_cases'; planId?: string }) =>
+  createTask: (
+    projectId: string,
+    body: {
+      type: GenerationTask['type'];
+      planId?: string;
+      modelId?: string;
+      prompt?: string;
+    },
+  ) =>
     apiRequest<GenerationTask>(`/projects/${projectId}/generation-tasks`, {
       method: 'POST',
       body: JSON.stringify(body),
@@ -914,6 +992,21 @@ export const generationApi = {
 export const testPlansApi = {
   list: (projectId: string) =>
     apiRequest<{ items: TestPlan[] }>(`/projects/${projectId}/test-plans`),
+  create: (
+    projectId: string,
+    body: {
+      name: string;
+      summary?: string;
+      riskLevel?: TestPlan['riskLevel'];
+      scope?: TestPlan['scope'];
+      strategy?: TestPlan['strategy'];
+      passCriteria?: TestPlan['passCriteria'];
+    },
+  ) =>
+    apiRequest<TestPlan>(`/projects/${projectId}/test-plans`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   update: (
     projectId: string,
     planId: string,
@@ -972,6 +1065,27 @@ export const testCasesApi = {
   },
   get: (projectId: string, caseId: string) =>
     apiRequest<TestCaseDetail>(`/projects/${projectId}/test-cases/${caseId}`),
+  create: (
+    projectId: string,
+    body: {
+      name: string;
+      description?: string;
+      method: string;
+      path: string;
+      scenario?: string;
+      request?: Record<string, unknown>;
+      assertions?: Array<Record<string, unknown>>;
+      variables?: Array<Record<string, unknown>>;
+      tags?: string[];
+      scripts?: { pre?: string; post?: string };
+      extractions?: Array<Record<string, unknown>>;
+      planId?: string;
+    },
+  ) =>
+    apiRequest<TestCase>(`/projects/${projectId}/test-cases`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   update: (
     projectId: string,
     caseId: string,
@@ -1362,7 +1476,7 @@ export const changesApi = {
     }),
   syncGit: (
     projectId: string,
-    body: { repoUrl: string; baseCommit: string; headCommit: string; branch?: string },
+    body: { repoUrl?: string; baseCommit: string; headCommit: string; branch?: string },
   ) =>
     apiRequest<ChangeEvent>(`/projects/${projectId}/change-events/git`, {
       method: 'POST',

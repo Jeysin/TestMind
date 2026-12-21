@@ -3,6 +3,8 @@ import { message } from 'antd';
 import { useEffect, useRef } from 'react';
 import { type GenerationTask, generationApi } from '@/services/api';
 
+export type GenerationTaskType = GenerationTask['type'];
+
 export function useGenerationTasks(projectId: string, onCompleted?: () => void) {
   const queryClient = useQueryClient();
   const onCompletedRef = useRef(onCompleted);
@@ -40,8 +42,12 @@ export function useGenerationTasks(projectId: string, onCompleted?: () => void) 
 export function useCreateGenerationTask(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: { type: 'test_plan' | 'api_cases'; planId?: string }) =>
-      generationApi.createTask(projectId, body),
+    mutationFn: (body: {
+      type: GenerationTaskType;
+      planId?: string;
+      modelId?: string;
+      prompt?: string;
+    }) => generationApi.createTask(projectId, body),
     onSuccess: () => {
       message.success('生成任务已创建，正在后台生成...');
       queryClient.invalidateQueries({ queryKey: ['project', projectId, 'generation-tasks'] });
