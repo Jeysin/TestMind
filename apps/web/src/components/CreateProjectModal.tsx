@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { history } from '@umijs/max';
 import { Form, Input, Modal, message } from 'antd';
+import { useState } from 'react';
 import { projectsApi } from '@/services/api';
-import { validateRemoteGitRepo } from '@/utils/git';
+import { GitRepoFields, type RepoAddressMode } from './GitRepoFields';
 
 interface ProjectForm {
   name: string;
@@ -14,13 +15,19 @@ interface ProjectForm {
 export function CreateProjectModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [form] = Form.useForm<ProjectForm>();
+  const [repoMode, setRepoMode] = useState<RepoAddressMode>('https');
+
+  const handleClose = () => {
+    onClose();
+    form.resetFields();
+    setRepoMode('https');
+  };
 
   const createMutation = useMutation({
     mutationFn: projectsApi.create,
     onSuccess: (project) => {
       message.success('项目已创建');
-      onClose();
-      form.resetFields();
+      handleClose();
       queryClient.invalidateQueries({ queryKey: ['projects'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
       history.push(`/projects/${project.id}`);
@@ -32,7 +39,7 @@ export function CreateProjectModal({ open, onClose }: { open: boolean; onClose: 
     <Modal
       title="创建项目"
       open={open}
-      onCancel={onClose}
+      onCancel={handleClose}
       onOk={() => form.submit()}
       confirmLoading={createMutation.isPending}
       destroyOnHidden
@@ -53,18 +60,11 @@ export function CreateProjectModal({ open, onClose }: { open: boolean; onClose: 
         <Form.Item label="描述" name="description">
           <Input.TextArea rows={3} placeholder="可选：项目简介" maxLength={2000} />
         </Form.Item>
-        <Form.Item
-          label="Git 仓库地址（可选）"
-          name="repoUrl"
-          rules={[{ validator: validateRemoteGitRepo }]}
-          extra="仅支持远程仓库地址，例如 https://github.com/org/repo.git 或 git@github.com:org/repo.git"
-        >
-          <Input placeholder="https://github.com/org/repo.git" maxLength={500} />
-        </Form.Item>
+        <GitRepoFields mode={repoMode} onModeChange={setRepoMode} />
         <Form.Item
           label="Git 分支（可选）"
           name="repoBranch"
-          extra="留空时使用仓库默认分支；后续同步仓库时将直接使用这里的配置"
+          extra="留空时使用仓库默认分支；后续扫描仓库时将直接使用这里的配置"
         >
           <Input placeholder="例如：main" maxLength={120} />
         </Form.Item>

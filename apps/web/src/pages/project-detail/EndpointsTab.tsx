@@ -206,7 +206,7 @@ export function EndpointsTab({
         ) : (
           <div style={{ marginBottom: 12 }}>
             <Typography.Text type="secondary">
-              尚未接入系统：可导入 OpenAPI、同步项目 Git 仓库，或直接「新建接口」手工维护接口列表。
+              尚未接入系统：可扫描项目 Git 仓库、导入 OpenAPI，或直接「新建接口」手工维护接口列表。
             </Typography.Text>
           </div>
         )}
@@ -229,7 +229,7 @@ export function EndpointsTab({
             options={METHOD_OPTIONS}
           />
           <Typography.Text type="secondary">共 {endpoints.length} 个接口</Typography.Text>
-          {!model && <Tag>可手工新建接口，或导入 OpenAPI / 同步 Git 仓库</Tag>}
+          {!model && <Tag>可手工新建接口，或扫描 Git 仓库 / 导入 OpenAPI</Tag>}
         </Space>
         <Table<SystemEndpoint>
           rowKey="id"

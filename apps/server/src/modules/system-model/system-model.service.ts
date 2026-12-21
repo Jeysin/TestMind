@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { extname, join, relative } from 'node:path';
+import { join, relative } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import {
   type NormalizedEndpoint,
@@ -12,11 +12,18 @@ import {
 import { uuidv7 } from '@testmind/shared';
 import { desc, eq, sql } from 'drizzle-orm';
 import { AppError, notFound, validationError } from '../../common/errors';
-import { normalizeGitBranch, normalizeGitRepoUrl } from '../../common/git-url';
+import { withGitSshKey } from '../../common/git-ssh';
+import { isSshRepoUrl, normalizeGitBranch, normalizeGitRepoUrl } from '../../common/git-url';
 import { fetchTextSafely } from '../../common/safe-fetch';
 import { DbService } from '../../db/db.service';
 import { apiEndpoints, businessFlows, projects, systemModels } from '../../db/schema';
-import { buildFlowsFromEndpoints, parseRoutesFromFiles, type RepoFile } from './git-parser';
+import { SshKeysService } from '../ssh-keys/ssh-keys.service';
+import {
+  isRouteSourceFile,
+  parseRoutesFromFiles,
+  type RepoFile,
+  selectSourceContextFiles,
+} from './git-parser';
 
 export interface SystemModelDetail {
   id: string;
@@ -29,6 +36,7 @@ export interface SystemModelDetail {
   summary: string;
   riskProfile: RiskProfile;
   schemas: Record<string, unknown>;
+  sourceContext: RepoFile[];
   rawSpec?: string | null;
   createdAt: Date;
   endpoints: Array<typeof apiEndpoints.$inferSelect>;
@@ -43,6 +51,7 @@ interface ModelInput {
   sourceRef: string;
   riskProfile: RiskProfile;
   schemas: Record<string, unknown>;
+  sourceContext?: RepoFile[];
   endpoints: NormalizedEndpoint[];
   flows: NormalizedFlow[];
   rawSpec?: string | null;
@@ -57,11 +66,12 @@ const IGNORED_DIRS = new Set([
   '.next',
   '.turbo',
 ]);
-const CODE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.py']);
-
 @Injectable()
 export class SystemModelService {
-  constructor(private readonly db: DbService) {}
+  constructor(
+    private readonly db: DbService,
+    private readonly sshKeys: SshKeysService,
+  ) {}
 
   async importOpenApi(
     projectId: string,
@@ -140,19 +150,33 @@ export class SystemModelService {
       throw validationError(undefined, '请先在项目概览中配置 Git 仓库地址与分支');
     }
     const branch = normalizeGitBranch(project.repoBranch) || undefined;
+    const usesSsh = isSshRepoUrl(repoUrl);
+    let sshHandle: ReturnType<typeof withGitSshKey> | null = null;
+    if (usesSsh) {
+      const key = await this.sshKeys.getPrivateKeyForUser(userId);
+      sshHandle = withGitSshKey(key.privateKey);
+    }
     const tempDir = mkdtempSync(join(tmpdir(), 'testmind-git-'));
     try {
       const args = ['clone', '--depth', '1'];
       if (branch) args.push('--branch', branch);
       args.push(repoUrl, tempDir);
       try {
-        execFileSync('git', args, { timeout: 60_000, stdio: 'pipe' });
+        execFileSync('git', args, {
+          timeout: 60_000,
+          stdio: 'pipe',
+          ...(sshHandle ? { env: sshHandle.env } : {}),
+        });
       } catch (error) {
-        throw new AppError(
-          'VALIDATION_ERROR',
-          `Failed to clone repository: ${(error as Error).message}`,
-          400,
-        );
+        const detail = (error as Error).message.slice(0, 600);
+        if (usesSsh) {
+          throw new AppError(
+            'VALIDATION_ERROR',
+            `SSH 拉取仓库失败：请确认已将当前用户的 SSH 公钥添加到 Git 仓库的 Deploy Keys（或账号 SSH Keys），并确认仓库地址与分支正确。${detail}`,
+            400,
+          );
+        }
+        throw new AppError('VALIDATION_ERROR', `Failed to clone repository: ${detail}`, 400);
       }
       let commit = '';
       try {
@@ -168,11 +192,11 @@ export class SystemModelService {
       if (endpoints.length === 0) {
         throw new AppError(
           'VALIDATION_ERROR',
-          'No routes found in repository (supported: Express/Fastify/NestJS/FastAPI)',
+          '未在仓库中识别到接口路由。当前支持 Java Spring / JAX-RS、Python FastAPI/Flask/Django、Go Gin/Echo/Fiber/Chi、Rust Actix/Axum/Rocket、C/C++ 主流框架以及 JS/TS Express/Fastify/NestJS',
           400,
         );
       }
-      const flows = buildFlowsFromEndpoints(endpoints);
+      const sourceContext = selectSourceContextFiles(files);
       const riskProfile: RiskProfile = { high: 0, medium: 0, low: 0 };
       for (const endpoint of endpoints) riskProfile[endpoint.riskLevel] += 1;
       const repoName =
@@ -181,9 +205,9 @@ export class SystemModelService {
           .filter(Boolean)
           .pop()
           ?.replace(/\.git$/, '') ?? 'repository';
-      const summary = `${repoName}（${branch ?? 'default'}@${commit}）：${endpoints.length} 个接口，${flows.length} 条业务流（高风险 ${riskProfile.high}，中风险 ${riskProfile.medium}，低风险 ${riskProfile.low}）`;
+      const summary = `${repoName}（${branch ?? 'default'}@${commit}）：${endpoints.length} 个接口（高风险 ${riskProfile.high}，中风险 ${riskProfile.medium}，低风险 ${riskProfile.low}），业务流可通过 AI 生成`;
 
-      return this.saveModel(projectId, userId, {
+      return await this.saveModel(projectId, userId, {
         title: repoName,
         apiVersion: commit,
         summary,
@@ -191,12 +215,59 @@ export class SystemModelService {
         sourceRef: `${repoUrl}#${branch ?? 'default'}@${commit}`,
         riskProfile,
         schemas: {},
+        sourceContext,
         endpoints,
-        flows,
+        flows: [],
       });
     } finally {
+      sshHandle?.cleanup();
       rmSync(tempDir, { recursive: true, force: true });
     }
+  }
+
+  async replaceFlowsWithAi(
+    projectId: string,
+    userId: string | null,
+    input: {
+      flows: NormalizedFlow[];
+      title?: string;
+      sourceRef?: string;
+    },
+  ) {
+    const latest = await this.getLatest(projectId);
+    if (!latest) {
+      throw validationError(undefined, '请先扫描 Git 仓库、导入 OpenAPI 或手工创建接口');
+    }
+    if (latest.endpoints.length === 0) {
+      throw validationError(undefined, '当前项目还没有接口，请先补充接口列表');
+    }
+    const sourceContext = latest.sourceContext ?? [];
+    return this.saveModel(projectId, userId, {
+      title: input.title ?? latest.title,
+      apiVersion: latest.apiVersion,
+      summary: `${latest.title}：基于 ${latest.endpoints.length} 个接口由 AI 分析生成 ${input.flows.length} 条业务流`,
+      sourceType: 'ai',
+      sourceRef: input.sourceRef ?? `ai-flows@model-v${latest.version}`,
+      riskProfile: latest.riskProfile,
+      schemas: latest.schemas,
+      sourceContext,
+      rawSpec: latest.rawSpec,
+      endpoints: latest.endpoints.map((endpoint) => ({
+        method: endpoint.method as NormalizedEndpoint['method'],
+        path: endpoint.path,
+        operationId: endpoint.operationId ?? undefined,
+        summary: endpoint.summary ?? undefined,
+        tags: endpoint.tags,
+        parameters: endpoint.parameters as NormalizedEndpoint['parameters'],
+        requestSchema: endpoint.requestSchema as NormalizedEndpoint['requestSchema'],
+        responseSchema: endpoint.responseSchema as NormalizedEndpoint['responseSchema'],
+        successCode: endpoint.successCode,
+        requiresAuth: endpoint.requiresAuth,
+        riskLevel: endpoint.riskLevel as NormalizedEndpoint['riskLevel'],
+        source: (endpoint.source ?? 'git') as NormalizedEndpoint['source'],
+      })),
+      flows: input.flows,
+    });
   }
 
   // ---------- Manual endpoint / flow maintenance ----------
@@ -439,7 +510,7 @@ export class SystemModelService {
         }
         if (stats.isDirectory()) {
           walk(fullPath);
-        } else if (stats.isFile() && CODE_EXTENSIONS.has(extname(entry)) && stats.size <= 200_000) {
+        } else if (stats.isFile() && isRouteSourceFile(entry) && stats.size <= 200_000) {
           files.push({
             path: relative(root, fullPath).replace(/\\/g, '/'),
             content: readFileSync(fullPath, 'utf8'),
@@ -452,7 +523,7 @@ export class SystemModelService {
     return files;
   }
 
-  private async saveModel(projectId: string, userId: string, input: ModelInput) {
+  private async saveModel(projectId: string, userId: string | null, input: ModelInput) {
     const [latest] = await this.db.db
       .select({ version: sql<number>`coalesce(max(${systemModels.version}), 0)` })
       .from(systemModels)
@@ -472,6 +543,7 @@ export class SystemModelService {
         summary: input.summary,
         riskProfile: input.riskProfile,
         schemas: input.schemas,
+        sourceContext: input.sourceContext ?? [],
         rawSpec: input.rawSpec ?? null,
         createdBy: userId,
       });
@@ -551,6 +623,7 @@ export class SystemModelService {
       summary: model.summary,
       riskProfile: model.riskProfile,
       schemas: model.schemas,
+      sourceContext: model.sourceContext ?? [],
       rawSpec: model.rawSpec,
       createdAt: model.createdAt,
       endpoints,

@@ -12,7 +12,8 @@ import {
 import { uuidv7 } from '@testmind/shared';
 import { and, asc, count, desc, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 import { AppError, conflict, notFound, validationError } from '../../common/errors';
-import { normalizeGitBranch, normalizeGitRepoUrl } from '../../common/git-url';
+import { withGitSshKey } from '../../common/git-ssh';
+import { isSshRepoUrl, normalizeGitBranch, normalizeGitRepoUrl } from '../../common/git-url';
 import { fetchTextSafely } from '../../common/safe-fetch';
 import { loadConfig } from '../../config';
 import { DbService } from '../../db/db.service';
@@ -30,6 +31,7 @@ import { AiService } from '../ai/ai.service';
 import { buildCaseSnapshot, diffSnapshots } from '../generation/case-versions';
 import { type CaseUpdateInput, GenerationService } from '../generation/generation.service';
 import { RunsService } from '../runs/runs.service';
+import { SshKeysService } from '../ssh-keys/ssh-keys.service';
 import { type SystemModelDetail, SystemModelService } from '../system-model/system-model.service';
 import { diffRepoCommits } from './git-diff';
 import { analyzeImpact, type ImpactAnalysisResult } from './impact-analyzer';
@@ -284,6 +286,7 @@ export class ChangesService {
     private readonly generation: GenerationService,
     private readonly runs: RunsService,
     private readonly ai: AiService,
+    private readonly sshKeys: SshKeysService,
   ) {}
 
   // ---------- Webhook secret & signature ----------
@@ -902,8 +905,35 @@ export class ChangesService {
         const baseCommit = event.baseCommit || incoming.baseCommit || '';
         const headCommit = event.headCommit || incoming.headCommit || '';
         const payloadFiles = Array.isArray(incoming.changedFiles) ? incoming.changedFiles : [];
+        let sshHandle: ReturnType<typeof withGitSshKey> | null = null;
         try {
-          const gitResult = diffRepoCommits({ repoUrl, baseCommit, headCommit });
+          if (isSshRepoUrl(repoUrl)) {
+            let actorId = event.createdBy;
+            if (!actorId) {
+              const [projectRow] = await this.db.db
+                .select({ createdBy: projects.createdBy })
+                .from(projects)
+                .where(eq(projects.id, event.projectId))
+                .limit(1);
+              actorId = projectRow?.createdBy ?? null;
+            }
+            if (actorId) {
+              const key = await this.sshKeys.getPrivateKeyForUser(actorId);
+              sshHandle = withGitSshKey(key.privateKey);
+            }
+          }
+          const gitResult = (() => {
+            try {
+              return diffRepoCommits({
+                repoUrl,
+                baseCommit,
+                headCommit,
+                ...(sshHandle ? { env: sshHandle.env } : {}),
+              });
+            } finally {
+              sshHandle?.cleanup();
+            }
+          })();
           const changes = gitResult.changes;
           const endpointAdded = changes
             .filter((item) => item.kind === 'endpoint_added')

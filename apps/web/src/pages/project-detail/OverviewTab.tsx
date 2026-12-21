@@ -30,6 +30,7 @@ import {
   Typography,
 } from 'antd';
 import { useState } from 'react';
+import { detectRepoMode, GitRepoFields, type RepoAddressMode } from '@/components/GitRepoFields';
 import { ProjectOnboardingGuide } from '@/components/OnboardingGuide';
 import { ProjectSyncTag } from '@/components/ProjectSyncTag';
 import {
@@ -39,7 +40,6 @@ import {
   type ProjectOverview,
   projectsApi,
 } from '@/services/api';
-import { validateRemoteGitRepo } from '@/utils/git';
 import { ChangesPanel } from './ChangesTab';
 import styles from './detail.module.css';
 import { EnvironmentSecretsTab } from './EnvironmentSecretsTab';
@@ -145,6 +145,7 @@ export function OverviewTab({
   const queryClient = useQueryClient();
   const canManage = role === 'owner' || role === 'admin';
   const [editOpen, setEditOpen] = useState(false);
+  const [editRepoMode, setEditRepoMode] = useState<RepoAddressMode>('https');
   const [form] = Form.useForm<{
     name: string;
     description?: string;
@@ -299,6 +300,7 @@ export function OverviewTab({
                 type="primary"
                 disabled={!canManage}
                 onClick={() => {
+                  setEditRepoMode(detectRepoMode(project.repoUrl));
                   form.setFieldsValue({
                     name: project.name,
                     description: project.description,
@@ -340,7 +342,7 @@ export function OverviewTab({
                   </Space>
                 ) : (
                   <Typography.Text type="secondary">
-                    未配置（可在「编辑项目」中填写远程仓库地址与分支，接口列表将直接使用该配置同步）
+                    未配置（可在「编辑项目」中填写远程仓库地址与分支，接口列表将直接使用该配置扫描）
                   </Typography.Text>
                 )}
               </Descriptions.Item>
@@ -617,6 +619,7 @@ export function OverviewTab({
                       api_cases: '接口用例',
                       test_suites: '测试套件',
                       test_data_sets: '测试数据',
+                      business_flows: '业务流',
                     }) as Record<string, string>
                   )[value] ?? value,
               },
@@ -660,6 +663,9 @@ export function OverviewTab({
                   }
                   if (record.type === 'test_data_sets' && record.status === 'succeeded') {
                     return `生成并保存 ${result.savedCount ?? 0} 个数据集`;
+                  }
+                  if (record.type === 'business_flows' && record.status === 'succeeded') {
+                    return `分析并生成 ${result.savedCount ?? 0} 条业务流（模型 v${result.modelVersion ?? '-'}）`;
                   }
                   return '-';
                 },
@@ -744,18 +750,11 @@ export function OverviewTab({
           <Form.Item label="描述" name="description">
             <Input.TextArea rows={3} maxLength={2000} />
           </Form.Item>
-          <Form.Item
-            label="Git 仓库地址（可选）"
-            name="repoUrl"
-            rules={[{ validator: validateRemoteGitRepo }]}
-            extra="仅支持远程仓库地址，例如 https://github.com/org/repo.git 或 git@github.com:org/repo.git"
-          >
-            <Input placeholder="https://github.com/org/repo.git" maxLength={500} />
-          </Form.Item>
+          <GitRepoFields mode={editRepoMode} onModeChange={setEditRepoMode} />
           <Form.Item
             label="Git 分支（可选）"
             name="repoBranch"
-            extra="留空时使用仓库默认分支；同步仓库与变更检测都会直接使用这里配置的地址和分支"
+            extra="留空时使用仓库默认分支；扫描仓库与变更检测都会直接使用这里配置的地址和分支"
           >
             <Input placeholder="例如：main" maxLength={120} />
           </Form.Item>

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   buildApiCasesMessages,
+  buildBusinessFlowsMessages,
   buildSystemContext,
   buildTestDataSetsMessages,
   buildTestPlanMessages,
@@ -39,6 +40,7 @@ import {
 } from '../../db/schema';
 import { logger } from '../../logger';
 import { AiService } from '../ai/ai.service';
+import { buildFlowsFromEndpoints } from '../system-model/git-parser';
 import {
   type SystemModelDetail,
   SystemModelService,
@@ -56,13 +58,15 @@ type TaskRow = typeof generationTasks.$inferSelect;
 type PlanRow = typeof testPlans.$inferSelect;
 type CaseRow = typeof testCases.$inferSelect;
 
-export type GenerationTaskType = 'test_plan' | 'api_cases' | 'test_suites' | 'test_data_sets';
+export type GenerationTaskType =
+  'test_plan' | 'api_cases' | 'test_suites' | 'test_data_sets' | 'business_flows';
 
 const SUPPORTED_TASK_TYPES: GenerationTaskType[] = [
   'test_plan',
   'api_cases',
   'test_suites',
   'test_data_sets',
+  'business_flows',
 ];
 
 function normalizePrompt(value: unknown): string {
@@ -167,6 +171,24 @@ interface DataSetDraft {
   name: string;
   description: string;
   rows: Array<Record<string, unknown>>;
+}
+
+interface FlowDraft {
+  name: string;
+  description: string;
+  riskLevel: 'high' | 'medium' | 'low';
+  endpointRefs: string[];
+}
+
+function normalizeFlowRisk(value: unknown): FlowDraft['riskLevel'] {
+  return value === 'high' || value === 'medium' || value === 'low' ? value : 'medium';
+}
+
+function normalizeEndpointRef(value: string): string {
+  const match = /^\s*([A-Za-z]+)\s+(.+?)\s*$/.exec(value);
+  if (!match) return value.trim();
+  const path = match[2].trim().replace(/\/+$/, '') || '/';
+  return `${match[1].toUpperCase()} ${path}`;
 }
 
 function normalizeSuiteType(value: unknown): SuiteDraft['type'] {
@@ -457,10 +479,11 @@ export class GenerationService {
 
     try {
       const modelDetail = await this.systemModel.getLatest(task.projectId);
-      const requiresModel = task.type === 'test_plan' || task.type === 'api_cases';
+      const requiresModel =
+        task.type === 'test_plan' || task.type === 'api_cases' || task.type === 'business_flows';
       if (requiresModel && !modelDetail) {
         throw new Error(
-          'No system model found. Import an OpenAPI document, connect a Git repository or add endpoints manually first.',
+          'No system model found. Scan a Git repository, import an OpenAPI document or add endpoints manually first.',
         );
       }
       if (await this.isCancelled(taskId)) return;
@@ -473,6 +496,8 @@ export class GenerationService {
         await this.runTestSuitesTask(task, modelDetail);
       } else if (task.type === 'test_data_sets') {
         await this.runTestDataSetsTask(task, modelDetail);
+      } else if (task.type === 'business_flows' && modelDetail) {
+        await this.runBusinessFlowsTask(task, modelDetail);
       } else {
         throw new Error(`Unsupported task type: ${task.type}`);
       }
@@ -789,6 +814,133 @@ export class GenerationService {
         promptVersion,
         rejected: rejected.slice(0, 30),
         caseIds: savedIds,
+      },
+      finishedAt: new Date(),
+    });
+  }
+
+  private async runBusinessFlowsTask(task: TaskRow, modelDetail: SystemModelDetail) {
+    const endpointRows = modelDetail.endpoints;
+    if (endpointRows.length === 0) {
+      throw new Error('当前项目还没有接口，请先扫描 Git 仓库、导入 OpenAPI 或手工新建接口');
+    }
+    const prompt = normalizePrompt(task.input.prompt);
+    await this.patchTask(task.id, { stage: 'loading_source_context', progress: 15 });
+
+    const ai = await this.ai.createGateway(task.projectId, task.id);
+    await this.patchTask(task.id, { stage: 'generating_business_flows', progress: 35 });
+
+    let drafts: FlowDraft[];
+    let promptVersion: string;
+    if (ai.isFixture || !ai.gateway) {
+      const fixtureEndpoints = endpointRows.map((endpoint) => ({
+        method: endpoint.method as NormalizedEndpoint['method'],
+        path: endpoint.path,
+        operationId: endpoint.operationId ?? undefined,
+        summary: endpoint.summary ?? undefined,
+        tags: endpoint.tags,
+        parameters: endpoint.parameters as NormalizedEndpoint['parameters'],
+        requestSchema: endpoint.requestSchema as NormalizedEndpoint['requestSchema'],
+        responseSchema: endpoint.responseSchema as NormalizedEndpoint['responseSchema'],
+        successCode: endpoint.successCode,
+        requiresAuth: endpoint.requiresAuth,
+        source: (endpoint.source ?? 'git') as NormalizedEndpoint['source'],
+        riskLevel: endpoint.riskLevel as NormalizedEndpoint['riskLevel'],
+      }));
+      drafts = buildFlowsFromEndpoints(fixtureEndpoints).map((flow) => ({
+        name: flow.name,
+        description: flow.description,
+        riskLevel: flow.riskLevel,
+        endpointRefs: flow.endpointRefs,
+      }));
+      promptVersion = 'fixture-v1';
+    } else {
+      const messages = buildBusinessFlowsMessages({
+        endpoints: endpointRows.slice(0, 200).map((endpoint) => ({
+          method: endpoint.method,
+          path: endpoint.path,
+          summary: endpoint.summary,
+          tags: endpoint.tags,
+          riskLevel: endpoint.riskLevel,
+          requiresAuth: endpoint.requiresAuth,
+        })),
+        sourceFiles: (modelDetail.sourceContext ?? []).map((file) => ({
+          path: file.path,
+          content: file.content,
+        })),
+        existingFlows: modelDetail.flows.map((flow) => flow.name),
+        ...(prompt ? { prompt } : {}),
+      });
+      const response = await ai.gateway.completeJson<{ flows?: unknown[] }>({
+        messages,
+        purpose: 'business_flows',
+        temperature: 0.2,
+      });
+      const raw = Array.isArray(response.data?.flows) ? response.data.flows : [];
+      drafts = raw.map((item) => {
+        const record = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+        return {
+          name: typeof record.name === 'string' ? record.name : '',
+          description: typeof record.description === 'string' ? record.description : '',
+          riskLevel: normalizeFlowRisk(record.riskLevel),
+          endpointRefs: Array.isArray(record.endpointRefs)
+            ? record.endpointRefs.filter((ref): ref is string => typeof ref === 'string')
+            : [],
+        };
+      });
+      promptVersion = PROMPT_VERSIONS.businessFlows;
+    }
+
+    if (await this.isCancelled(task.id)) return;
+    const validRefs = new Set(
+      endpointRows.map((endpoint) => `${endpoint.method.toUpperCase()} ${endpoint.path}`),
+    );
+    const seenNames = new Set<string>();
+    const generatedCount = drafts.length;
+    const normalized: FlowDraft[] = [];
+    for (const draft of drafts) {
+      const name = draft.name.trim().slice(0, 200);
+      const endpointRefs = [...new Set(draft.endpointRefs.map((ref) => normalizeEndpointRef(ref)))]
+        .filter((ref) => validRefs.has(ref))
+        .slice(0, 100);
+      if (!name || endpointRefs.length === 0 || seenNames.has(name)) continue;
+      seenNames.add(name);
+      normalized.push({
+        name,
+        description: draft.description.trim().slice(0, 2000),
+        riskLevel: draft.riskLevel,
+        endpointRefs,
+      });
+      if (normalized.length >= 12) break;
+    }
+    if (normalized.length === 0) {
+      throw new Error('AI 未生成有效的业务流，请补充提示词后重试');
+    }
+    await this.patchTask(task.id, { stage: 'saving_business_flows', progress: 80 });
+
+    const savedModel = await this.systemModel.replaceFlowsWithAi(task.projectId, task.createdBy, {
+      flows: normalized,
+      sourceRef: `ai-flows@model-v${modelDetail.version}`,
+    });
+
+    if (await this.isCancelled(task.id)) return;
+    await this.finishTask(task.id, {
+      status: 'succeeded',
+      stage: 'completed',
+      progress: 100,
+      provider: ai.provider,
+      model: ai.model,
+      promptVersion,
+      result: {
+        generatedCount,
+        savedCount: normalized.length,
+        flowIds: savedModel.flows.map((flow) => flow.id),
+        names: normalized.map((item) => item.name),
+        modelId: savedModel.id,
+        modelVersion: savedModel.version,
+        provider: ai.provider,
+        model: ai.model,
+        promptVersion,
       },
       finishedAt: new Date(),
     });

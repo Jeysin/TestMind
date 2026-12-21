@@ -16,7 +16,8 @@ import {
 } from 'antd';
 import { useState } from 'react';
 import { type SystemFlow, systemModelApi } from '@/services/api';
-import { SystemModelActions } from './SystemModelActions';
+import { AiGenerateButton } from './AiGenerateButton';
+import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
 const RISK_COLORS: Record<string, string> = { high: 'red', medium: 'orange', low: 'green' };
 
@@ -53,6 +54,11 @@ export function FlowsTab({
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
     queryClient.invalidateQueries({ queryKey: ['projects'] });
   };
+
+  const { hasActiveTask } = useGenerationTasks(projectId, () => {
+    refresh();
+  });
+  const createTask = useCreateGenerationTask(projectId);
 
   const saveMutation = useMutation({
     mutationFn: (values: FlowFormValues) => {
@@ -110,20 +116,7 @@ export function FlowsTab({
   return (
     <div>
       {model && (
-        <Card
-          title={`${model.title}（v${model.version}）`}
-          style={{ marginBottom: 16 }}
-          extra={
-            <Space>
-              <SystemModelActions projectId={projectId} role={role} size="small" />
-              {onNavigateTab && (
-                <Button size="small" onClick={() => onNavigateTab('endpoints')}>
-                  查看接口列表
-                </Button>
-              )}
-            </Space>
-          }
-        >
+        <Card title={`${model.title}（v${model.version}）`} style={{ marginBottom: 16 }}>
           <Space size={32} wrap>
             <Statistic title="业务流" value={model.flows.length} />
             <Statistic title="接口数" value={model.endpoints.length} />
@@ -155,18 +148,39 @@ export function FlowsTab({
         title="业务流列表"
         extra={
           <Space wrap>
-            {canEdit && (
-              <Button size="small" onClick={openCreate}>
-                新建业务流
+            <Button size="small" disabled={!canEdit} onClick={openCreate}>
+              新建业务流
+            </Button>
+            <AiGenerateButton
+              label="AI 生成业务流"
+              title="AI 生成业务流"
+              description="AI 将结合接口列表与扫描到的仓库源码分析核心业务流程和调用链路；你可以补充关注的业务场景或风险点。"
+              placeholder="例如：重点分析订单从创建到支付的完整链路，以及用户认证相关流程"
+              size="small"
+              disabled={!canEdit || !model || (model.endpoints?.length ?? 0) === 0 || hasActiveTask}
+              loading={createTask.isPending}
+              onGenerate={(prompt) =>
+                createTask.mutate({ type: 'business_flows', ...(prompt ? { prompt } : {}) })
+              }
+            />
+            {onNavigateTab && (
+              <Button size="small" onClick={() => onNavigateTab('endpoints')}>
+                查看接口列表
               </Button>
             )}
-            {!model && <SystemModelActions projectId={projectId} role={role} size="small" />}
+            {hasActiveTask && <Tag color="processing">生成中...</Tag>}
           </Space>
         }
       >
         {!model && !modelQuery.isLoading && (
           <Typography.Paragraph type="secondary">
-            尚未接入系统：可导入 OpenAPI、同步项目 Git 仓库，或直接「新建业务流」手工维护业务流程。
+            尚未接入接口：请先在「接口列表」中扫描 Git 仓库、导入 OpenAPI 或手工新建接口，再通过「AI
+            生成业务流」分析创建业务流程，也可以直接「新建业务流」手工维护。
+          </Typography.Paragraph>
+        )}
+        {!modelQuery.isLoading && model && model.endpoints.length === 0 && (
+          <Typography.Paragraph type="secondary">
+            当前接口列表为空，请先补充接口后再使用 AI 生成业务流。
           </Typography.Paragraph>
         )}
         <Table<SystemFlow>
@@ -175,7 +189,11 @@ export function FlowsTab({
           loading={modelQuery.isLoading}
           dataSource={model?.flows ?? []}
           pagination={false}
-          locale={{ emptyText: model ? '暂无业务流' : '尚未接入系统，暂无业务流' }}
+          locale={{
+            emptyText: model
+              ? '暂无业务流，可「新建业务流」或点击「AI 生成业务流」'
+              : '尚未接入系统，暂无业务流',
+          }}
           expandable={{
             expandedRowRender: (record) => (
               <Space wrap size={4}>

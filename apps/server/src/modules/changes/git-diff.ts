@@ -1,12 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { extname, join } from 'node:path';
+import { join } from 'node:path';
 import type { OpenApiChange } from '@testmind/core';
 import { normalizeGitRepoUrl } from '../../common/git-url';
-import { parseRoutesFromFiles, type RepoFile } from '../system-model/git-parser';
-
-const CODE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.py']);
+import { isRouteSourceFile, parseRoutesFromFiles, type RepoFile } from '../system-model/git-parser';
 
 export interface GitChangedFile {
   path: string;
@@ -29,6 +27,7 @@ export function diffRepoCommits(input: {
   repoUrl: string;
   baseCommit: string;
   headCommit: string;
+  env?: NodeJS.ProcessEnv;
 }): GitDiffResult {
   const repoUrl = normalizeGitRepoUrl(input.repoUrl);
   if (!repoUrl) {
@@ -40,6 +39,7 @@ export function diffRepoCommits(input: {
       execFileSync('git', ['clone', '--no-checkout', repoUrl, tempDir], {
         timeout: 60_000,
         stdio: 'pipe',
+        ...(input.env ? { env: input.env } : {}),
       });
     } catch (error) {
       throw new Error(`Failed to clone repository: ${(error as Error).message}`);
@@ -49,6 +49,7 @@ export function diffRepoCommits(input: {
         encoding: 'utf8',
         timeout: 30_000,
         maxBuffer: 20 * 1024 * 1024,
+        ...(input.env ? { env: input.env } : {}),
       });
     git(['cat-file', '-e', `${input.baseCommit}^{commit}`]);
     git(['cat-file', '-e', `${input.headCommit}^{commit}`]);
@@ -73,7 +74,7 @@ export function diffRepoCommits(input: {
     const baseFiles: RepoFile[] = [];
     const headFiles: RepoFile[] = [];
     for (const file of files) {
-      if (!CODE_EXTENSIONS.has(extname(file.path))) continue;
+      if (!isRouteSourceFile(file.path)) continue;
       const baseContent = readAt(input.baseCommit, file.path);
       if (baseContent !== null) baseFiles.push({ path: file.path, content: baseContent });
       const headContent = readAt(input.headCommit, file.path);

@@ -39,6 +39,18 @@ export const refreshTokens = pgTable(
   ],
 );
 
+export const userSshKeys = pgTable('user_ssh_keys', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  publicKey: text('public_key').notNull(),
+  privateKeyEncrypted: text('private_key_encrypted').notNull(),
+  fingerprint: text('fingerprint').notNull().default(''),
+  comment: text('comment').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const apiTokens = pgTable(
   'api_tokens',
   {
@@ -184,6 +196,10 @@ export const systemModels = pgTable(
       .notNull()
       .default({ high: 0, medium: 0, low: 0 }),
     schemas: jsonb('schemas').$type<Record<string, unknown>>().notNull().default({}),
+    sourceContext: jsonb('source_context')
+      .$type<Array<{ path: string; content: string }>>()
+      .notNull()
+      .default([]),
     rawSpec: text('raw_spec'),
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

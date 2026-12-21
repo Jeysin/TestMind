@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeGitBranch, normalizeGitRepoUrl } from './git-url';
+import { isSshRepoUrl, normalizeGitBranch, normalizeGitRepoUrl } from './git-url';
 
 describe('normalizeGitRepoUrl', () => {
   it.each([
@@ -43,5 +43,13 @@ describe('normalizeGitRepoUrl', () => {
   it('trims branch names', () => {
     expect(normalizeGitBranch(' main ')).toBe('main');
     expect(normalizeGitBranch(undefined)).toBe('');
+  });
+
+  it('detects SSH repository urls', () => {
+    expect(isSshRepoUrl('ssh://git@gitlab.example.com:8022/team/app.git')).toBe(true);
+    expect(isSshRepoUrl('git@github.com:org/repo.git')).toBe(true);
+    expect(isSshRepoUrl('https://github.com/org/repo.git')).toBe(false);
+    expect(isSshRepoUrl('git://127.0.0.1:9418/repo.git')).toBe(false);
+    expect(isSshRepoUrl('')).toBe(false);
   });
 });

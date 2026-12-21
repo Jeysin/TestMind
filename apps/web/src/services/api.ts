@@ -859,7 +859,7 @@ export interface DefectRegressionResult {
 export interface GenerationTask {
   id: string;
   projectId: string;
-  type: 'test_plan' | 'api_cases' | 'test_suites' | 'test_data_sets';
+  type: 'test_plan' | 'api_cases' | 'test_suites' | 'test_data_sets' | 'business_flows';
   status: 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   progress: number;
   stage: string;
@@ -960,6 +960,28 @@ export const systemModelApi = {
   deleteFlow: (projectId: string, flowId: string) =>
     apiRequest<{ ok: boolean }>(`/projects/${projectId}/system-model/flows/${flowId}`, {
       method: 'DELETE',
+    }),
+};
+
+export interface UserSshKey {
+  publicKey: string;
+  fingerprint: string;
+  algorithm: string;
+  comment: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const sshKeysApi = {
+  get: () => apiRequest<UserSshKey>('/me/ssh-key'),
+  regenerate: () =>
+    apiRequest<UserSshKey>('/me/ssh-key/regenerate', {
+      method: 'POST',
+    }),
+  update: (body: { privateKey: string; comment?: string }) =>
+    apiRequest<UserSshKey>('/me/ssh-key', {
+      method: 'PUT',
+      body: JSON.stringify(body),
     }),
 };
 

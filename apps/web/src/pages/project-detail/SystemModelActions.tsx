@@ -55,14 +55,14 @@ export function SystemModelActions({
   const gitMutation = useMutation({
     mutationFn: () => systemModelApi.connectGit(projectId),
     onSuccess: (model) => {
-      message.success(`已同步仓库 ${model.title}（v${model.version}）`);
+      message.success(`已扫描仓库 ${model.title}（v${model.version}）`);
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
   });
 
   const gitTip = repoUrl
-    ? `使用项目配置同步：${repoUrl}${repoBranch ? `（分支 ${repoBranch}）` : '（默认分支）'}`
+    ? `使用项目配置扫描：${repoUrl}${repoBranch ? `（分支 ${repoBranch}）` : '（默认分支）'}`
     : '请先在项目概览中配置 Git 仓库地址与分支';
 
   return (
@@ -87,7 +87,7 @@ export function SystemModelActions({
             loading={gitMutation.isPending}
             onClick={() => gitMutation.mutate()}
           >
-            同步 Git 仓库
+            扫描 Git 仓库
           </Button>
         </Tooltip>
       </Space>

@@ -3,6 +3,7 @@ import { PageContainer } from '@ant-design/pro-components';
 import { Card, Tabs, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import { ModelConfigManager } from '@/components/ModelConfigManager';
+import { SshKeyManager } from '@/components/SshKeyManager';
 import { type ThemeMode, useThemeMode } from '@/theme';
 import styles from './settings.module.css';
 
@@ -29,7 +30,7 @@ const THEME_OPTIONS: Array<{
 export default function SettingsPage() {
   const { mode, setMode } = useThemeMode();
   return (
-    <PageContainer title="设置" subTitle="实例级共享配置与界面偏好">
+    <PageContainer title="设置" subTitle="个人偏好与实例级共享配置">
       <Card>
         <Tabs
           items={[
@@ -37,6 +38,11 @@ export default function SettingsPage() {
               key: 'models',
               label: '模型配置',
               children: <ModelConfigManager />,
+            },
+            {
+              key: 'ssh',
+              label: 'SSH 密钥',
+              children: <SshKeyManager />,
             },
             {
               key: 'appearance',

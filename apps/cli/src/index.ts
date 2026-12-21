@@ -162,11 +162,11 @@ async function waitForTask(
 
 program
   .command('scan')
-  .description('Import an OpenAPI document or connect a Git repository to build the system model')
+  .description('Import an OpenAPI document or scan a Git repository (multi-language routes)')
   .requiredOption('-p, --project <projectId>', 'Project ID')
   .option('--openapi <urlOrFile>', 'OpenAPI URL or local file path')
-  .option('--git', 'Sync using the Git repository configured on the project')
-  .option('--repo <repoUrl>', 'Remote Git repository URL (saved to the project before syncing)')
+  .option('--git', 'Scan the Git repository configured on the project')
+  .option('--repo <repoUrl>', 'Remote Git repository URL (saved to the project before scanning)')
   .option(
     '--branch <branch>',
     'Git branch (optional, saved to the project when --repo/--git is used)',

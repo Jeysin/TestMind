@@ -27,8 +27,8 @@ import { UiTab } from './UiTab';
 
 const TAB_KEYS = [
   'overview',
-  'flows',
   'endpoints',
+  'flows',
   'test-plans',
   'test-cases',
   'suites',
@@ -60,7 +60,10 @@ function formatTime(value?: string | null): string {
 }
 
 function shortRepoUrl(url: string): string {
-  return url.replace(/^https?:\/\//, '').replace(/\.git$/, '');
+  return url
+    .replace(/^(?:https?|ssh):\/\//, '')
+    .replace(/^[^@/]+@/, '')
+    .replace(/\.git$/, '');
 }
 
 export default function ProjectDetailPage() {
@@ -176,16 +179,16 @@ export default function ProjectDetailPage() {
               ),
             },
             {
-              key: 'flows',
-              label: '业务流',
-              children: <FlowsTab projectId={projectId} role={role} onNavigateTab={navigateTab} />,
-            },
-            {
               key: 'endpoints',
               label: '接口列表',
               children: (
                 <EndpointsTab projectId={projectId} role={role} onNavigateTab={navigateTab} />
               ),
+            },
+            {
+              key: 'flows',
+              label: '业务流',
+              children: <FlowsTab projectId={projectId} role={role} onNavigateTab={navigateTab} />,
             },
             {
               key: 'test-plans',

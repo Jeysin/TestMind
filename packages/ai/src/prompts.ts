@@ -9,6 +9,7 @@ export const PROMPT_VERSIONS = {
   apiCases: 'v2',
   testSuites: 'v1',
   testDataSets: 'v1',
+  businessFlows: 'v1',
   updateProposal: 'v1',
   perfScenario: 'v1',
   perfInterpretation: 'v1',
@@ -142,6 +143,35 @@ Rules:
 - Every suite must include at least one valid case id.
 - Prefer 1-4 focused suites (e.g. smoke, regression, key business flow); avoid overlapping suites with the same purpose.
 - type must be smoke, regression or custom.
+- ${USER_PROMPT_RULE}
+- ${PROMPT_SAFETY_GUARD}
+- Do not include markdown fences.`;
+  const user = JSON.stringify(input, null, 2);
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
+export function buildBusinessFlowsMessages(input: {
+  endpoints: Array<Record<string, unknown>>;
+  sourceFiles?: Array<{ path: string; content: string }>;
+  existingFlows?: string[];
+  prompt?: string;
+}): ChatMessage[] {
+  const system = `You are a senior software architect. Analyze the API endpoint list (and source code when provided) to identify end-to-end business flows.
+Return JSON only with this shape:
+{
+  "flows": [
+    { "name": string, "description": string, "riskLevel": "high" | "medium" | "low", "endpointRefs": string[] }
+  ]
+}
+Rules:
+- endpointRefs must use "METHOD /path" format and ONLY reference endpoints from the provided endpoint list.
+- Each flow must include at least one endpointRef; order endpointRefs in the business call sequence.
+- Prefer 2-8 cohesive business flows covering the most important user journeys; skip purely technical or health-check endpoints.
+- Use the source code to understand domain relationships between endpoints, but never invent endpoints that are not in the provided endpoint list.
+- Set riskLevel high for money/payment/order/auth/permission related flows, medium for core CRUD journeys, low for auxiliary flows.
 - ${USER_PROMPT_RULE}
 - ${PROMPT_SAFETY_GUARD}
 - Do not include markdown fences.`;

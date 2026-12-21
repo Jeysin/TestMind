@@ -32,3 +32,10 @@ export function normalizeGitRepoUrl(value: string | null | undefined): string {
 export function normalizeGitBranch(value: string | null | undefined): string {
   return (value ?? '').trim();
 }
+
+/** Whether the repository URL should be accessed over SSH (ssh:// or scp-like git@host:path). */
+export function isSshRepoUrl(value: string | null | undefined): boolean {
+  const trimmed = (value ?? '').trim();
+  if (!trimmed) return false;
+  return /^ssh:\/\//i.test(trimmed) || /^[A-Za-z0-9._-]+@[^\s:/]+:[^\s]+$/.test(trimmed);
+}

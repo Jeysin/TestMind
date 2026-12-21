@@ -144,9 +144,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             createTask.mutate({ type: 'test_plan', ...(prompt ? { prompt } : {}) })
           }
         />
-        {!hasModel && (
-          <Tag>请先在「接口列表」或「业务流」中导入 OpenAPI / 同步 Git 仓库 / 手工新建接口</Tag>
-        )}
+        {!hasModel && <Tag>请先在「接口列表」中扫描 Git 仓库 / 导入 OpenAPI / 手工新建接口</Tag>}
         {hasActiveTask && <Tag color="processing">生成中...</Tag>}
       </Space>
       <Table<TestPlan>

@@ -71,6 +71,13 @@
       "when": 1797862268279,
       "tag": "0009_funny_polaris",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797866482475,
+      "tag": "0010_amused_mattie_franklin",
+      "breakpoints": true
     }
   ]
 }

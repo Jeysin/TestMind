@@ -21,6 +21,7 @@ import { PerfModule } from './modules/perf/perf.module';
 import { ProjectsModule } from './modules/projects/projects.module';
 import { RunsModule } from './modules/runs/runs.module';
 import { SecretsModule } from './modules/secrets/secrets.module';
+import { SshKeysModule } from './modules/ssh-keys/ssh-keys.module';
 import { SystemModelModule } from './modules/system-model/system-model.module';
 import { UiModule } from './modules/ui/ui.module';
 import { UsersModule } from './modules/users/users.module';
@@ -34,6 +35,7 @@ import { UsersModule } from './modules/users/users.module';
     AuthModule,
     ProjectsModule,
     SecretsModule,
+    SshKeysModule,
     ModelConfigsModule,
     UsersModule,
     AiModule,

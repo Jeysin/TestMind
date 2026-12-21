@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildApiCasesMessages,
+  buildBusinessFlowsMessages,
   buildDesktopUiCasesMessages,
   buildDesktopUiHealMessages,
   buildPerfInterpretationMessages,
@@ -29,6 +30,7 @@ const builders: Array<[string, () => Array<{ role: string; content: string }>]> 
   ['apiCases', () => buildApiCasesMessages(emptyContext)],
   ['testSuites', () => buildTestSuitesMessages({ context: {}, cases: [] })],
   ['testDataSets', () => buildTestDataSetsMessages({ context: {} })],
+  ['businessFlows', () => buildBusinessFlowsMessages({ endpoints: [] })],
   ['updateProposal', () => buildUpdateProposalMessages({ testCase: {}, changes: [], reasons: [] })],
   ['perfScenario', () => buildPerfScenarioMessages({ context: {}, targetEndpoints: [] })],
   ['uiCases', () => buildUiCasesMessages({ context: {} })],
