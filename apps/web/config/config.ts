@@ -83,7 +83,7 @@ export default defineConfig({
     },
     {
       name: '测试报告',
-      icon: 'file-text',
+      icon: 'profile',
       path: '/runs',
       component: '@/pages/resources',
       wrappers: ['@/components/AuthGuard'],

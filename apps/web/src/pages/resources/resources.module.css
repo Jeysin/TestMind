@@ -53,6 +53,16 @@
   padding: 0;
 }
 
+.tableCard :global(.ant-table-thead > tr > th:first-child),
+.tableCard :global(.ant-table-tbody > tr > td:first-child) {
+  padding-left: 24px;
+}
+
+.tableCard :global(.ant-table-thead > tr > th:last-child),
+.tableCard :global(.ant-table-tbody > tr > td:last-child) {
+  padding-right: 24px;
+}
+
 .nameCell {
   font-weight: 500;
 }
