@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Deploy the latest committed code (HEAD) to the intranet machine.
-# Usage: bash scripts/deploy-remote.sh
-# Env overrides: TESTMIND_DEPLOY_HOST (default root@192.168.31.98), TESTMIND_DEPLOY_DIR (default /opt/testmind)
+# Usage: TESTMIND_DEPLOY_HOST=user@host bash scripts/deploy-remote.sh
+# Required env: TESTMIND_DEPLOY_HOST (e.g. user@your-deploy-host); optional TESTMIND_DEPLOY_DIR (default /opt/testmind)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-HOST="${TESTMIND_DEPLOY_HOST:-root@192.168.31.98}"
+HOST="${TESTMIND_DEPLOY_HOST:?please set TESTMIND_DEPLOY_HOST (e.g. user@host)}"
 REMOTE_DIR="${TESTMIND_DEPLOY_DIR:-/opt/testmind}"
 
 if [ -n "$(git status --porcelain)" ]; then
