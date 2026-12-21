@@ -35,11 +35,6 @@ export function AuthShell({ children }: { children: ReactNode }) {
   return (
     <div className={styles.shell}>
       <aside className={styles.stage}>
-        <div className={styles.stageGrid} aria-hidden="true" />
-        <div className={styles.orbA} aria-hidden="true" />
-        <div className={styles.orbB} aria-hidden="true" />
-        <div className={styles.ring} aria-hidden="true" />
-
         <div className={styles.stageInner}>
           <BrandLockup />
 

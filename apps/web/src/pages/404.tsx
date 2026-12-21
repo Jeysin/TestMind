@@ -8,8 +8,6 @@ import styles from './404.module.css';
 export default function NotFoundPage() {
   return (
     <div className={styles.page}>
-      <div className={styles.grid} aria-hidden="true" />
-      <div className={styles.orb} aria-hidden="true" />
       <div className={styles.inner}>
         <BrandLockup />
         <div className={styles.code} aria-hidden="true">

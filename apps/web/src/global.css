@@ -1,6 +1,6 @@
 /* ==========================================================================
    TestMind Design System — "Neural Command"
-   Deep-space tech chrome · glass surfaces · aurora blue → violet accents
+   Clean surfaces · crisp borders · indigo → violet accents
    ========================================================================== */
 
 :root {
@@ -50,20 +50,10 @@
   --tm-code-bg: #f5f7fc;
   --tm-code-text: #22304f;
 
-  /* Ambient background */
-  --tm-aurora-1: rgba(47, 98, 255, 0.13);
-  --tm-aurora-2: rgba(124, 58, 237, 0.1);
-  --tm-aurora-3: rgba(6, 182, 212, 0.09);
-  --tm-grid-line: rgba(15, 30, 70, 0.035);
-
   /* Adaptive sider (light theme) */
-  --tm-sider-bg: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.9) 0%,
-    rgba(247, 249, 254, 0.92) 100%
-  );
+  --tm-sider-bg: #fbfcfe;
   --tm-sider-border: rgba(15, 30, 70, 0.08);
-  --tm-sider-shadow: 8px 0 32px -28px rgba(20, 35, 80, 0.35);
+  --tm-sider-shadow: 4px 0 16px -14px rgba(20, 35, 80, 0.22);
   --tm-sider-text: #56617a;
   --tm-sider-icon: #8b97ae;
   --tm-sider-hover-bg: rgba(47, 98, 255, 0.06);
@@ -79,9 +69,6 @@
   --tm-sider-selected-shadow: 0 10px 20px -16px rgba(47, 98, 255, 0.55);
   --tm-sider-selected-icon: #2f62ff;
   --tm-sider-selected-icon-filter: none;
-  --tm-sider-glow-1: rgba(47, 98, 255, 0.1);
-  --tm-sider-glow-2: rgba(124, 58, 237, 0.06);
-  --tm-sider-grid-line: rgba(15, 30, 70, 0.03);
   --tm-sider-logo-border: rgba(15, 30, 70, 0.07);
   --tm-sider-divider: rgba(15, 30, 70, 0.08);
   --tm-sider-dock-bg: rgba(255, 255, 255, 0.85);
@@ -94,12 +81,11 @@
   --tm-sider-toggle-color: #56617a;
   --tm-sider-toggle-hover-bg: rgba(47, 98, 255, 0.1);
   --tm-sider-toggle-hover-color: #2f62ff;
-  --tm-sider-collapse-border: rgba(15, 30, 70, 0.08);
-  --tm-sider-collapse-color: rgba(90, 105, 140, 0.7);
+  --tm-sider-collapse-color: #8591aa;
   --tm-sider-collapse-hover: #2f62ff;
 
   /* Adaptive header (mobile / top) */
-  --tm-header-bg: rgba(255, 255, 255, 0.9);
+  --tm-header-bg: #fbfcfe;
   --tm-header-border: rgba(15, 30, 70, 0.08);
   --tm-header-icon: #3f4b66;
 
@@ -120,8 +106,6 @@
   );
   --tm-brand-auto-mark-ring: rgba(47, 98, 255, 0.16);
   --tm-brand-auto-mark-shadow: 0 8px 18px -12px rgba(47, 98, 255, 0.5);
-
-  --tm-auth-bg: linear-gradient(135deg, #eef4ff 0%, #ffffff 55%, #f6f9ff 100%);
 
   --tm-scroll-thumb: rgba(90, 105, 140, 0.28);
   --tm-scroll-thumb-hover: rgba(90, 105, 140, 0.45);
@@ -166,17 +150,10 @@ html[data-theme="dark"] {
   --tm-code-bg: #070c17;
   --tm-code-text: #cfd9f5;
 
-  --tm-aurora-1: rgba(59, 91, 253, 0.22);
-  --tm-aurora-2: rgba(124, 58, 237, 0.18);
-  --tm-aurora-3: rgba(34, 211, 238, 0.1);
-  --tm-grid-line: rgba(120, 150, 255, 0.045);
-
-  --tm-auth-bg: linear-gradient(135deg, #0b1220 0%, #111827 55%, #0f172a 100%);
-
   /* Adaptive sider (dark theme) */
-  --tm-sider-bg: linear-gradient(180deg, #070b17 0%, #090f1f 52%, #0b1226 100%);
+  --tm-sider-bg: #0a0f1e;
   --tm-sider-border: rgba(130, 155, 255, 0.1);
-  --tm-sider-shadow: 12px 0 40px -28px rgba(2, 8, 23, 0.75);
+  --tm-sider-shadow: 4px 0 16px -14px rgba(0, 0, 0, 0.6);
   --tm-sider-text: rgba(202, 214, 246, 0.72);
   --tm-sider-icon: rgba(156, 174, 222, 0.78);
   --tm-sider-hover-bg: rgba(110, 140, 255, 0.1);
@@ -193,9 +170,6 @@ html[data-theme="dark"] {
   --tm-sider-selected-shadow: 0 12px 26px -16px rgba(47, 98, 255, 0.95);
   --tm-sider-selected-icon: #dbe6ff;
   --tm-sider-selected-icon-filter: drop-shadow(0 0 6px rgba(120, 160, 255, 0.75));
-  --tm-sider-glow-1: rgba(59, 91, 253, 0.3);
-  --tm-sider-glow-2: rgba(124, 58, 237, 0.18);
-  --tm-sider-grid-line: rgba(130, 155, 255, 0.05);
   --tm-sider-logo-border: rgba(130, 155, 255, 0.08);
   --tm-sider-divider: rgba(130, 155, 255, 0.09);
   --tm-sider-dock-bg: rgba(124, 150, 255, 0.08);
@@ -208,12 +182,11 @@ html[data-theme="dark"] {
   --tm-sider-toggle-color: rgba(205, 220, 255, 0.82);
   --tm-sider-toggle-hover-bg: rgba(120, 150, 255, 0.2);
   --tm-sider-toggle-hover-color: #ffffff;
-  --tm-sider-collapse-border: rgba(130, 155, 255, 0.1);
   --tm-sider-collapse-color: rgba(190, 205, 245, 0.58);
   --tm-sider-collapse-hover: #ffffff;
 
   /* Adaptive header (dark theme) */
-  --tm-header-bg: linear-gradient(120deg, rgba(7, 11, 23, 0.97), rgba(12, 18, 40, 0.97));
+  --tm-header-bg: #0a0f1e;
   --tm-header-border: rgba(130, 155, 255, 0.1);
   --tm-header-icon: #dbe6ff;
 
@@ -247,20 +220,7 @@ body,
 body {
   margin: 0;
   color: var(--tm-text-primary);
-  background-color: var(--tm-page-bg);
-  background-image:
-    radial-gradient(960px 540px at 88% -10%, var(--tm-aurora-1), transparent 62%),
-    radial-gradient(820px 520px at 8% 108%, var(--tm-aurora-2), transparent 64%),
-    radial-gradient(620px 420px at 52% 42%, var(--tm-aurora-3), transparent 72%),
-    linear-gradient(var(--tm-grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--tm-grid-line) 1px, transparent 1px);
-  background-size:
-    auto,
-    auto,
-    auto,
-    44px 44px,
-    44px 44px;
-  background-attachment: fixed;
+  background: var(--tm-page-bg);
   font-family:
     "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
     "Microsoft YaHei", sans-serif;
@@ -383,7 +343,6 @@ body {
   padding-inline: 12px;
   border-bottom: 1px solid var(--tm-header-border) !important;
   background: var(--tm-header-bg) !important;
-  backdrop-filter: blur(16px);
 }
 
 .ant-pro-layout .ant-pro-layout-header .ant-pro-global-header {
@@ -399,32 +358,16 @@ body {
   background: var(--tm-sider-bg) !important;
   border-right: 1px solid var(--tm-sider-border) !important;
   box-shadow: var(--tm-sider-shadow);
-  backdrop-filter: blur(18px) saturate(1.1);
-  -webkit-backdrop-filter: blur(18px) saturate(1.1);
   overflow: hidden;
-}
-
-.ant-pro-layout .ant-pro-sider::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(240px 200px at 12% 0%, var(--tm-sider-glow-1), transparent 70%),
-    radial-gradient(280px 240px at 96% 100%, var(--tm-sider-glow-2), transparent 72%),
-    linear-gradient(var(--tm-sider-grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--tm-sider-grid-line) 1px, transparent 1px);
-  background-size:
-    auto,
-    auto,
-    32px 32px,
-    32px 32px;
-  mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.55) 70%, transparent 100%);
 }
 
 .ant-pro-layout .ant-pro-sider > .ant-layout-sider-children {
   position: relative;
   z-index: 1;
+  left: 0 !important;
+  width: 100%;
+  margin: 0 !important;
+  padding: 0 !important;
 }
 
 .ant-pro-layout .ant-pro-sider .ant-pro-sider-logo {
@@ -516,15 +459,69 @@ body {
   border-top: 1px solid var(--tm-sider-divider);
 }
 
+/* Collapse / expand trigger — a crisp inline icon button inside the sider */
 .ant-pro-layout .ant-pro-sider .ant-pro-sider-collapsed-button {
+  position: absolute;
+  top: 24px !important;
+  right: 12px !important;
+  bottom: auto !important;
+  left: auto !important;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none !important;
+  border-radius: 8px !important;
   background: transparent !important;
-  border-top: 1px solid var(--tm-sider-collapse-border) !important;
   color: var(--tm-sider-collapse-color) !important;
-  transition: color 0.2s ease;
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    color 0.2s ease;
 }
 
 .ant-pro-layout .ant-pro-sider .ant-pro-sider-collapsed-button:hover {
+  background: var(--tm-sider-hover-bg) !important;
   color: var(--tm-sider-collapse-hover) !important;
+}
+
+.ant-pro-layout .ant-pro-sider .ant-pro-sider-collapsed-button svg {
+  width: 14px;
+  height: 14px;
+  transform: rotate(90deg);
+  transition: transform 0.2s ease;
+}
+
+.ant-pro-layout .ant-pro-sider-collapsed .ant-pro-sider-collapsed-button {
+  top: auto !important;
+  right: auto !important;
+  bottom: 118px !important;
+  left: 18px !important;
+  z-index: 5;
+}
+
+/* Let clicks pass through the collapsed menu's empty area to the expand trigger */
+.ant-pro-layout .ant-pro-sider-collapsed .ant-pro-sider-menu {
+  pointer-events: none;
+}
+
+.ant-pro-layout .ant-pro-sider-collapsed .ant-pro-sider-menu .ant-menu-item {
+  pointer-events: auto;
+}
+
+.ant-pro-layout .ant-pro-sider-collapsed .ant-pro-sider-collapsed-button svg {
+  transform: rotate(-90deg);
+}
+
+.ant-pro-layout .ant-pro-sider-collapsed .ant-pro-base-menu-inline .ant-menu-item {
+  justify-content: center;
+  padding-inline: 0 !important;
+}
+
+.ant-pro-layout .ant-pro-sider-collapsed .ant-pro-base-menu-inline .ant-menu-item .anticon {
+  margin-inline-end: 0;
 }
 
 /* Sider user dock */
