@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Put } from '@nestjs/common';
+import { Body, Controller, Get, Post, Put } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { UserSummary } from '@testmind/shared';
 import { z } from 'zod';
@@ -33,5 +33,14 @@ export class NetworkProxyController {
       throw forbidden('仅实例管理员可在设置中管理网络代理配置');
     }
     return this.networkProxy.update(user.id, parseInput(updateSchema, body));
+  }
+
+  @Post('test')
+  async test(@CurrentUser() user: UserSummary, @Body() body: unknown) {
+    if (user.role !== 'admin') {
+      throw forbidden('仅实例管理员可在设置中测试网络代理配置');
+    }
+    const input = parseInput(updateSchema.extend({ target: z.string().max(500).optional() }), body);
+    return this.networkProxy.testConnection(input);
   }
 }

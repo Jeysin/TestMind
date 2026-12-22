@@ -274,6 +274,75 @@
   color: var(--tm-success);
 }
 
+.testPanel {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--tm-border-subtle);
+  border-radius: 14px;
+  background: var(--tm-surface-subtle);
+}
+
+.testHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.testTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--tm-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.testTitle :global(.anticon) {
+  color: var(--tm-brand);
+}
+
+.testDesc {
+  margin-top: 3px;
+  color: var(--tm-text-tertiary);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.testControls {
+  display: flex;
+  gap: 10px;
+}
+
+.testControls :global(.ant-input-affix-wrapper) {
+  flex: 1;
+  min-width: 0;
+}
+
+.testHint {
+  margin-top: 8px;
+  color: var(--tm-text-tertiary);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.testResult {
+  margin-top: 12px;
+}
+
+.testResult :global(.ant-alert-message) {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.testResult :global(.ant-alert-description) {
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
 .footer {
   display: flex;
   align-items: center;

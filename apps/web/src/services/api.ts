@@ -1011,11 +1011,36 @@ export interface NetworkProxyUpdateInput {
   clearPassword?: boolean;
 }
 
+export interface NetworkProxyTestInput {
+  enabled?: boolean;
+  protocol: NetworkProxyProtocol;
+  host: string;
+  port: number;
+  username?: string;
+  password?: string;
+  clearPassword?: boolean;
+  target?: string;
+}
+
+export interface NetworkProxyTestResult {
+  ok: boolean;
+  stage: 'tcp' | 'auth' | 'proxy' | 'target' | 'done';
+  message: string;
+  latencyMs: number;
+  tcpLatencyMs: number;
+  targetVerified: boolean;
+}
+
 export const networkProxyApi = {
   get: () => apiRequest<NetworkProxyConfig>('/settings/network-proxy'),
   update: (body: NetworkProxyUpdateInput) =>
     apiRequest<NetworkProxyConfig>('/settings/network-proxy', {
       method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  test: (body: NetworkProxyTestInput) =>
+    apiRequest<NetworkProxyTestResult>('/settings/network-proxy/test', {
+      method: 'POST',
       body: JSON.stringify(body),
     }),
 };

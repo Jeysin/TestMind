@@ -2,6 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { validationError } from '../../common/errors';
 import type { GitProxyConfig, GitProxyProtocol } from '../../common/git-ssh';
+import {
+  type ProxyProbeResult,
+  type ProxyProbeTarget,
+  probeNetworkProxy,
+} from '../../common/proxy-probe';
 import { loadConfig } from '../../config';
 import { DbService } from '../../db/db.service';
 import { instanceSettings } from '../../db/schema';
@@ -36,6 +41,35 @@ export interface NetworkProxyInput {
   username?: string;
   password?: string;
   clearPassword?: boolean;
+}
+
+function parseProbeTarget(raw?: string): ProxyProbeTarget | undefined {
+  const text = raw?.trim();
+  if (!text) return undefined;
+  let host = '';
+  let port: number | undefined;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+    try {
+      const url = new URL(text);
+      host = url.hostname.replace(/^\[|\]$/g, '');
+      port = url.port ? Number(url.port) : url.protocol === 'http:' ? 80 : 443;
+    } catch {
+      throw validationError('测试目标格式应为 host:port，例如 gitlab.example.com:443');
+    }
+  } else {
+    const bracketed = /^\[([^\]]+)\](?::(\d+))?$/.exec(text);
+    const plain = /^([^:\s/]+)(?::(\d+))?$/.exec(text);
+    const match = bracketed ?? plain;
+    if (!match) {
+      throw validationError('测试目标格式应为 host:port，例如 gitlab.example.com:443');
+    }
+    host = match[1] ?? '';
+    port = match[2] ? Number(match[2]) : 443;
+  }
+  if (!host || !port || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw validationError('测试目标端口范围为 1 - 65535，例如 gitlab.example.com:443');
+  }
+  return { host, port };
 }
 
 const DEFAULT_PROXY: StoredNetworkProxy = {
@@ -135,6 +169,45 @@ export class NetworkProxyService {
         set: { value: stored, updatedBy: userId, updatedAt: now },
       });
     return this.getConfig();
+  }
+
+  async testConnection(input: {
+    protocol: GitProxyProtocol;
+    host: string;
+    port: number;
+    username?: string;
+    password?: string;
+    clearPassword?: boolean;
+    target?: string;
+  }): Promise<ProxyProbeResult> {
+    const host = input.host.trim().replace(/^\[|\]$/g, '');
+    const username = (input.username ?? '').trim();
+    if (!host) throw validationError('请先填写代理主机地址');
+    if (/[\s/@]/.test(host) || host.includes('://')) {
+      throw validationError('代理主机只填写主机名或 IP，不要包含协议前缀、路径、空格或 @ 符号');
+    }
+    if (input.password && !username) {
+      throw validationError('填写代理密码时必须同时填写代理用户名');
+    }
+    const target = parseProbeTarget(input.target);
+    const existingRow = await this.readRow();
+    const existing = this.parseStored(existingRow?.value);
+    let password: string | undefined = input.password || undefined;
+    if (!password && !input.clearPassword && existing.passwordEncrypted) {
+      try {
+        password = this.cipher.decrypt(existing.passwordEncrypted);
+      } catch {
+        password = undefined;
+      }
+    }
+    const proxy: GitProxyConfig = {
+      protocol: input.protocol,
+      host,
+      port: input.port,
+      ...(username ? { username } : {}),
+      ...(password ? { password } : {}),
+    };
+    return probeNetworkProxy({ proxy, ...(target ? { target } : {}) });
   }
 
   /** Resolve the effective proxy config for server-side Git operations. */

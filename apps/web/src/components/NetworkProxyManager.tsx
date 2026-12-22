@@ -5,6 +5,7 @@ import {
   GlobalOutlined,
   LockOutlined,
   SafetyCertificateOutlined,
+  ThunderboltOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -23,6 +24,7 @@ import { useEffect, useState } from 'react';
 import {
   type NetworkProxyConfig,
   type NetworkProxyProtocol,
+  type NetworkProxyTestInput,
   networkProxyApi,
 } from '@/services/api';
 import { getStoredUser } from '@/services/http';
@@ -70,6 +72,12 @@ export function NetworkProxyManager() {
   const canManage = user?.role === 'admin';
   const [form] = Form.useForm<ProxyFormValues>();
   const [saving, setSaving] = useState(false);
+  const [testTarget, setTestTarget] = useState('');
+  const [testResult, setTestResult] = useState<{
+    ok: boolean;
+    message: string;
+    latencyMs?: number;
+  } | null>(null);
   const passwordValue = Form.useWatch('password', form);
   const enabledValue = Form.useWatch('enabled', form);
 
@@ -91,10 +99,49 @@ export function NetworkProxyManager() {
     onSuccess: (config) => {
       queryClient.setQueryData(['network-proxy'], config);
       form.setFieldsValue(toFormValues(config));
+      setTestResult(null);
       message.success('网络代理配置已保存，将在下次扫描 Git 仓库或变更检测时生效');
     },
     onError: (err: Error) => message.error(err.message),
   });
+
+  const testMutation = useMutation({
+    mutationFn: networkProxyApi.test,
+    onSuccess: (result) => {
+      setTestResult({
+        ok: result.ok,
+        message: result.message,
+        latencyMs: result.latencyMs,
+      });
+    },
+    onError: (err: Error) => {
+      setTestResult({ ok: false, message: err.message });
+    },
+  });
+
+  const handleTest = () => {
+    const values = form.getFieldsValue() as ProxyFormValues;
+    const host = values.host?.trim() ?? '';
+    if (!host) {
+      message.warning('请先填写代理主机地址');
+      return;
+    }
+    if (!values.port) {
+      message.warning('请先填写代理端口');
+      return;
+    }
+    const payload: NetworkProxyTestInput = {
+      enabled: values.enabled,
+      protocol: values.protocol,
+      host,
+      port: values.port,
+      ...(values.username?.trim() ? { username: values.username.trim() } : {}),
+      ...(values.password ? { password: values.password } : {}),
+      ...(values.clearPassword ? { clearPassword: true } : {}),
+      ...(testTarget.trim() ? { target: testTarget.trim() } : {}),
+    };
+    testMutation.mutate(payload);
+  };
 
   const handleFinish = (values: ProxyFormValues) => {
     updateMutation.mutate({
@@ -306,6 +353,55 @@ export function NetworkProxyManager() {
                 </span>
               </div>
 
+              <div className={styles.testPanel}>
+                <div className={styles.testHead}>
+                  <div>
+                    <div className={styles.testTitle}>
+                      <ThunderboltOutlined /> 连接测试
+                    </div>
+                    <div className={styles.testDesc}>
+                      使用当前表单中的代理配置，从 TestMind 服务端发起真实连接测试。
+                    </div>
+                  </div>
+                </div>
+                <div className={styles.testControls}>
+                  <Input
+                    allowClear
+                    aria-label="测试目标"
+                    placeholder="测试目标（可选）：gitlab.example.com:443"
+                    value={testTarget}
+                    onChange={(event) => setTestTarget(event.target.value)}
+                    disabled={!canManage || testMutation.isPending}
+                    onPressEnter={handleTest}
+                  />
+                  <Button
+                    icon={<ThunderboltOutlined />}
+                    loading={testMutation.isPending}
+                    disabled={!canManage}
+                    onClick={handleTest}
+                  >
+                    测试连接
+                  </Button>
+                </div>
+                <div className={styles.testHint}>
+                  留空仅测试代理端口连通性、SOCKS5 握手与认证；填写 host:port
+                  可进一步验证经代理是否能够访问目标地址。
+                </div>
+                {testResult && (
+                  <Alert
+                    className={styles.testResult}
+                    type={testResult.ok ? 'success' : 'error'}
+                    showIcon
+                    message={
+                      testResult.ok
+                        ? `代理连接成功${typeof testResult.latencyMs === 'number' ? ` · ${testResult.latencyMs} ms` : ''}`
+                        : '代理连接失败'
+                    }
+                    description={testResult.message}
+                  />
+                )}
+              </div>
+
               <div className={styles.footer}>
                 <Button
                   type="primary"
@@ -318,7 +414,10 @@ export function NetworkProxyManager() {
                 </Button>
                 <Button
                   disabled={!canManage || saving}
-                  onClick={() => form.setFieldsValue(toFormValues(data))}
+                  onClick={() => {
+                    form.setFieldsValue(toFormValues(data));
+                    setTestResult(null);
+                  }}
                 >
                   重置
                 </Button>
