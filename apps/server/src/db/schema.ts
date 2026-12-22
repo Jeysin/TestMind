@@ -92,6 +92,9 @@ export const projects = pgTable('projects', {
   description: text('description').notNull().default(''),
   repoUrl: text('repo_url').notNull().default(''),
   repoBranch: text('repo_branch').notNull().default(''),
+  gitSyncStatus: text('git_sync_status').notNull().default('never'),
+  gitSyncError: text('git_sync_error').notNull().default(''),
+  gitSyncAt: timestamp('git_sync_at', { withTimezone: true }),
   modelConfigId: uuid('model_config_id').references(() => modelConfigs.id, {
     onDelete: 'set null',
   }),

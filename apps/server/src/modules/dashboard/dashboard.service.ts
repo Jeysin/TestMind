@@ -65,6 +65,7 @@ export class DashboardService {
       syncing: 0,
       failed: 0,
       unlinked: 0,
+      unscanned: 0,
     };
     for (const project of allProjects) {
       const status = syncMap.get(project.id)?.status ?? 'unlinked';

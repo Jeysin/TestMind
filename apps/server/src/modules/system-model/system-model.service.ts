@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { lookup } from 'node:dns/promises';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -12,7 +13,12 @@ import {
 import { uuidv7 } from '@testmind/shared';
 import { desc, eq, sql } from 'drizzle-orm';
 import { AppError, notFound, validationError } from '../../common/errors';
-import { withGitSshKey } from '../../common/git-ssh';
+import {
+  extractProcessError,
+  isGitAuthError,
+  isGitNetworkError,
+  withGitSshKey,
+} from '../../common/git-ssh';
 import { isSshRepoUrl, normalizeGitBranch, normalizeGitRepoUrl } from '../../common/git-url';
 import { fetchTextSafely } from '../../common/safe-fetch';
 import { DbService } from '../../db/db.service';
@@ -24,6 +30,29 @@ import {
   type RepoFile,
   selectSourceContextFiles,
 } from './git-parser';
+
+function repoHostLabel(repoUrl: string): string {
+  try {
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(repoUrl)) return new URL(repoUrl).host;
+  } catch {
+    // fall through to scp-like parsing
+  }
+  const match = /^[^@]+@([^:/]+)(?::(\d+))?/.exec(repoUrl);
+  if (!match) return '';
+  return match[2] ? `${match[1]}:${match[2]}` : (match[1] ?? '');
+}
+
+async function describeHostResolution(hostLabel: string): Promise<string> {
+  const host = hostLabel.replace(/:\d+$/, '');
+  if (!host) return '';
+  try {
+    const results = await lookup(host, { all: true });
+    const addresses = [...new Set(results.map((item) => item.address))].slice(0, 4).join(', ');
+    return addresses ? `服务端将 ${host} 解析为 ${addresses}` : `服务端无法解析主机名 ${host}`;
+  } catch {
+    return `服务端无法解析主机名 ${host}`;
+  }
+}
 
 export interface SystemModelDetail {
   id: string;
@@ -136,6 +165,17 @@ export class SystemModelService {
     });
   }
 
+  private async recordGitScan(projectId: string, status: 'success' | 'failed', error = '') {
+    await this.db.db
+      .update(projects)
+      .set({
+        gitSyncStatus: status,
+        gitSyncError: error.slice(0, 500),
+        gitSyncAt: new Date(),
+      })
+      .where(eq(projects.id, projectId));
+  }
+
   async connectGit(projectId: string, userId: string) {
     const [project] = await this.db.db
       .select({ repoUrl: projects.repoUrl, repoBranch: projects.repoBranch })
@@ -168,15 +208,32 @@ export class SystemModelService {
           ...(sshHandle ? { env: sshHandle.env } : {}),
         });
       } catch (error) {
-        const detail = (error as Error).message.slice(0, 600);
-        if (usesSsh) {
+        const detail = extractProcessError(error);
+        await this.recordGitScan(projectId, 'failed', detail);
+        if (usesSsh && isGitNetworkError(detail)) {
+          const hostLabel = repoHostLabel(repoUrl);
+          const resolution = await describeHostResolution(hostLabel);
           throw new AppError(
             'VALIDATION_ERROR',
-            `SSH 拉取仓库失败：请确认已将当前用户的 SSH 公钥添加到 Git 仓库的 Deploy Keys（或账号 SSH Keys），并确认仓库地址与分支正确。${detail}`,
+            `无法连接 Git 服务器${hostLabel ? `（${hostLabel}）` : ''}：这不是 SSH 公钥问题，请确认 TestMind 服务端所在网络可以访问该仓库地址与端口，且 DNS 解析 / 内网 VPN 路由正常${resolution ? `；${resolution}` : ''}。${detail}`,
             400,
           );
         }
-        throw new AppError('VALIDATION_ERROR', `Failed to clone repository: ${detail}`, 400);
+        if (usesSsh && isGitAuthError(detail)) {
+          throw new AppError(
+            'VALIDATION_ERROR',
+            `SSH 认证失败：请确认已将当前用户的 SSH 公钥添加到 Git 仓库的 Deploy Keys（或账号 SSH Keys），并确认仓库地址与分支正确。${detail}`,
+            400,
+          );
+        }
+        if (usesSsh) {
+          throw new AppError(
+            'VALIDATION_ERROR',
+            `SSH 拉取仓库失败：请检查仓库地址、分支与当前用户 SSH 公钥配置。${detail}`,
+            400,
+          );
+        }
+        throw new AppError('VALIDATION_ERROR', `克隆 Git 仓库失败：${detail}`, 400);
       }
       let commit = '';
       try {
@@ -190,11 +247,10 @@ export class SystemModelService {
       const files = this.readRepoFiles(tempDir);
       const endpoints = parseRoutesFromFiles(files);
       if (endpoints.length === 0) {
-        throw new AppError(
-          'VALIDATION_ERROR',
-          '未在仓库中识别到接口路由。当前支持 Java Spring / JAX-RS、Python FastAPI/Flask/Django、Go Gin/Echo/Fiber/Chi、Rust Actix/Axum/Rocket、C/C++ 主流框架以及 JS/TS Express/Fastify/NestJS',
-          400,
-        );
+        const message =
+          '未在仓库中识别到接口路由。当前支持 Java Spring / JAX-RS、Python FastAPI/Flask/Django、Go Gin/Echo/Fiber/Chi、Rust Actix/Axum/Rocket、C/C++ 主流框架以及 JS/TS Express/Fastify/NestJS';
+        await this.recordGitScan(projectId, 'failed', message);
+        throw new AppError('VALIDATION_ERROR', message, 400);
       }
       const sourceContext = selectSourceContextFiles(files);
       const riskProfile: RiskProfile = { high: 0, medium: 0, low: 0 };
@@ -207,7 +263,7 @@ export class SystemModelService {
           ?.replace(/\.git$/, '') ?? 'repository';
       const summary = `${repoName}（${branch ?? 'default'}@${commit}）：${endpoints.length} 个接口（高风险 ${riskProfile.high}，中风险 ${riskProfile.medium}，低风险 ${riskProfile.low}），业务流可通过 AI 生成`;
 
-      return await this.saveModel(projectId, userId, {
+      const saved = await this.saveModel(projectId, userId, {
         title: repoName,
         apiVersion: commit,
         summary,
@@ -219,6 +275,8 @@ export class SystemModelService {
         endpoints,
         flows: [],
       });
+      await this.recordGitScan(projectId, 'success');
+      return saved;
     } finally {
       sshHandle?.cleanup();
       rmSync(tempDir, { recursive: true, force: true });

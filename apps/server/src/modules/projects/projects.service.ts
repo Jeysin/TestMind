@@ -25,7 +25,8 @@ import {
   updateProposals,
 } from '../../db/schema';
 
-export type ProjectSyncStatus = 'unlinked' | 'syncing' | 'synced' | 'pending' | 'failed';
+export type ProjectSyncStatus =
+  'unlinked' | 'unscanned' | 'syncing' | 'synced' | 'pending' | 'failed';
 
 export interface ProjectSyncInfo {
   status: ProjectSyncStatus;
@@ -35,6 +36,8 @@ export interface ProjectSyncInfo {
   latestEventStatus: string | null;
   pendingProposals: number;
   syncingEvents: number;
+  lastScanAt: Date | null;
+  lastScanError: string;
 }
 
 function emptySyncInfo(): ProjectSyncInfo {
@@ -46,6 +49,8 @@ function emptySyncInfo(): ProjectSyncInfo {
     latestEventStatus: null,
     pendingProposals: 0,
     syncingEvents: 0,
+    lastScanAt: null,
+    lastScanError: '',
   };
 }
 
@@ -105,6 +110,17 @@ export class ProjectsService {
       }
     }
 
+    const scanRows = await this.db.db
+      .select({
+        id: projects.id,
+        gitSyncStatus: projects.gitSyncStatus,
+        gitSyncError: projects.gitSyncError,
+        gitSyncAt: projects.gitSyncAt,
+      })
+      .from(projects)
+      .where(inArray(projects.id, projectIds));
+    const scanByProject = new Map(scanRows.map((row) => [row.id, row]));
+
     const eventsByProject = new Map<string, typeof events>();
     for (const event of events) {
       const list = eventsByProject.get(event.projectId) ?? [];
@@ -116,10 +132,10 @@ export class ProjectsService {
       const projectEvents = eventsByProject.get(row.id) ?? [];
       const latest = projectEvents[0];
       const latestModel = latestModelByProject.get(row.id);
-      const repoLinked =
-        Boolean(row.repoUrl?.trim()) ||
-        latestModel?.sourceType === 'git' ||
-        projectEvents.some((event) => event.source === 'git');
+      const scan = scanByProject.get(row.id);
+      const hasGitEvidence =
+        latestModel?.sourceType === 'git' || projectEvents.some((event) => event.source === 'git');
+      const repoLinked = Boolean(row.repoUrl?.trim()) || hasGitEvidence;
       const syncingEvents = projectEvents.filter(
         (event) => event.status === 'received' || event.status === 'analyzing',
       ).length;
@@ -129,15 +145,17 @@ export class ProjectsService {
         status = 'unlinked';
       } else if (syncingEvents > 0) {
         status = 'syncing';
-      } else if (latest?.status === 'failed') {
+      } else if (latest?.status === 'failed' || scan?.gitSyncStatus === 'failed') {
         status = 'failed';
       } else if (
         (latest && latest.status === 'analyzed' && !latest.appliedModelId) ||
         pendingProposals > 0
       ) {
         status = 'pending';
-      } else {
+      } else if (scan?.gitSyncStatus === 'success' || hasGitEvidence) {
         status = 'synced';
+      } else {
+        status = 'unscanned';
       }
       result.set(row.id, {
         status,
@@ -147,6 +165,8 @@ export class ProjectsService {
         latestEventStatus: latest?.status ?? null,
         pendingProposals,
         syncingEvents,
+        lastScanAt: scan?.gitSyncAt ?? null,
+        lastScanError: scan?.gitSyncError ?? '',
       });
     }
     return result;
@@ -181,6 +201,9 @@ export class ProjectsService {
           description: projects.description,
           repoUrl: projects.repoUrl,
           repoBranch: projects.repoBranch,
+          gitSyncStatus: projects.gitSyncStatus,
+          gitSyncError: projects.gitSyncError,
+          gitSyncAt: projects.gitSyncAt,
           modelConfigId: projects.modelConfigId,
           createdBy: projects.createdBy,
           createdAt: projects.createdAt,
@@ -500,6 +523,9 @@ export class ProjectsService {
     ) {
       repoBranch = '';
     }
+    const repoChanged =
+      (repoUrl !== undefined && repoUrl !== existing.repoUrl) ||
+      (repoBranch !== undefined && repoBranch !== existing.repoBranch);
     const [updated] = await this.db.db
       .update(projects)
       .set({
@@ -507,6 +533,7 @@ export class ProjectsService {
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(repoUrl !== undefined ? { repoUrl } : {}),
         ...(repoBranch !== undefined ? { repoBranch } : {}),
+        ...(repoChanged ? { gitSyncStatus: 'never', gitSyncError: '', gitSyncAt: null } : {}),
         ...(input.modelConfigId !== undefined ? { modelConfigId: input.modelConfigId } : {}),
         updatedAt: new Date(),
       })

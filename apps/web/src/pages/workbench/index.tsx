@@ -120,6 +120,13 @@ export default function WorkbenchPage() {
         target: 'synced',
       },
       {
+        key: 'unscanned',
+        label: '待扫描仓库',
+        value: sync.unscanned,
+        segmentClass: styles.segPending,
+        target: 'pending',
+      },
+      {
         key: 'pending',
         label: '有变更待同步',
         value: sync.pending,
@@ -246,7 +253,8 @@ export default function WorkbenchPage() {
             hint={`同步 ${summary.projects.sync.synced} · 待处理 ${
               summary.projects.sync.pending +
               summary.projects.sync.syncing +
-              summary.projects.sync.failed
+              summary.projects.sync.failed +
+              summary.projects.sync.unscanned
             } · 未接入 ${summary.projects.sync.unlinked}`}
             onClick={() => history.push('/projects')}
           />

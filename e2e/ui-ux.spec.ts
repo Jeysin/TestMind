@@ -114,7 +114,7 @@ test('new navigation, theme switch, global model settings, members and rich proj
   await expect(page.getByRole('button', { name: '编辑项目' })).toBeVisible();
 
   // Project header & overview show code sync status instead of active/archived
-  await expect(page.getByText('已同步最新代码').first()).toBeVisible();
+  await expect(page.getByText('待扫描仓库').first()).toBeVisible();
   await expect(page.getByText(repoUrl)).toBeVisible();
   await expect(page.locator('.ant-tag', { hasText: /^进行中$/ })).toHaveCount(0);
   await expect(page.locator('.ant-tag', { hasText: /^已归档$/ })).toHaveCount(0);

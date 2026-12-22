@@ -15,7 +15,8 @@ export interface Paginated<T> {
   pageSize: number;
 }
 
-export type ProjectSyncStatus = 'unlinked' | 'syncing' | 'synced' | 'pending' | 'failed';
+export type ProjectSyncStatus =
+  'unlinked' | 'unscanned' | 'syncing' | 'synced' | 'pending' | 'failed';
 
 export interface ProjectSyncInfo {
   status: ProjectSyncStatus;
@@ -25,6 +26,8 @@ export interface ProjectSyncInfo {
   latestEventStatus: string | null;
   pendingProposals: number;
   syncingEvents: number;
+  lastScanAt?: string | null;
+  lastScanError?: string;
 }
 
 export interface Project {
@@ -178,6 +181,7 @@ export interface DashboardSyncBreakdown {
   syncing: number;
   failed: number;
   unlinked: number;
+  unscanned: number;
 }
 
 export interface DashboardSummary {

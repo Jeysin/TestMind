@@ -101,7 +101,7 @@ export default function ProjectsPage() {
   const stats = useMemo(() => {
     const synced = projects.filter((item) => item.syncStatus === 'synced').length;
     const attention = projects.filter((item) =>
-      ['pending', 'failed', 'syncing'].includes(item.syncStatus ?? ''),
+      ['pending', 'failed', 'syncing', 'unscanned'].includes(item.syncStatus ?? ''),
     ).length;
     const unlinked = projects.filter(
       (item) => !item.syncStatus || item.syncStatus === 'unlinked',
@@ -114,7 +114,8 @@ export default function ProjectsPage() {
     return projects.filter((item) => {
       const status = item.syncStatus ?? 'unlinked';
       if (filter === 'synced' && status !== 'synced') return false;
-      if (filter === 'pending' && !['pending', 'failed', 'syncing'].includes(status)) return false;
+      if (filter === 'pending' && !['pending', 'failed', 'syncing', 'unscanned'].includes(status))
+        return false;
       if (filter === 'unlinked' && status !== 'unlinked') return false;
       if (!q) return true;
       return (
