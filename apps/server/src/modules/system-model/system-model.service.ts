@@ -555,9 +555,11 @@ export class SystemModelService {
     input: {
       method: string;
       path: string;
+      operationId?: string;
       summary?: string;
       tags?: string[];
       parameters?: unknown[];
+      requestContentType?: string;
       requestSchema?: unknown;
       responseSchema?: unknown;
       successCode?: number;
@@ -574,13 +576,13 @@ export class SystemModelService {
         modelId: model.id,
         method: input.method.trim().toUpperCase(),
         path,
-        operationId: null,
+        operationId: input.operationId?.trim() || null,
         summary: input.summary?.trim() || null,
         tags: input.tags ?? [],
         parameters: input.parameters ?? [],
         requestSchema: input.requestSchema ?? null,
         responseSchema: input.responseSchema ?? null,
-        requestContentType: null,
+        requestContentType: input.requestContentType?.trim() || null,
         analysis: { source: 'manual', confidence: 'declared', analyzer: 'manual' },
         successCode: input.successCode ?? 200,
         requiresAuth: input.requiresAuth ?? false,
@@ -620,9 +622,11 @@ export class SystemModelService {
     input: {
       method?: string;
       path?: string;
+      operationId?: string | null;
       summary?: string | null;
       tags?: string[];
       parameters?: unknown[];
+      requestContentType?: string | null;
       requestSchema?: unknown;
       responseSchema?: unknown;
       successCode?: number;
@@ -637,19 +641,32 @@ export class SystemModelService {
           ? input.path.trim()
           : `/${input.path.trim()}`
         : undefined;
+    const schemaChanged =
+      (input.parameters !== undefined &&
+        JSON.stringify(input.parameters) !== JSON.stringify(existing.parameters)) ||
+      (input.requestSchema !== undefined &&
+        JSON.stringify(input.requestSchema) !== JSON.stringify(existing.requestSchema)) ||
+      (input.responseSchema !== undefined &&
+        JSON.stringify(input.responseSchema) !== JSON.stringify(existing.responseSchema)) ||
+      (input.requestContentType !== undefined &&
+        (input.requestContentType?.trim() || null) !== (existing.requestContentType ?? null));
     const [updated] = await this.db.db
       .update(apiEndpoints)
       .set({
         ...(input.method !== undefined ? { method: input.method.trim().toUpperCase() } : {}),
         ...(path !== undefined ? { path } : {}),
+        ...(input.operationId !== undefined
+          ? { operationId: input.operationId?.trim() || null }
+          : {}),
         ...(input.summary !== undefined ? { summary: input.summary?.trim() || null } : {}),
         ...(input.tags !== undefined ? { tags: input.tags } : {}),
         ...(input.parameters !== undefined ? { parameters: input.parameters } : {}),
+        ...(input.requestContentType !== undefined
+          ? { requestContentType: input.requestContentType?.trim() || null }
+          : {}),
         ...(input.requestSchema !== undefined ? { requestSchema: input.requestSchema } : {}),
         ...(input.responseSchema !== undefined ? { responseSchema: input.responseSchema } : {}),
-        ...(input.requestSchema !== undefined ||
-        input.responseSchema !== undefined ||
-        input.parameters !== undefined
+        ...(schemaChanged
           ? {
               analysis: {
                 source: 'manual',

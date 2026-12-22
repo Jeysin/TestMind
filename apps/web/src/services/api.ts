@@ -927,8 +927,13 @@ export const systemModelApi = {
     body: {
       method: string;
       path: string;
+      operationId?: string;
       summary?: string;
       tags?: string[];
+      parameters?: unknown[];
+      requestContentType?: string;
+      requestSchema?: unknown;
+      responseSchema?: unknown;
       successCode?: number;
       requiresAuth?: boolean;
       riskLevel?: 'high' | 'medium' | 'low';
@@ -944,8 +949,13 @@ export const systemModelApi = {
     body: Partial<{
       method: string;
       path: string;
+      operationId: string | null;
       summary: string | null;
       tags: string[];
+      parameters: unknown[];
+      requestContentType: string | null;
+      requestSchema: unknown;
+      responseSchema: unknown;
       successCode: number;
       requiresAuth: boolean;
       riskLevel: 'high' | 'medium' | 'low';

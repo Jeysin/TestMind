@@ -220,6 +220,7 @@ interface CaseFormValues {
   path: string;
   scenario: string;
   tags?: string[];
+  planId?: string;
   requestText: string;
   assertionsText: string;
   variablesText: string;
@@ -373,6 +374,7 @@ export function TestCasesTab({
         path: values.path,
         scenario: values.scenario,
         tags: values.tags ?? [],
+        ...(values.planId ? { planId: values.planId } : {}),
         request,
         assertions,
         variables,
@@ -387,13 +389,12 @@ export function TestCasesTab({
       }
       return testCasesApi.update(projectId, editing.id, {
         ...base,
+        planId: values.planId ?? null,
         ...(values.changeSummary ? { changeSummary: values.changeSummary } : {}),
       });
     },
     onSuccess: (saved) => {
-      message.success(
-        editing ? `用例已保存（当前版本 v${saved.version}）` : '接口用例已创建',
-      );
+      message.success(editing ? `用例已保存（当前版本 v${saved.version}）` : '接口用例已创建');
       setModalOpen(false);
       setEditing(null);
       refresh();
@@ -500,6 +501,7 @@ export function TestCasesTab({
       path: '/',
       scenario: 'positive',
       tags: [],
+      planId: undefined,
       requestText: JSON.stringify({ pathParams: {}, query: {}, headers: {}, auth: true }, null, 2),
       assertionsText: JSON.stringify([{ type: 'status', expected: 200 }], null, 2),
       variablesText: '[]',
@@ -525,6 +527,7 @@ export function TestCasesTab({
       path: testCase.path,
       scenario: testCase.scenario,
       tags: testCase.tags ?? [],
+      planId: testCase.planId ?? undefined,
       requestText: JSON.stringify(testCase.request ?? {}, null, 2),
       assertionsText: JSON.stringify(testCase.assertions ?? [], null, 2),
       variablesText: JSON.stringify(testCase.variables ?? [], null, 2),
@@ -985,6 +988,23 @@ export function TestCasesTab({
           </Space>
           <Form.Item label="标签" name="tags">
             <Select mode="tags" placeholder="输入标签后回车，如 smoke / regression" />
+          </Form.Item>
+          <Form.Item label="关联测试计划（可选）" name="planId">
+            <Select
+              allowClear
+              loading={plansQuery.isLoading}
+              placeholder="选择测试计划"
+              options={plans.map((plan) => ({
+                value: plan.id,
+                label: `${plan.name}（${
+                  plan.status === 'approved'
+                    ? '已确认'
+                    : plan.status === 'archived'
+                      ? '已归档'
+                      : '草稿'
+                }）`,
+              }))}
+            />
           </Form.Item>
           <Form.Item label="请求（JSON，支持 {{变量}} 与 {{secret:KEY}}）" name="requestText">
             <Input.TextArea rows={6} />

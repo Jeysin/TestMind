@@ -1780,6 +1780,7 @@ export class GenerationService {
     const strength = assertionStrength(assertions as unknown as ApiAssertion[]);
     const trimmedPath = input.path.trim();
     const path = trimmedPath.startsWith('/') ? trimmedPath : `/${trimmedPath}`;
+    const latestModel = await this.systemModel.getLatest(projectId);
     const id = uuidv7();
     return this.db.db.transaction(async (tx) => {
       const [created] = await tx
@@ -1788,7 +1789,7 @@ export class GenerationService {
           id,
           projectId,
           planId: input.planId ?? null,
-          modelId: null,
+          modelId: latestModel?.id ?? null,
           type: 'api',
           name: input.name.trim(),
           description: input.description ?? '',

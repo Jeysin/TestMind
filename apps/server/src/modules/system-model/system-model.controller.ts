@@ -19,9 +19,11 @@ const riskLevelSchema = z.enum(['high', 'medium', 'low']);
 const createEndpointSchema = z.object({
   method: z.string().trim().min(1).max(12),
   path: z.string().trim().min(1).max(500),
+  operationId: z.string().trim().max(200).optional(),
   summary: z.string().max(2000).optional(),
   tags: z.array(z.string().min(1).max(60)).max(30).optional(),
   parameters: z.array(z.unknown()).max(100).optional(),
+  requestContentType: z.string().trim().max(100).optional(),
   requestSchema: z.unknown().optional(),
   responseSchema: z.unknown().optional(),
   successCode: z.number().int().min(100).max(599).optional(),
@@ -29,9 +31,11 @@ const createEndpointSchema = z.object({
   riskLevel: riskLevelSchema.optional(),
 });
 
-const updateEndpointSchema = createEndpointSchema
-  .partial()
-  .extend({ summary: z.string().max(2000).nullable().optional() });
+const updateEndpointSchema = createEndpointSchema.partial().extend({
+  operationId: z.string().max(200).nullable().optional(),
+  summary: z.string().max(2000).nullable().optional(),
+  requestContentType: z.string().max(100).nullable().optional(),
+});
 
 const createFlowSchema = z.object({
   name: z.string().trim().min(1).max(200),

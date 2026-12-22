@@ -469,6 +469,7 @@ export class UiService {
         `UI 用例校验失败：${validation.errors.join('; ')}`,
       );
     }
+    const latest = await this.systemModel.getLatest(projectId);
     const id = uuidv7();
     const stepAssertions = definition.steps
       .filter((step) => UI_ASSERTION_ACTIONS.includes(step.action))
@@ -485,7 +486,7 @@ export class UiService {
           id,
           projectId,
           planId: null,
-          modelId: null,
+          modelId: latest?.id ?? null,
           type: caseTypeForPlatform(platform),
           name: definition.name,
           description: definition.description ?? '',

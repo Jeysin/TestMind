@@ -13,6 +13,8 @@ interface PlanFormValues {
   riskLevel: TestPlan['riskLevel'];
   approach: string;
   scenariosText: string;
+  notesText: string;
+  excludedText: string;
   minPassRate: number;
   minCoverage: number;
   maxHighRiskFailures: number;
@@ -56,6 +58,10 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             .split(',')
             .map((item) => item.trim())
             .filter(Boolean),
+          notes: values.notesText
+            .split('\n')
+            .map((item) => item.trim())
+            .filter(Boolean),
         },
         passCriteria: {
           minPassRate: values.minPassRate,
@@ -67,7 +73,10 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             .split('\n')
             .map((item) => item.trim())
             .filter(Boolean),
-          excluded: editing?.scope.excluded ?? [],
+          excluded: values.excludedText
+            .split('\n')
+            .map((item) => item.trim())
+            .filter(Boolean),
         },
       };
       return editing
@@ -104,6 +113,8 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
       riskLevel: 'medium',
       approach: '手工创建',
       scenariosText: '',
+      notesText: '',
+      excludedText: '',
       minPassRate: 1,
       minCoverage: 0.9,
       maxHighRiskFailures: 0,
@@ -120,6 +131,8 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
       riskLevel: plan.riskLevel,
       approach: plan.strategy.approach,
       scenariosText: (plan.strategy.scenarios ?? []).join(', '),
+      notesText: (plan.strategy.notes ?? []).join('\n'),
+      excludedText: (plan.scope.excluded ?? []).join('\n'),
       minPassRate: plan.passCriteria.minPassRate,
       minCoverage: plan.passCriteria.minCoverage,
       maxHighRiskFailures: plan.passCriteria.maxHighRiskFailures,
@@ -272,8 +285,14 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           <Form.Item label="覆盖场景（逗号分隔）" name="scenariosText">
             <Input />
           </Form.Item>
+          <Form.Item label="策略说明（每行一条）" name="notesText">
+            <Input.TextArea rows={3} placeholder="可选：补充测试策略注意事项" />
+          </Form.Item>
           <Form.Item label="覆盖接口（每行一个，METHOD /path）" name="endpointsText">
             <Input.TextArea rows={6} />
+          </Form.Item>
+          <Form.Item label="排除接口（每行一个，METHOD /path）" name="excludedText">
+            <Input.TextArea rows={4} placeholder="可选：不纳入本次测试计划的接口" />
           </Form.Item>
         </Form>
       </Modal>

@@ -38,11 +38,48 @@ const METHOD_OPTIONS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTION
 interface EndpointFormValues {
   method: string;
   path: string;
+  operationId?: string;
   summary?: string;
   tags?: string[];
+  parametersText: string;
+  requestContentType?: string;
+  requestSchemaText: string;
+  responseSchemaText: string;
   successCode: number;
   requiresAuth: boolean;
   riskLevel: 'high' | 'medium' | 'low';
+}
+
+const JSON_TEXT_STYLE = { fontFamily: 'monospace', fontSize: 12 };
+
+function parseJsonText(value: string | undefined, label: string): unknown {
+  const text = value?.trim();
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${label}必须是合法 JSON`);
+  }
+}
+
+function validateJsonText(
+  _: unknown,
+  value: string | undefined,
+  label: string,
+  expectArray = false,
+): Promise<void> {
+  const text = value?.trim();
+  if (!text) return Promise.resolve();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return Promise.reject(new Error(`${label}必须是合法 JSON`));
+  }
+  if (expectArray && !Array.isArray(parsed)) {
+    return Promise.reject(new Error(`${label}必须是 JSON 数组`));
+  }
+  return Promise.resolve();
 }
 
 function endpointSourceLabel(source?: string): string {
@@ -139,11 +176,22 @@ export function EndpointsTab({
 
   const saveMutation = useMutation({
     mutationFn: (values: EndpointFormValues) => {
+      const parsedParameters = parseJsonText(values.parametersText, '请求参数');
+      if (parsedParameters !== undefined && !Array.isArray(parsedParameters)) {
+        throw new Error('请求参数必须是 JSON 数组');
+      }
+      const requestSchema = parseJsonText(values.requestSchemaText, '请求数据模型');
+      const responseSchema = parseJsonText(values.responseSchemaText, '响应数据模型');
       const payload = {
         method: values.method,
         path: values.path,
+        operationId: values.operationId?.trim() ?? '',
         summary: values.summary ?? '',
         tags: values.tags ?? [],
+        parameters: (parsedParameters ?? []) as unknown[],
+        requestContentType: values.requestContentType?.trim() ?? '',
+        requestSchema: requestSchema ?? null,
+        responseSchema: responseSchema ?? null,
         successCode: values.successCode,
         requiresAuth: values.requiresAuth,
         riskLevel: values.riskLevel,
@@ -176,8 +224,13 @@ export function EndpointsTab({
     form.setFieldsValue({
       method: 'GET',
       path: '/',
+      operationId: '',
       summary: '',
       tags: [],
+      parametersText: '[]',
+      requestContentType: '',
+      requestSchemaText: '',
+      responseSchemaText: '',
       successCode: 200,
       requiresAuth: false,
       riskLevel: 'low',
@@ -190,8 +243,19 @@ export function EndpointsTab({
     form.setFieldsValue({
       method: endpoint.method,
       path: endpoint.path,
+      operationId: endpoint.operationId ?? '',
       summary: endpoint.summary ?? '',
       tags: endpoint.tags ?? [],
+      parametersText: JSON.stringify(endpoint.parameters ?? [], null, 2),
+      requestContentType: endpoint.requestContentType ?? '',
+      requestSchemaText:
+        endpoint.requestSchema === null || endpoint.requestSchema === undefined
+          ? ''
+          : JSON.stringify(endpoint.requestSchema, null, 2),
+      responseSchemaText:
+        endpoint.responseSchema === null || endpoint.responseSchema === undefined
+          ? ''
+          : JSON.stringify(endpoint.responseSchema, null, 2),
       successCode: endpoint.successCode,
       requiresAuth: endpoint.requiresAuth,
       riskLevel: endpoint.riskLevel,
@@ -492,6 +556,7 @@ export function EndpointsTab({
         }}
         onOk={() => form.submit()}
         confirmLoading={saveMutation.isPending}
+        width={760}
         destroyOnHidden
       >
         <Form
@@ -507,12 +572,63 @@ export function EndpointsTab({
             <Form.Item label="路径" name="path" rules={[{ required: true, message: '请输入路径' }]}>
               <Input style={{ width: 320 }} placeholder="/api/orders/{id}" maxLength={500} />
             </Form.Item>
+            <Form.Item label="operationId" name="operationId">
+              <Input style={{ width: 200 }} placeholder="可选，如 createOrder" maxLength={200} />
+            </Form.Item>
           </Space>
           <Form.Item label="说明" name="summary">
             <Input.TextArea rows={2} placeholder="可选：接口用途说明" maxLength={2000} />
           </Form.Item>
           <Form.Item label="标签" name="tags">
             <Select mode="tags" placeholder="输入标签后回车，如 order / core" />
+          </Form.Item>
+          <Form.Item
+            label="请求参数（JSON 数组，如 path / query / header 参数）"
+            name="parametersText"
+            rules={[
+              {
+                validator: (_, value) => validateJsonText(_, value, '请求参数', true),
+              },
+            ]}
+          >
+            <Input.TextArea
+              rows={4}
+              style={JSON_TEXT_STYLE}
+              placeholder='[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]'
+            />
+          </Form.Item>
+          <Form.Item label="请求 Content-Type" name="requestContentType">
+            <Input style={{ width: 260 }} placeholder="例如 application/json" maxLength={100} />
+          </Form.Item>
+          <Form.Item
+            label="请求数据模型（Request Schema，JSON Schema）"
+            name="requestSchemaText"
+            rules={[
+              {
+                validator: (_, value) => validateJsonText(_, value, '请求数据模型'),
+              },
+            ]}
+          >
+            <Input.TextArea
+              rows={5}
+              style={JSON_TEXT_STYLE}
+              placeholder='{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}'
+            />
+          </Form.Item>
+          <Form.Item
+            label="响应数据模型（Response Schema，JSON Schema）"
+            name="responseSchemaText"
+            rules={[
+              {
+                validator: (_, value) => validateJsonText(_, value, '响应数据模型'),
+              },
+            ]}
+          >
+            <Input.TextArea
+              rows={5}
+              style={JSON_TEXT_STYLE}
+              placeholder='{"type":"object","properties":{"id":{"type":"string"}}}'
+            />
           </Form.Item>
           <Space size={16} wrap align="start">
             <Form.Item label="成功状态码" name="successCode">
