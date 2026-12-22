@@ -371,7 +371,11 @@ export function OverviewTab({
             id="overview-model-config"
             title="关联模型"
             extra={
-              <Button type="link" size="small" onClick={() => history.push('/settings')}>
+              <Button
+                type="link"
+                size="small"
+                onClick={() => history.push('/settings?section=models')}
+              >
                 前往设置管理模型
               </Button>
             }

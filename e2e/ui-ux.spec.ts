@@ -69,7 +69,14 @@ test('new navigation, theme switch, global model settings, members and rich proj
   const modelName = `E2E Global Model ${Date.now()}`;
   await page.locator('.ant-menu-item', { hasText: '设置' }).click();
   await expect(page).toHaveURL(/\/settings/);
-  await expect(page.getByRole('tab', { name: '模型配置' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '外观' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'SSH 密钥' })).toBeVisible();
+  await page.getByRole('button', { name: 'SSH 密钥' }).click();
+  await expect(page).toHaveURL(/section=ssh/);
+  await expect(page.getByText('当前账号密钥')).toBeVisible();
+  await expect(page.getByText('公钥 Public Key')).toBeVisible();
+  await page.getByRole('button', { name: '模型配置' }).click();
+  await expect(page).toHaveURL(/section=models/);
   await page.getByRole('button', { name: '新建模型配置' }).click();
   await expect(page.locator('.ant-modal-title', { hasText: '新建模型配置' })).toBeVisible();
   await page.getByLabel('配置名称').fill(modelName);

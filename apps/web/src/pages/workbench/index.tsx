@@ -388,7 +388,11 @@ export default function WorkbenchPage() {
             <Card
               title="模型服务"
               extra={
-                <Button type="link" size="small" onClick={() => history.push('/settings')}>
+                <Button
+                  type="link"
+                  size="small"
+                  onClick={() => history.push('/settings?section=models')}
+                >
                   模型设置
                 </Button>
               }
