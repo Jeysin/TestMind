@@ -23,7 +23,6 @@ import {
   Row,
   Select,
   Space,
-  Statistic,
   Table,
   Tabs,
   Tag,
@@ -128,6 +127,30 @@ function KpiCard({
         {extra && <div style={{ marginTop: 4 }}>{extra}</div>}
       </div>
     </Card>
+  );
+}
+
+function OverviewStatGrid({
+  items,
+}: {
+  items: Array<{ label: string; value: number; color?: string }>;
+}) {
+  return (
+    <div className={styles.overviewStats}>
+      {items.map((item) => (
+        <div key={item.label} className={styles.overviewStat}>
+          <div className={styles.overviewStatLabel} title={item.label}>
+            {item.label}
+          </div>
+          <div
+            className={styles.overviewStatValue}
+            style={item.color ? { color: item.color } : undefined}
+          >
+            {item.value}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -465,15 +488,17 @@ export function OverviewTab({
           >
             {systemModel ? (
               <>
-                <Space size={20} wrap style={{ marginBottom: 10 }}>
-                  <Statistic title="接口数" value={counts.endpoints} />
-                  <Statistic title="业务流" value={counts.flows} />
-                  <Statistic
-                    title="高风险接口"
-                    value={counts.highRiskEndpoints}
-                    valueStyle={{ color: 'var(--tm-danger)' }}
-                  />
-                </Space>
+                <OverviewStatGrid
+                  items={[
+                    { label: '接口数', value: counts.endpoints },
+                    { label: '业务流', value: counts.flows },
+                    {
+                      label: '高风险接口',
+                      value: counts.highRiskEndpoints,
+                      color: counts.highRiskEndpoints > 0 ? 'var(--tm-danger)' : undefined,
+                    },
+                  ]}
+                />
                 <div style={{ marginBottom: 8 }}>
                   <Tag>{systemModel.title}</Tag>
                   <Tag>v{systemModel.version}</Tag>
@@ -514,19 +539,13 @@ export function OverviewTab({
               </Button>
             }
           >
-            <Space size={20} wrap style={{ marginBottom: 10 }}>
-              <Statistic title="报告数" value={counts.runs} />
-              <Statistic
-                title="成功"
-                value={counts.runsSucceeded}
-                valueStyle={{ color: 'var(--tm-success)' }}
-              />
-              <Statistic
-                title="失败"
-                value={counts.runsFailed}
-                valueStyle={{ color: 'var(--tm-danger)' }}
-              />
-            </Space>
+            <OverviewStatGrid
+              items={[
+                { label: '报告数', value: counts.runs },
+                { label: '成功', value: counts.runsSucceeded, color: 'var(--tm-success)' },
+                { label: '失败', value: counts.runsFailed, color: 'var(--tm-danger)' },
+              ]}
+            />
             {overview.recentRuns.length === 0 ? (
               <Typography.Text type="secondary">暂无运行报告</Typography.Text>
             ) : (
@@ -567,22 +586,27 @@ export function OverviewTab({
               </Button>
             }
           >
-            <Space size={20} wrap style={{ marginBottom: 10 }}>
-              <Statistic
-                title="未关闭"
-                value={counts.openDefects}
-                valueStyle={{ color: counts.openDefects > 0 ? 'var(--tm-danger)' : undefined }}
-              />
-              <Statistic title="缺陷总数" value={counts.defects} />
-              <Statistic
-                title="高优先级未关闭"
-                value={counts.openHighDefects}
-                valueStyle={{ color: counts.openHighDefects > 0 ? 'var(--tm-warning)' : undefined }}
-              />
-            </Space>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            <OverviewStatGrid
+              items={[
+                {
+                  label: '未关闭',
+                  value: counts.openDefects,
+                  color: counts.openDefects > 0 ? 'var(--tm-danger)' : undefined,
+                },
+                { label: '缺陷总数', value: counts.defects },
+                {
+                  label: '高优先级未关闭',
+                  value: counts.openHighDefects,
+                  color: counts.openHighDefects > 0 ? 'var(--tm-warning)' : undefined,
+                },
+              ]}
+            />
+            <Typography.Paragraph
+              type="secondary"
+              style={{ fontSize: 12, lineHeight: 1.65, marginBottom: 0 }}
+            >
               缺陷在「缺陷管理」中流转；运行失败结果可直接创建缺陷并回溯证据。
-            </Typography.Text>
+            </Typography.Paragraph>
           </Card>
         </Col>
       </Row>

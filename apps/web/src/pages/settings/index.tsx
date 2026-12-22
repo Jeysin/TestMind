@@ -2,6 +2,7 @@ import {
   ApiOutlined,
   BgColorsOutlined,
   CheckCircleFilled,
+  GlobalOutlined,
   KeyOutlined,
   MoonOutlined,
   SafetyCertificateOutlined,
@@ -13,11 +14,12 @@ import { history, useLocation } from '@umijs/max';
 import { Button, Input } from 'antd';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ModelConfigManager } from '@/components/ModelConfigManager';
+import { NetworkProxyManager } from '@/components/NetworkProxyManager';
 import { SshKeyManager } from '@/components/SshKeyManager';
 import { type ThemeMode, useThemeMode } from '@/theme';
 import styles from './settings.module.css';
 
-type SettingsSectionKey = 'appearance' | 'ssh' | 'models';
+type SettingsSectionKey = 'appearance' | 'ssh' | 'models' | 'network';
 type SettingsGroupKey = 'personal' | 'instance';
 
 interface SettingsSection {
@@ -62,6 +64,15 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
     group: 'instance',
     icon: <ApiOutlined />,
     keywords: 'ai 模型 provider api key openai anthropic deepseek qwen 大模型 byok',
+  },
+  {
+    key: 'network',
+    label: '网络代理',
+    description: '配置实例级 HTTP / SOCKS5 代理，用于访问内网或受限网络中的 Git 仓库。',
+    meta: '实例级共享',
+    group: 'instance',
+    icon: <GlobalOutlined />,
+    keywords: '网络 代理 proxy http https socks5 git 内网 vpn 仓库 隧道',
   },
 ];
 
@@ -194,6 +205,7 @@ export default function SettingsPage() {
 
   const renderSectionBody = (key: SettingsSectionKey) => {
     if (key === 'models') return <ModelConfigManager />;
+    if (key === 'network') return <NetworkProxyManager />;
     if (key === 'ssh') return <SshKeyManager />;
     return <AppearanceSection mode={mode} onModeChange={setMode} />;
   };

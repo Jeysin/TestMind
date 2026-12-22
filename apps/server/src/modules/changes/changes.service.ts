@@ -12,7 +12,7 @@ import {
 import { uuidv7 } from '@testmind/shared';
 import { and, asc, count, desc, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 import { AppError, conflict, notFound, validationError } from '../../common/errors';
-import { withGitSshKey } from '../../common/git-ssh';
+import { withGitNetwork } from '../../common/git-ssh';
 import { isSshRepoUrl, normalizeGitBranch, normalizeGitRepoUrl } from '../../common/git-url';
 import { fetchTextSafely } from '../../common/safe-fetch';
 import { loadConfig } from '../../config';
@@ -30,6 +30,7 @@ import { logger } from '../../logger';
 import { AiService } from '../ai/ai.service';
 import { buildCaseSnapshot, diffSnapshots } from '../generation/case-versions';
 import { type CaseUpdateInput, GenerationService } from '../generation/generation.service';
+import { NetworkProxyService } from '../network-proxy/network-proxy.service';
 import { RunsService } from '../runs/runs.service';
 import { SshKeysService } from '../ssh-keys/ssh-keys.service';
 import { type SystemModelDetail, SystemModelService } from '../system-model/system-model.service';
@@ -287,6 +288,7 @@ export class ChangesService {
     private readonly runs: RunsService,
     private readonly ai: AiService,
     private readonly sshKeys: SshKeysService,
+    private readonly networkProxy: NetworkProxyService,
   ) {}
 
   // ---------- Webhook secret & signature ----------
@@ -905,8 +907,10 @@ export class ChangesService {
         const baseCommit = event.baseCommit || incoming.baseCommit || '';
         const headCommit = event.headCommit || incoming.headCommit || '';
         const payloadFiles = Array.isArray(incoming.changedFiles) ? incoming.changedFiles : [];
-        let sshHandle: ReturnType<typeof withGitSshKey> | null = null;
+        let networkHandle: ReturnType<typeof withGitNetwork> | null = null;
         try {
+          const proxy = await this.networkProxy.getResolvedConfig();
+          let privateKey: string | undefined;
           if (isSshRepoUrl(repoUrl)) {
             let actorId = event.createdBy;
             if (!actorId) {
@@ -919,8 +923,14 @@ export class ChangesService {
             }
             if (actorId) {
               const key = await this.sshKeys.getPrivateKeyForUser(actorId);
-              sshHandle = withGitSshKey(key.privateKey);
+              privateKey = key.privateKey;
             }
+          }
+          if (privateKey || proxy) {
+            networkHandle = withGitNetwork({
+              ...(privateKey ? { privateKey } : {}),
+              ...(proxy ? { proxy } : {}),
+            });
           }
           const gitResult = (() => {
             try {
@@ -928,10 +938,10 @@ export class ChangesService {
                 repoUrl,
                 baseCommit,
                 headCommit,
-                ...(sshHandle ? { env: sshHandle.env } : {}),
+                ...(networkHandle ? { env: networkHandle.env } : {}),
               });
             } finally {
-              sshHandle?.cleanup();
+              networkHandle?.cleanup();
             }
           })();
           const changes = gitResult.changes;

@@ -17,6 +17,7 @@ import { GenerationModule } from './modules/generation/generation.module';
 import { GlobalModule } from './modules/global/global.module';
 import { HealthModule } from './modules/health/health.module';
 import { ModelConfigsModule } from './modules/model-configs/model-configs.module';
+import { NetworkProxyModule } from './modules/network-proxy/network-proxy.module';
 import { PerfModule } from './modules/perf/perf.module';
 import { ProjectsModule } from './modules/projects/projects.module';
 import { RunsModule } from './modules/runs/runs.module';
@@ -36,6 +37,7 @@ import { UsersModule } from './modules/users/users.module';
     ProjectsModule,
     SecretsModule,
     SshKeysModule,
+    NetworkProxyModule,
     ModelConfigsModule,
     UsersModule,
     AiModule,

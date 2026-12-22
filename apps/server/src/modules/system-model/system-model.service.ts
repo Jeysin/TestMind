@@ -17,12 +17,13 @@ import {
   extractProcessError,
   isGitAuthError,
   isGitNetworkError,
-  withGitSshKey,
+  withGitNetwork,
 } from '../../common/git-ssh';
 import { isSshRepoUrl, normalizeGitBranch, normalizeGitRepoUrl } from '../../common/git-url';
 import { fetchTextSafely } from '../../common/safe-fetch';
 import { DbService } from '../../db/db.service';
 import { apiEndpoints, businessFlows, projects, systemModels } from '../../db/schema';
+import { NetworkProxyService } from '../network-proxy/network-proxy.service';
 import { SshKeysService } from '../ssh-keys/ssh-keys.service';
 import {
   isRouteSourceFile,
@@ -100,6 +101,7 @@ export class SystemModelService {
   constructor(
     private readonly db: DbService,
     private readonly sshKeys: SshKeysService,
+    private readonly networkProxy: NetworkProxyService,
   ) {}
 
   async importOpenApi(
@@ -191,10 +193,22 @@ export class SystemModelService {
     }
     const branch = normalizeGitBranch(project.repoBranch) || undefined;
     const usesSsh = isSshRepoUrl(repoUrl);
-    let sshHandle: ReturnType<typeof withGitSshKey> | null = null;
-    if (usesSsh) {
-      const key = await this.sshKeys.getPrivateKeyForUser(userId);
-      sshHandle = withGitSshKey(key.privateKey);
+    let networkHandle: ReturnType<typeof withGitNetwork> | null = null;
+    try {
+      const proxy = await this.networkProxy.getResolvedConfig();
+      const privateKey = usesSsh
+        ? (await this.sshKeys.getPrivateKeyForUser(userId)).privateKey
+        : undefined;
+      if (privateKey || proxy) {
+        networkHandle = withGitNetwork({
+          ...(privateKey ? { privateKey } : {}),
+          ...(proxy ? { proxy } : {}),
+        });
+      }
+    } catch (error) {
+      const message = (error as Error).message;
+      await this.recordGitScan(projectId, 'failed', message);
+      throw error;
     }
     const tempDir = mkdtempSync(join(tmpdir(), 'testmind-git-'));
     try {
@@ -205,17 +219,17 @@ export class SystemModelService {
         execFileSync('git', args, {
           timeout: 60_000,
           stdio: 'pipe',
-          ...(sshHandle ? { env: sshHandle.env } : {}),
+          ...(networkHandle ? { env: networkHandle.env } : {}),
         });
       } catch (error) {
         const detail = extractProcessError(error);
         await this.recordGitScan(projectId, 'failed', detail);
-        if (usesSsh && isGitNetworkError(detail)) {
+        if (isGitNetworkError(detail)) {
           const hostLabel = repoHostLabel(repoUrl);
           const resolution = await describeHostResolution(hostLabel);
           throw new AppError(
             'VALIDATION_ERROR',
-            `无法连接 Git 服务器${hostLabel ? `（${hostLabel}）` : ''}：这不是 SSH 公钥问题，请确认 TestMind 服务端所在网络可以访问该仓库地址与端口，且 DNS 解析 / 内网 VPN 路由正常${resolution ? `；${resolution}` : ''}。${detail}`,
+            `无法连接 Git 仓库${hostLabel ? `（${hostLabel}）` : ''}：${usesSsh ? '这不是 SSH 公钥问题，请确认' : '请确认'} TestMind 服务端所在网络可以访问该仓库地址与端口，DNS 解析 / 内网 VPN 路由正常，或在「设置 → 网络代理」中配置可用的网络代理${resolution ? `；${resolution}` : ''}。${detail}`,
             400,
           );
         }
@@ -278,7 +292,7 @@ export class SystemModelService {
       await this.recordGitScan(projectId, 'success');
       return saved;
     } finally {
-      sshHandle?.cleanup();
+      networkHandle?.cleanup();
       rmSync(tempDir, { recursive: true, force: true });
     }
   }

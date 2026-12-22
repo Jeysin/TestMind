@@ -1,5 +1,12 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { extractProcessError, isGitAuthError, isGitNetworkError } from './git-ssh';
+import {
+  buildGitProxyUrl,
+  extractProcessError,
+  isGitAuthError,
+  isGitNetworkError,
+  withGitNetwork,
+} from './git-ssh';
 
 describe('git ssh error helpers', () => {
   it('classifies connection timeout and DNS failures as network errors', () => {
@@ -24,5 +31,55 @@ describe('git ssh error helpers', () => {
       extractProcessError({ stderr: Buffer.from('fatal: repository not found'), message: 'cmd' }),
     ).toBe('fatal: repository not found');
     expect(extractProcessError({ message: 'Command failed' })).toBe('Command failed');
+  });
+
+  it('builds proxy URLs with escaped credentials and socks5h scheme', () => {
+    expect(buildGitProxyUrl({ protocol: 'http', host: 'proxy.local', port: 3128 })).toBe(
+      'http://proxy.local:3128',
+    );
+    expect(
+      buildGitProxyUrl({
+        protocol: 'http',
+        host: 'proxy.local',
+        port: 3128,
+        username: 'user@corp',
+        password: 'p:ss',
+      }),
+    ).toBe('http://user%40corp:p%3Ass@proxy.local:3128');
+    expect(
+      buildGitProxyUrl({
+        protocol: 'socks5',
+        host: 'socks-proxy.example',
+        port: 1080,
+        username: 'u',
+      }),
+    ).toBe('socks5h://u:@socks-proxy.example:1080');
+  });
+
+  it('applies proxy env vars and SSH ProxyCommand, then cleans the temp directory', () => {
+    const httpsHandle = withGitNetwork({
+      proxy: { protocol: 'http', host: 'proxy.example', port: 8080 },
+    });
+    expect(httpsHandle.env.HTTPS_PROXY).toBe('http://proxy.example:8080');
+    expect(httpsHandle.env.http_proxy).toBe('http://proxy.example:8080');
+    expect(httpsHandle.env.GIT_SSH_COMMAND).toBeUndefined();
+    httpsHandle.cleanup();
+
+    const sshHandle = withGitNetwork({
+      privateKey: '-----BEGIN OPENSSH PRIVATE KEY-----\ndummy\n-----END OPENSSH PRIVATE KEY-----',
+      proxy: {
+        protocol: 'socks5',
+        host: 'proxy.example',
+        port: 1080,
+        username: 'u',
+        password: 'p',
+      },
+    });
+    expect(sshHandle.env.GIT_SSH_COMMAND).toContain('ProxyCommand=');
+    expect(sshHandle.env.TESTMIND_GIT_PROXY_URL).toBe('socks5h://u:p@proxy.example:1080');
+    const scriptPath = /proxy-command\.cjs'/.exec(sshHandle.env.GIT_SSH_COMMAND ?? '')?.[0];
+    expect(scriptPath).toBeTruthy();
+    sshHandle.cleanup();
+    expect(existsSync(scriptPath?.replace("'", '') ?? '')).toBe(false);
   });
 });

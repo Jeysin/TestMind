@@ -290,3 +290,45 @@
     max-width: 100%;
   }
 }
+
+/* ---------- Overview mini stats ---------- */
+.overviewStats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 12px;
+  overflow: hidden;
+  border: 1px solid var(--tm-border-subtle);
+  border-radius: 12px;
+  background: var(--tm-surface-subtle);
+}
+
+.overviewStat {
+  min-width: 0;
+  padding: 10px 12px;
+}
+
+.overviewStat + .overviewStat {
+  border-left: 1px solid var(--tm-border-subtle);
+}
+
+.overviewStatLabel {
+  display: flex;
+  align-items: flex-end;
+  min-height: 30px;
+  overflow: hidden;
+  color: var(--tm-text-tertiary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.overviewStatValue {
+  margin-top: 4px;
+  color: var(--tm-text-primary);
+  font-size: 22px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}

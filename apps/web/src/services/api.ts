@@ -989,6 +989,37 @@ export const sshKeysApi = {
     }),
 };
 
+export type NetworkProxyProtocol = 'http' | 'socks5';
+
+export interface NetworkProxyConfig {
+  enabled: boolean;
+  protocol: NetworkProxyProtocol;
+  host: string;
+  port: number;
+  username: string;
+  hasPassword: boolean;
+  updatedAt: string | null;
+}
+
+export interface NetworkProxyUpdateInput {
+  enabled: boolean;
+  protocol: NetworkProxyProtocol;
+  host: string;
+  port: number;
+  username?: string;
+  password?: string;
+  clearPassword?: boolean;
+}
+
+export const networkProxyApi = {
+  get: () => apiRequest<NetworkProxyConfig>('/settings/network-proxy'),
+  update: (body: NetworkProxyUpdateInput) =>
+    apiRequest<NetworkProxyConfig>('/settings/network-proxy', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+};
+
 export const generationApi = {
   listTasks: (projectId: string) =>
     apiRequest<{ items: GenerationTask[] }>(`/projects/${projectId}/generation-tasks`),
