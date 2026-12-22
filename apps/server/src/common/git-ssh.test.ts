@@ -2,9 +2,11 @@ import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   buildGitProxyUrl,
+  cleanGitErrorDetail,
   extractProcessError,
   isGitAuthError,
   isGitNetworkError,
+  isGitTransientError,
   withGitNetwork,
 } from './git-ssh';
 
@@ -31,6 +33,25 @@ describe('git ssh error helpers', () => {
       extractProcessError({ stderr: Buffer.from('fatal: repository not found'), message: 'cmd' }),
     ).toBe('fatal: repository not found');
     expect(extractProcessError({ message: 'Command failed' })).toBe('Command failed');
+  });
+
+  it('classifies interrupted SSH transfers as retryable network errors and cleans noisy lines', () => {
+    const detail = [
+      "正克隆到 '/tmp/testmind-git-abc'...",
+      "Warning: Permanently added '[gitlab.example.com]:8022' (ED25519) to the list of known hosts.",
+      'Connection to gitlab.example.com closed by remote host.',
+      'client_loop: send disconnect: Broken pipe',
+      'fetch-pack: unexpected disconnect while reading sideband packet',
+      '致命错误：过早的文件结束符（EOF）',
+    ].join('\n');
+    expect(isGitNetworkError(detail)).toBe(true);
+    expect(isGitTransientError(detail)).toBe(true);
+    expect(isGitTransientError('Connection timed out')).toBe(false);
+    const cleaned = cleanGitErrorDetail(detail);
+    expect(cleaned).not.toContain('正克隆到');
+    expect(cleaned).not.toContain('Permanently added');
+    expect(cleaned).toContain('closed by remote host');
+    expect(cleaned).toContain('过早的文件结束符');
   });
 
   it('builds proxy URLs with escaped credentials and socks5h scheme', () => {

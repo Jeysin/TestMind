@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { Injectable } from '@nestjs/common';
@@ -14,9 +14,11 @@ import { uuidv7 } from '@testmind/shared';
 import { desc, eq, sql } from 'drizzle-orm';
 import { AppError, notFound, validationError } from '../../common/errors';
 import {
+  cleanGitErrorDetail,
   extractProcessError,
   isGitAuthError,
   isGitNetworkError,
+  isGitTransientError,
   withGitNetwork,
 } from '../../common/git-ssh';
 import { isSshRepoUrl, normalizeGitBranch, normalizeGitRepoUrl } from '../../common/git-url';
@@ -215,21 +217,38 @@ export class SystemModelService {
       const args = ['clone', '--depth', '1'];
       if (branch) args.push('--branch', branch);
       args.push(repoUrl, tempDir);
-      try {
-        execFileSync('git', args, {
-          timeout: 60_000,
-          stdio: 'pipe',
-          ...(networkHandle ? { env: networkHandle.env } : {}),
-        });
-      } catch (error) {
-        const detail = extractProcessError(error);
+      let cloneFailure: string | null = null;
+      const maxAttempts = 3;
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        rmSync(tempDir, { recursive: true, force: true });
+        mkdirSync(tempDir, { recursive: true });
+        try {
+          execFileSync('git', args, {
+            timeout: 60_000,
+            stdio: 'pipe',
+            ...(networkHandle ? { env: networkHandle.env } : {}),
+          });
+          cloneFailure = null;
+          break;
+        } catch (error) {
+          const detail = cleanGitErrorDetail(extractProcessError(error)) || '未知 Git 错误';
+          cloneFailure = detail;
+          if (attempt < maxAttempts && isGitTransientError(detail)) {
+            await new Promise((resolve) => setTimeout(resolve, attempt * 1200));
+            continue;
+          }
+          break;
+        }
+      }
+      if (cloneFailure) {
+        const detail = cloneFailure;
         await this.recordGitScan(projectId, 'failed', detail);
         if (isGitNetworkError(detail)) {
           const hostLabel = repoHostLabel(repoUrl);
           const resolution = await describeHostResolution(hostLabel);
           throw new AppError(
             'VALIDATION_ERROR',
-            `无法连接 Git 仓库${hostLabel ? `（${hostLabel}）` : ''}：${usesSsh ? '这不是 SSH 公钥问题，请确认' : '请确认'} TestMind 服务端所在网络可以访问该仓库地址与端口，DNS 解析 / 内网 VPN 路由正常，或在「设置 → 网络代理」中配置可用的网络代理${resolution ? `；${resolution}` : ''}。${detail}`,
+            `Git 仓库连接失败或中途中断${hostLabel ? `（${hostLabel}）` : ''}：${usesSsh ? '这不是 SSH 公钥问题，请确认' : '请确认'} TestMind 服务端所在网络可以访问该仓库地址与端口，DNS 解析 / 内网 VPN 路由正常，或在「设置 → 网络代理」中配置稳定可用的网络代理${resolution ? `；${resolution}` : ''}。${detail}`,
             400,
           );
         }

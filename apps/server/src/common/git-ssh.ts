@@ -21,7 +21,10 @@ function posixQuote(value: string): string {
 }
 
 const NETWORK_ERROR_PATTERN =
-  /Connection timed out|Connection refused|Network is unreachable|No route to host|Could not resolve hostname|Temporary failure in name resolution|Name or service not known|Connection reset|Operation timed out|ECONNREFUSED|ETIMEDOUT|ProxyCommand|proxy command/i;
+  /Connection timed out|Connection refused|Network is unreachable|No route to host|Could not resolve hostname|Temporary failure in name resolution|Name or service not known|Connection reset|Operation timed out|ECONNREFUSED|ETIMEDOUT|ProxyCommand|proxy command|closed by remote host|Broken pipe|unexpected disconnect|early EOF|过早的文件结束符|Connection closed by|kex_exchange_identification/i;
+
+const TRANSIENT_NETWORK_ERROR_PATTERN =
+  /closed by remote host|Broken pipe|unexpected disconnect|early EOF|过早的文件结束符|Connection reset|Connection closed by/i;
 
 const SSH_AUTH_ERROR_PATTERN =
   /Permission denied|publickey|Host key verification failed|Authentication failed|No more authentication methods/i;
@@ -29,6 +32,24 @@ const SSH_AUTH_ERROR_PATTERN =
 /** Whether a Git/SSH command failure is caused by network, proxy or DNS reachability. */
 export function isGitNetworkError(message: string): boolean {
   return NETWORK_ERROR_PATTERN.test(message);
+}
+
+/** Whether a failure looks like a transient connection drop that is safe to retry. */
+export function isGitTransientError(message: string): boolean {
+  return TRANSIENT_NETWORK_ERROR_PATTERN.test(message);
+}
+
+/** Remove noisy clone/known_hosts lines from Git stderr before surfacing it to users. */
+export function cleanGitErrorDetail(message: string): string {
+  return message
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(
+      (line) =>
+        line.length > 0 && !/^(正克隆到|Cloning into|Warning: Permanently added)/i.test(line),
+    )
+    .join('\n')
+    .slice(0, 800);
 }
 
 /** Whether a Git/SSH command failure is caused by SSH key or host authentication. */
