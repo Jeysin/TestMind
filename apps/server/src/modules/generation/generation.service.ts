@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   buildApiCasesMessages,
   buildBusinessFlowsMessages,
+  buildEndpointSchemasMessages,
   buildSystemContext,
   buildTestDataSetsMessages,
   buildTestPlanMessages,
@@ -59,7 +60,12 @@ type PlanRow = typeof testPlans.$inferSelect;
 type CaseRow = typeof testCases.$inferSelect;
 
 export type GenerationTaskType =
-  'test_plan' | 'api_cases' | 'test_suites' | 'test_data_sets' | 'business_flows';
+  | 'test_plan'
+  | 'api_cases'
+  | 'test_suites'
+  | 'test_data_sets'
+  | 'business_flows'
+  | 'endpoint_schemas';
 
 const SUPPORTED_TASK_TYPES: GenerationTaskType[] = [
   'test_plan',
@@ -67,6 +73,7 @@ const SUPPORTED_TASK_TYPES: GenerationTaskType[] = [
   'test_suites',
   'test_data_sets',
   'business_flows',
+  'endpoint_schemas',
 ];
 
 function normalizePrompt(value: unknown): string {
@@ -102,6 +109,64 @@ export interface CaseFilters {
 }
 
 const CHUNK_SIZE = 8;
+
+const SCHEMA_PARAM_LOCATIONS = new Set(['path', 'query', 'header', 'cookie']);
+
+function isJsonSchemaObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return ['type', 'properties', '$ref', 'items', 'enum', 'oneOf', 'anyOf', 'allOf'].some(
+    (key) => key in record,
+  );
+}
+
+function normalizeAiSchema(value: unknown): Record<string, unknown> | undefined {
+  if (!isJsonSchemaObject(value)) return undefined;
+  try {
+    if (JSON.stringify(value).length > 60_000) return undefined;
+  } catch {
+    return undefined;
+  }
+  return value;
+}
+
+function normalizeAiParameters(value: unknown): Array<Record<string, unknown>> {
+  if (!Array.isArray(value)) return [];
+  const result: Array<Record<string, unknown>> = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const record = item as Record<string, unknown>;
+    const name = typeof record.name === 'string' ? record.name.trim() : '';
+    const location = typeof record.in === 'string' ? record.in : 'query';
+    if (!name || !SCHEMA_PARAM_LOCATIONS.has(location)) continue;
+    const key = `${location}:${name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const schema = isJsonSchemaObject(record.schema) ? record.schema : { type: 'string' };
+    result.push({
+      name,
+      in: location,
+      ...(typeof record.required === 'boolean' ? { required: record.required } : {}),
+      schema,
+    });
+    if (result.length >= 100) break;
+  }
+  return result;
+}
+
+function endpointNeedsSchemaCompletion(endpoint: {
+  method: string;
+  parameters: unknown[];
+  requestSchema: unknown;
+  responseSchema: unknown;
+}): boolean {
+  const method = endpoint.method.toUpperCase();
+  if (!endpoint.responseSchema) return true;
+  if (!Array.isArray(endpoint.parameters) || endpoint.parameters.length === 0) return true;
+  if (['POST', 'PUT', 'PATCH'].includes(method) && !endpoint.requestSchema) return true;
+  return false;
+}
 
 function normalizeRawCase(raw: unknown, index: number): GeneratedApiCase {
   const record = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -480,7 +545,10 @@ export class GenerationService {
     try {
       const modelDetail = await this.systemModel.getLatest(task.projectId);
       const requiresModel =
-        task.type === 'test_plan' || task.type === 'api_cases' || task.type === 'business_flows';
+        task.type === 'test_plan' ||
+        task.type === 'api_cases' ||
+        task.type === 'business_flows' ||
+        task.type === 'endpoint_schemas';
       if (requiresModel && !modelDetail) {
         throw new Error(
           'No system model found. Scan a Git repository, import an OpenAPI document or add endpoints manually first.',
@@ -498,6 +566,8 @@ export class GenerationService {
         await this.runTestDataSetsTask(task, modelDetail);
       } else if (task.type === 'business_flows' && modelDetail) {
         await this.runBusinessFlowsTask(task, modelDetail);
+      } else if (task.type === 'endpoint_schemas' && modelDetail) {
+        await this.runEndpointSchemasTask(task, modelDetail);
       } else {
         throw new Error(`Unsupported task type: ${task.type}`);
       }
@@ -864,9 +934,9 @@ export class GenerationService {
           riskLevel: endpoint.riskLevel,
           requiresAuth: endpoint.requiresAuth,
         })),
-        sourceFiles: (modelDetail.sourceContext ?? []).map((file) => ({
+        sourceFiles: (modelDetail.sourceContext ?? []).slice(0, 24).map((file) => ({
           path: file.path,
-          content: file.content,
+          content: file.content.length > 8000 ? file.content.slice(0, 8000) : file.content,
         })),
         existingFlows: modelDetail.flows.map((flow) => flow.name),
         ...(prompt ? { prompt } : {}),
@@ -941,6 +1011,189 @@ export class GenerationService {
         provider: ai.provider,
         model: ai.model,
         promptVersion,
+      },
+      finishedAt: new Date(),
+    });
+  }
+
+  private async runEndpointSchemasTask(task: TaskRow, modelDetail: SystemModelDetail) {
+    const endpointRows = modelDetail.endpoints;
+    if (endpointRows.length === 0) {
+      throw new Error('当前项目还没有接口，请先扫描 Git 仓库、导入 OpenAPI 或手工新建接口');
+    }
+    const targets = endpointRows
+      .filter((endpoint) =>
+        endpointNeedsSchemaCompletion({
+          method: endpoint.method,
+          parameters: endpoint.parameters as unknown[],
+          requestSchema: endpoint.requestSchema,
+          responseSchema: endpoint.responseSchema,
+        }),
+      )
+      .slice(0, 60);
+    if (targets.length === 0) {
+      await this.finishTask(task.id, {
+        status: 'succeeded',
+        stage: 'completed',
+        progress: 100,
+        result: {
+          updatedCount: 0,
+          message: '当前接口均已包含请求参数与请求/响应模型，无需 AI 补全',
+        },
+        finishedAt: new Date(),
+      });
+      return;
+    }
+
+    const prompt = normalizePrompt(task.input.prompt);
+    await this.patchTask(task.id, { stage: 'loading_source_context', progress: 15 });
+    const ai = await this.ai.createGateway(task.projectId, task.id);
+    if (ai.isFixture || !ai.gateway) {
+      throw new Error(
+        '当前项目未配置可用的 AI 模型，请先在项目设置中关联模型配置后再使用 AI 补全接口模型',
+      );
+    }
+    await this.patchTask(task.id, { stage: 'generating_endpoint_schemas', progress: 30 });
+
+    const targetKeys = new Set(targets.map((row) => `${row.method.toUpperCase()} ${row.path}`));
+    const sourceFiles: Array<{ path: string; content: string }> = [];
+    let contextChars = 0;
+    for (const file of modelDetail.sourceContext ?? []) {
+      if (sourceFiles.length >= 32 || contextChars >= 120_000) break;
+      const remaining = 120_000 - contextChars;
+      const content = file.content.length > 12_000 ? file.content.slice(0, 12_000) : file.content;
+      const clipped = content.length > remaining ? content.slice(0, remaining) : content;
+      if (!clipped) continue;
+      sourceFiles.push({ path: file.path, content: clipped });
+      contextChars += clipped.length;
+    }
+
+    const messages = buildEndpointSchemasMessages({
+      endpoints: targets.map((endpoint) => ({
+        method: endpoint.method,
+        path: endpoint.path,
+        summary: endpoint.summary,
+        tags: endpoint.tags,
+        parameters: endpoint.parameters,
+        requestContentType: endpoint.requestContentType,
+        requestSchema: endpoint.requestSchema,
+        responseSchema: endpoint.responseSchema,
+        successCode: endpoint.successCode,
+        requiresAuth: endpoint.requiresAuth,
+        analysis: endpoint.analysis,
+      })),
+      sourceFiles,
+      ...(prompt ? { prompt } : {}),
+    });
+    const response = await ai.gateway.completeJson<{ endpoints?: unknown[] }>({
+      messages,
+      purpose: 'endpoint_schemas',
+      temperature: 0.1,
+    });
+    if (await this.isCancelled(task.id)) return;
+
+    const raw = Array.isArray(response.data?.endpoints) ? response.data.endpoints : [];
+    const updates = new Map<
+      string,
+      {
+        method: string;
+        path: string;
+        parameters?: unknown[];
+        requestContentType?: string | null;
+        requestSchema?: unknown;
+        responseSchema?: unknown;
+        successCode?: number;
+        requiresAuth?: boolean;
+        summary?: string;
+      }
+    >();
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const record = item as Record<string, unknown>;
+      if (typeof record.method !== 'string' || typeof record.path !== 'string') continue;
+      const key = `${record.method.toUpperCase()} ${record.path}`;
+      if (!targetKeys.has(key)) continue;
+      const update: {
+        method: string;
+        path: string;
+        parameters?: unknown[];
+        requestContentType?: string | null;
+        requestSchema?: unknown;
+        responseSchema?: unknown;
+        successCode?: number;
+        requiresAuth?: boolean;
+        summary?: string;
+      } = { method: record.method.toUpperCase(), path: record.path };
+      let hasChange = false;
+      const parameters = normalizeAiParameters(record.parameters);
+      if (parameters.length > 0) {
+        update.parameters = parameters;
+        hasChange = true;
+      }
+      const requestSchema = normalizeAiSchema(record.requestSchema);
+      if (requestSchema) {
+        update.requestSchema = requestSchema;
+        update.requestContentType =
+          typeof record.requestContentType === 'string' && record.requestContentType.trim()
+            ? record.requestContentType.trim().slice(0, 100)
+            : 'application/json';
+        hasChange = true;
+      }
+      const responseSchema = normalizeAiSchema(record.responseSchema);
+      if (responseSchema) {
+        update.responseSchema = responseSchema;
+        hasChange = true;
+      }
+      if (
+        typeof record.successCode === 'number' &&
+        Number.isInteger(record.successCode) &&
+        record.successCode >= 100 &&
+        record.successCode <= 599
+      ) {
+        update.successCode = record.successCode;
+        hasChange = true;
+      }
+      if (typeof record.requiresAuth === 'boolean') {
+        update.requiresAuth = record.requiresAuth;
+        hasChange = true;
+      }
+      if (typeof record.summary === 'string' && record.summary.trim()) {
+        update.summary = record.summary.trim().slice(0, 1000);
+        hasChange = true;
+      }
+      if (hasChange) updates.set(key, update);
+    }
+    if (updates.size === 0) {
+      throw new Error('AI 未生成有效的接口模型，请补充提示词后重试');
+    }
+
+    await this.patchTask(task.id, { stage: 'saving_endpoint_schemas', progress: 80 });
+    const saved = await this.systemModel.applyEndpointSchemaUpdates(
+      task.projectId,
+      task.createdBy,
+      {
+        updates: [...updates.values()],
+        sourceRef: `ai-schemas@model-v${modelDetail.version}`,
+      },
+    );
+    if (await this.isCancelled(task.id)) return;
+    await this.finishTask(task.id, {
+      status: 'succeeded',
+      stage: 'completed',
+      progress: 100,
+      provider: ai.provider,
+      model: ai.model,
+      promptVersion: PROMPT_VERSIONS.endpointSchemas,
+      result: {
+        targetCount: targets.length,
+        generatedCount: updates.size,
+        updatedCount: saved.updatedCount,
+        modelId: saved.model.id,
+        modelVersion: saved.model.version,
+        endpointRefs: [...updates.keys()].slice(0, 60),
+        provider: ai.provider,
+        model: ai.model,
+        promptVersion: PROMPT_VERSIONS.endpointSchemas,
       },
       finishedAt: new Date(),
     });

@@ -396,6 +396,16 @@ export const auditApi = {
     apiRequest<Paginated<AuditLog>>(`/projects/${projectId}/audit-logs?page=1&pageSize=100`),
 };
 
+export interface EndpointAnalysisMeta {
+  source?: 'openapi' | 'annotation' | 'ast' | 'ai' | 'manual' | 'none';
+  confidence?: 'declared' | 'inferred' | 'unknown';
+  analyzer?: string;
+  sourceFile?: string;
+  sourceLine?: number;
+  notes?: string[];
+  aiAssisted?: boolean;
+}
+
 export interface SystemEndpoint {
   id: string;
   modelId: string;
@@ -404,9 +414,18 @@ export interface SystemEndpoint {
   operationId: string | null;
   summary: string | null;
   tags: string[];
-  parameters: unknown[];
+  parameters: Array<{
+    name?: string;
+    in?: string;
+    required?: boolean;
+    schema?: unknown;
+    description?: string;
+    [key: string]: unknown;
+  }>;
   requestSchema: unknown;
   responseSchema: unknown;
+  requestContentType?: string | null;
+  analysis?: EndpointAnalysisMeta;
   successCode: number;
   requiresAuth: boolean;
   riskLevel: 'high' | 'medium' | 'low';
@@ -863,7 +882,13 @@ export interface DefectRegressionResult {
 export interface GenerationTask {
   id: string;
   projectId: string;
-  type: 'test_plan' | 'api_cases' | 'test_suites' | 'test_data_sets' | 'business_flows';
+  type:
+    | 'test_plan'
+    | 'api_cases'
+    | 'test_suites'
+    | 'test_data_sets'
+    | 'business_flows'
+    | 'endpoint_schemas';
   status: 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   progress: number;
   stage: string;

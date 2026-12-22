@@ -10,6 +10,7 @@ export const PROMPT_VERSIONS = {
   testSuites: 'v1',
   testDataSets: 'v1',
   businessFlows: 'v1',
+  endpointSchemas: 'v1',
   updateProposal: 'v1',
   perfScenario: 'v1',
   perfInterpretation: 'v1',
@@ -172,6 +173,47 @@ Rules:
 - Prefer 2-8 cohesive business flows covering the most important user journeys; skip purely technical or health-check endpoints.
 - Use the source code to understand domain relationships between endpoints, but never invent endpoints that are not in the provided endpoint list.
 - Set riskLevel high for money/payment/order/auth/permission related flows, medium for core CRUD journeys, low for auxiliary flows.
+- ${USER_PROMPT_RULE}
+- ${PROMPT_SAFETY_GUARD}
+- Do not include markdown fences.`;
+  const user = JSON.stringify(input, null, 2);
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
+export function buildEndpointSchemasMessages(input: {
+  endpoints: Array<Record<string, unknown>>;
+  sourceFiles?: Array<{ path: string; content: string }>;
+  prompt?: string;
+}): ChatMessage[] {
+  const system = `You are a senior API schema analyst. Infer request parameters, request body schema and response schema for API endpoints using the endpoint metadata and repository source code.
+Return JSON only with this shape:
+{
+  "endpoints": [
+    {
+      "method": "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS",
+      "path": "/path/{id}",
+      "parameters": [
+        { "name": string, "in": "path|query|header|cookie", "required": boolean, "schema": JSONSchema }
+      ],
+      "requestContentType": string,
+      "requestSchema": JSONSchema,
+      "responseSchema": JSONSchema,
+      "successCode": number,
+      "requiresAuth": boolean,
+      "summary": string
+    }
+  ]
+}
+Rules:
+- Only return endpoints from the provided endpoint list; match method and path exactly (same case).
+- JSONSchema must be valid JSON Schema object syntax using type/properties/required/items/enum/format/nullable/description.
+- Derive fields from the actual handler code, DTO/struct/model definitions and annotations in sourceFiles. Never invent fields that are not evidenced by code.
+- If request body or response schema cannot be determined from the available code, omit that field rather than making it up.
+- Include path parameters for every "{name}" placeholder; include query/header/cookie parameters only when evidenced.
+- For requestContentType use application/json unless code indicates multipart/form-data or application/x-www-form-urlencoded.
 - ${USER_PROMPT_RULE}
 - ${PROMPT_SAFETY_GUARD}
 - Do not include markdown fences.`;

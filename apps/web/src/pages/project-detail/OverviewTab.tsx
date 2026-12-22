@@ -648,6 +648,7 @@ export function OverviewTab({
                       test_suites: '测试套件',
                       test_data_sets: '测试数据',
                       business_flows: '业务流',
+                      endpoint_schemas: '接口模型补全',
                     }) as Record<string, string>
                   )[value] ?? value,
               },
@@ -694,6 +695,12 @@ export function OverviewTab({
                   }
                   if (record.type === 'business_flows' && record.status === 'succeeded') {
                     return `分析并生成 ${result.savedCount ?? 0} 条业务流（模型 v${result.modelVersion ?? '-'}）`;
+                  }
+                  if (record.type === 'endpoint_schemas' && record.status === 'succeeded') {
+                    const updated = Number(result.updatedCount ?? 0);
+                    return updated > 0
+                      ? `补全 ${updated} 个接口的请求参数 / 数据模型（模型 v${result.modelVersion ?? '-'}）`
+                      : String(result.message ?? '接口模型已完整');
                   }
                   return '-';
                 },

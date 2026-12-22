@@ -232,6 +232,8 @@ export const apiEndpoints = pgTable(
     parameters: jsonb('parameters').$type<unknown[]>().notNull().default([]),
     requestSchema: jsonb('request_schema').$type<unknown>(),
     responseSchema: jsonb('response_schema').$type<unknown>(),
+    requestContentType: text('request_content_type'),
+    analysis: jsonb('analysis').$type<Record<string, unknown>>().notNull().default({}),
     successCode: integer('success_code').notNull().default(200),
     requiresAuth: boolean('requires_auth').notNull().default(false),
     riskLevel: text('risk_level').notNull().default('low'),

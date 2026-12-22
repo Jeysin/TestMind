@@ -45,6 +45,55 @@ interface EndpointFormValues {
   riskLevel: 'high' | 'medium' | 'low';
 }
 
+function endpointSourceLabel(source?: string): string {
+  switch (source) {
+    case 'openapi':
+      return 'OpenAPI 规范';
+    case 'annotation':
+      return '代码注解';
+    case 'ast':
+      return 'AST / DTO 分析';
+    case 'ai':
+      return 'AI 补全';
+    case 'manual':
+      return '手工维护';
+    case 'none':
+      return '仅路由扫描';
+    default:
+      return '未知';
+  }
+}
+
+function endpointSourceColor(source?: string): string {
+  switch (source) {
+    case 'openapi':
+      return 'blue';
+    case 'annotation':
+      return 'cyan';
+    case 'ast':
+      return 'geekblue';
+    case 'ai':
+      return 'purple';
+    case 'manual':
+      return 'green';
+    default:
+      return 'default';
+  }
+}
+
+function endpointConfidenceLabel(confidence?: string): string {
+  switch (confidence) {
+    case 'declared':
+      return '已声明';
+    case 'inferred':
+      return '推断';
+    case 'unknown':
+      return '未知';
+    default:
+      return '未知';
+  }
+}
+
 function pretty(value: unknown): string {
   if (value === undefined || value === null) return '-';
   try {
@@ -177,6 +226,19 @@ export function EndpointsTab({
               </Button>
             )}
             <SystemModelActions projectId={projectId} role={role} size="small" />
+            <AiGenerateButton
+              label="AI 补全接口模型"
+              title="AI 补全请求参数与数据模型"
+              description="AI 将结合接口列表与 Git 扫描保存的源码上下文，为缺少参数、请求体或响应模型的接口推断 JSON Schema；推断结果会标记来源并保存为新的模型版本。"
+              placeholder="例如：优先补全订单相关接口的请求与响应字段，金额字段使用 number 类型"
+              size="small"
+              buttonType="default"
+              disabled={!canEdit || !model || (model.endpoints?.length ?? 0) === 0 || hasActiveTask}
+              loading={createTask.isPending}
+              onGenerate={(prompt) =>
+                createTask.mutate({ type: 'endpoint_schemas', ...(prompt ? { prompt } : {}) })
+              }
+            />
             <AiGenerateButton
               label="AI 生成接口用例"
               title="AI 生成接口用例"
@@ -348,6 +410,27 @@ export function EndpointsTab({
               <Descriptions.Item label="标签" span={2}>
                 {detail.tags && detail.tags.length > 0 ? detail.tags.join('、') : '-'}
               </Descriptions.Item>
+              <Descriptions.Item label="模型来源" span={2}>
+                <Space wrap size={6}>
+                  <Tag color={endpointSourceColor(detail.analysis?.source)}>
+                    {endpointSourceLabel(detail.analysis?.source)}
+                  </Tag>
+                  <Tag color={detail.analysis?.confidence === 'declared' ? 'green' : 'orange'}>
+                    {endpointConfidenceLabel(detail.analysis?.confidence)}
+                  </Tag>
+                  {detail.analysis?.aiAssisted && <Tag color="purple">AI 辅助补全</Tag>}
+                  {detail.analysis?.sourceFile && (
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {detail.analysis.sourceFile}
+                    </Typography.Text>
+                  )}
+                </Space>
+                {detail.analysis?.notes && detail.analysis.notes.length > 0 && (
+                  <div style={{ marginTop: 6, fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
+                    {detail.analysis.notes.join('；')}
+                  </div>
+                )}
+              </Descriptions.Item>
             </Descriptions>
 
             <Card size="small" title="请求参数（Parameters）" style={{ marginBottom: 12 }}>
@@ -360,13 +443,28 @@ export function EndpointsTab({
               )}
             </Card>
 
-            <Card size="small" title="请求数据模型（Request Schema）" style={{ marginBottom: 12 }}>
+            <Card
+              size="small"
+              title={
+                <span>
+                  请求数据模型（Request Schema）
+                  {detail.requestContentType ? (
+                    <Tag style={{ marginLeft: 8 }}>{detail.requestContentType}</Tag>
+                  ) : null}
+                </span>
+              }
+              style={{ marginBottom: 12 }}
+            >
               {detail.requestSchema ? (
                 <pre style={{ margin: 0, maxHeight: 320, overflow: 'auto' }}>
                   {pretty(detail.requestSchema)}
                 </pre>
               ) : (
-                <Typography.Text type="secondary">未定义请求数据模型</Typography.Text>
+                <Typography.Text type="secondary">
+                  {detail.method === 'GET'
+                    ? '未定义请求数据模型（GET 接口通常无请求体）'
+                    : '未定义请求数据模型，可点击「AI 补全接口模型」尝试推断'}
+                </Typography.Text>
               )}
             </Card>
 
@@ -376,7 +474,9 @@ export function EndpointsTab({
                   {pretty(detail.responseSchema)}
                 </pre>
               ) : (
-                <Typography.Text type="secondary">未定义响应数据模型</Typography.Text>
+                <Typography.Text type="secondary">
+                  未定义响应数据模型，可点击「AI 补全接口模型」尝试推断
+                </Typography.Text>
               )}
             </Card>
           </div>

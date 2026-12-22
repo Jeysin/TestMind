@@ -27,12 +27,8 @@ import { DbService } from '../../db/db.service';
 import { apiEndpoints, businessFlows, projects, systemModels } from '../../db/schema';
 import { NetworkProxyService } from '../network-proxy/network-proxy.service';
 import { SshKeysService } from '../ssh-keys/ssh-keys.service';
-import {
-  isRouteSourceFile,
-  parseRoutesFromFiles,
-  type RepoFile,
-  selectSourceContextFiles,
-} from './git-parser';
+import { isRouteSourceFile, type RepoFile, selectAnalysisContextFiles } from './git-parser';
+import { analyzeRepository, isOpenApiSpecFile } from './schema-analyzer';
 
 function repoHostLabel(repoUrl: string): string {
   try {
@@ -278,14 +274,15 @@ export class SystemModelService {
       }
 
       const files = this.readRepoFiles(tempDir);
-      const endpoints = parseRoutesFromFiles(files);
+      const analysis = analyzeRepository(files);
+      const endpoints = analysis.endpoints;
       if (endpoints.length === 0) {
         const message =
           '未在仓库中识别到接口路由。当前支持 Java Spring / JAX-RS、Python FastAPI/Flask/Django、Go Gin/Echo/Fiber/Chi、Rust Actix/Axum/Rocket、C/C++ 主流框架以及 JS/TS Express/Fastify/NestJS';
         await this.recordGitScan(projectId, 'failed', message);
         throw new AppError('VALIDATION_ERROR', message, 400);
       }
-      const sourceContext = selectSourceContextFiles(files);
+      const sourceContext = selectAnalysisContextFiles(files);
       const riskProfile: RiskProfile = { high: 0, medium: 0, low: 0 };
       for (const endpoint of endpoints) riskProfile[endpoint.riskLevel] += 1;
       const repoName =
@@ -294,7 +291,12 @@ export class SystemModelService {
           .filter(Boolean)
           .pop()
           ?.replace(/\.git$/, '') ?? 'repository';
-      const summary = `${repoName}（${branch ?? 'default'}@${commit}）：${endpoints.length} 个接口（高风险 ${riskProfile.high}，中风险 ${riskProfile.medium}，低风险 ${riskProfile.low}），业务流可通过 AI 生成`;
+      const specNote =
+        analysis.openapiSpecFiles.length > 0
+          ? `，识别到 OpenAPI/Swagger：${analysis.openapiSpecFiles.slice(0, 2).join('、')}`
+          : '';
+      const schemaNote = `请求模型 ${analysis.stats.withRequestSchema}/${analysis.stats.total}，响应模型 ${analysis.stats.withResponseSchema}/${analysis.stats.total}`;
+      const summary = `${repoName}（${branch ?? 'default'}@${commit}）：${endpoints.length} 个接口（高风险 ${riskProfile.high}，中风险 ${riskProfile.medium}，低风险 ${riskProfile.low}；${schemaNote}${specNote}），业务流可通过 AI 生成`;
 
       const saved = await this.saveModel(projectId, userId, {
         title: repoName,
@@ -303,7 +305,7 @@ export class SystemModelService {
         sourceType: 'git',
         sourceRef: `${repoUrl}#${branch ?? 'default'}@${commit}`,
         riskProfile,
-        schemas: {},
+        schemas: analysis.schemas,
         sourceContext,
         endpoints,
         flows: [],
@@ -352,6 +354,8 @@ export class SystemModelService {
         parameters: endpoint.parameters as NormalizedEndpoint['parameters'],
         requestSchema: endpoint.requestSchema as NormalizedEndpoint['requestSchema'],
         responseSchema: endpoint.responseSchema as NormalizedEndpoint['responseSchema'],
+        requestContentType: endpoint.requestContentType ?? undefined,
+        analysis: (endpoint.analysis ?? undefined) as NormalizedEndpoint['analysis'],
         successCode: endpoint.successCode,
         requiresAuth: endpoint.requiresAuth,
         riskLevel: endpoint.riskLevel as NormalizedEndpoint['riskLevel'],
@@ -359,6 +363,146 @@ export class SystemModelService {
       })),
       flows: input.flows,
     });
+  }
+
+  async applyEndpointSchemaUpdates(
+    projectId: string,
+    userId: string | null,
+    input: {
+      updates: Array<{
+        method: string;
+        path: string;
+        parameters?: unknown[];
+        requestContentType?: string | null;
+        requestSchema?: unknown;
+        responseSchema?: unknown;
+        successCode?: number;
+        requiresAuth?: boolean;
+        summary?: string;
+      }>;
+      sourceRef?: string;
+    },
+  ): Promise<{ model: SystemModelDetail; updatedCount: number }> {
+    const latest = await this.getLatest(projectId);
+    if (!latest) {
+      throw validationError(undefined, '请先扫描 Git 仓库、导入 OpenAPI 或手工创建接口');
+    }
+    const updateMap = new Map(
+      input.updates.map((update) => [`${update.method.toUpperCase()} ${update.path}`, update]),
+    );
+    let updatedCount = 0;
+    const endpoints = latest.endpoints.map((row) => {
+      const base: NormalizedEndpoint = {
+        method: row.method as NormalizedEndpoint['method'],
+        path: row.path,
+        operationId: row.operationId ?? undefined,
+        summary: row.summary ?? undefined,
+        tags: row.tags,
+        parameters: (row.parameters ?? []) as NormalizedEndpoint['parameters'],
+        requestSchema: row.requestSchema ?? undefined,
+        responseSchema: row.responseSchema ?? undefined,
+        requestContentType: row.requestContentType ?? undefined,
+        analysis: (row.analysis ?? {}) as NormalizedEndpoint['analysis'],
+        successCode: row.successCode,
+        requiresAuth: row.requiresAuth,
+        riskLevel: row.riskLevel as NormalizedEndpoint['riskLevel'],
+        source: (row.source ?? 'git') as NormalizedEndpoint['source'],
+      };
+      const update = updateMap.get(`${base.method} ${base.path}`);
+      if (!update) return base;
+
+      let changed = false;
+      const next: NormalizedEndpoint = { ...base };
+      if (Array.isArray(update.parameters) && update.parameters.length > 0) {
+        const merged = new Map(
+          base.parameters.map((parameter) => [`${parameter.in}:${parameter.name}`, parameter]),
+        );
+        for (const raw of update.parameters) {
+          if (!raw || typeof raw !== 'object') continue;
+          const param = raw as Record<string, unknown>;
+          if (typeof param.name !== 'string' || !param.name.trim()) continue;
+          const location = typeof param.in === 'string' ? param.in : 'query';
+          const key = `${location}:${param.name}`;
+          const existing = merged.get(key);
+          merged.set(key, {
+            ...(existing ?? {}),
+            name: param.name,
+            in: location,
+            ...(typeof param.required === 'boolean' ? { required: param.required } : {}),
+            ...(param.schema !== undefined
+              ? { schema: param.schema }
+              : existing?.schema
+                ? { schema: existing.schema }
+                : { schema: { type: 'string' } }),
+          });
+        }
+        next.parameters = [...merged.values()];
+        changed = true;
+      }
+      if (update.requestContentType !== undefined) {
+        next.requestContentType = update.requestContentType ?? undefined;
+        changed = true;
+      }
+      if (update.requestSchema !== undefined) {
+        next.requestSchema = update.requestSchema;
+        changed = true;
+      }
+      if (update.responseSchema !== undefined) {
+        next.responseSchema = update.responseSchema;
+        changed = true;
+      }
+      if (update.successCode !== undefined) {
+        next.successCode = update.successCode;
+        changed = true;
+      }
+      if (update.requiresAuth !== undefined) {
+        next.requiresAuth = update.requiresAuth;
+        changed = true;
+      }
+      if (update.summary && (!base.summary || base.summary === `${base.method} ${base.path}`)) {
+        next.summary = update.summary;
+        changed = true;
+      }
+      if (!changed) return base;
+      updatedCount += 1;
+      const notes = [...(base.analysis?.notes ?? [])];
+      if (!notes.includes('由 AI 结合接口信息与源码补全')) {
+        notes.push('由 AI 结合接口信息与源码补全');
+      }
+      next.analysis = {
+        ...(base.analysis ?? {}),
+        ...(!base.analysis?.source || base.analysis.source === 'none'
+          ? { source: 'ai' as const }
+          : {}),
+        confidence: base.analysis?.confidence === 'declared' ? 'declared' : 'inferred',
+        aiAssisted: true,
+        notes,
+      };
+      return next;
+    });
+
+    if (updatedCount === 0) {
+      return { model: latest, updatedCount: 0 };
+    }
+    const saved = await this.saveModel(projectId, userId, {
+      title: latest.title,
+      apiVersion: latest.apiVersion,
+      summary: `${latest.title}：AI 补全了 ${updatedCount} 个接口的请求参数 / 数据模型`,
+      sourceType: 'ai',
+      sourceRef: input.sourceRef ?? `ai-schemas@model-v${latest.version}`,
+      riskProfile: latest.riskProfile,
+      schemas: latest.schemas,
+      sourceContext: latest.sourceContext,
+      rawSpec: latest.rawSpec,
+      endpoints,
+      flows: latest.flows.map((flow) => ({
+        name: flow.name,
+        description: flow.description,
+        endpointRefs: flow.endpointRefs,
+        riskLevel: flow.riskLevel as NormalizedFlow['riskLevel'],
+      })),
+    });
+    return { model: saved, updatedCount };
   }
 
   // ---------- Manual endpoint / flow maintenance ----------
@@ -436,6 +580,8 @@ export class SystemModelService {
         parameters: input.parameters ?? [],
         requestSchema: input.requestSchema ?? null,
         responseSchema: input.responseSchema ?? null,
+        requestContentType: null,
+        analysis: { source: 'manual', confidence: 'declared', analyzer: 'manual' },
         successCode: input.successCode ?? 200,
         requiresAuth: input.requiresAuth ?? false,
         riskLevel: input.riskLevel ?? 'low',
@@ -501,6 +647,17 @@ export class SystemModelService {
         ...(input.parameters !== undefined ? { parameters: input.parameters } : {}),
         ...(input.requestSchema !== undefined ? { requestSchema: input.requestSchema } : {}),
         ...(input.responseSchema !== undefined ? { responseSchema: input.responseSchema } : {}),
+        ...(input.requestSchema !== undefined ||
+        input.responseSchema !== undefined ||
+        input.parameters !== undefined
+          ? {
+              analysis: {
+                source: 'manual',
+                confidence: 'declared',
+                analyzer: 'manual',
+              },
+            }
+          : {}),
         ...(input.successCode !== undefined ? { successCode: input.successCode } : {}),
         ...(input.requiresAuth !== undefined ? { requiresAuth: input.requiresAuth } : {}),
         ...(input.riskLevel !== undefined ? { riskLevel: input.riskLevel } : {}),
@@ -588,8 +745,11 @@ export class SystemModelService {
 
   private readRepoFiles(root: string): RepoFile[] {
     const files: RepoFile[] = [];
+    const maxFiles = 700;
+    const maxSpecFiles = 20;
+    let specCount = 0;
     const walk = (dir: string) => {
-      if (files.length >= 300) return;
+      if (files.length >= maxFiles) return;
       for (const entry of readdirSync(dir)) {
         if (IGNORED_DIRS.has(entry)) continue;
         const fullPath = join(dir, entry);
@@ -601,13 +761,22 @@ export class SystemModelService {
         }
         if (stats.isDirectory()) {
           walk(fullPath);
-        } else if (stats.isFile() && isRouteSourceFile(entry) && stats.size <= 200_000) {
-          files.push({
-            path: relative(root, fullPath).replace(/\\/g, '/'),
-            content: readFileSync(fullPath, 'utf8'),
-          });
+        } else if (
+          stats.isFile() &&
+          stats.size <= 300_000 &&
+          (isRouteSourceFile(entry) || /\.(ya?ml|json)$/i.test(entry))
+        ) {
+          const relPath = relative(root, fullPath).replace(/\\/g, '/');
+          const content = readFileSync(fullPath, 'utf8');
+          if (!isRouteSourceFile(entry)) {
+            if (specCount >= maxSpecFiles || !isOpenApiSpecFile({ path: relPath, content })) {
+              continue;
+            }
+            specCount += 1;
+          }
+          files.push({ path: relPath, content });
         }
-        if (files.length >= 300) return;
+        if (files.length >= maxFiles) return;
       }
     };
     walk(root);
@@ -651,6 +820,8 @@ export class SystemModelService {
             parameters: endpoint.parameters as unknown[],
             requestSchema: endpoint.requestSchema ?? null,
             responseSchema: endpoint.responseSchema ?? null,
+            requestContentType: endpoint.requestContentType ?? null,
+            analysis: (endpoint.analysis ?? {}) as Record<string, unknown>,
             successCode: endpoint.successCode,
             requiresAuth: endpoint.requiresAuth,
             riskLevel: endpoint.riskLevel,

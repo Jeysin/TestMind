@@ -10,6 +10,16 @@ export interface NormalizedParameter {
   schema?: unknown;
 }
 
+export interface EndpointAnalysis {
+  source?: 'openapi' | 'annotation' | 'ast' | 'ai' | 'manual' | 'none';
+  confidence?: 'declared' | 'inferred' | 'unknown';
+  analyzer?: string;
+  sourceFile?: string;
+  sourceLine?: number;
+  notes?: string[];
+  aiAssisted?: boolean;
+}
+
 export interface NormalizedEndpoint {
   method: HttpMethod;
   path: string;
@@ -19,6 +29,8 @@ export interface NormalizedEndpoint {
   parameters: NormalizedParameter[];
   requestSchema?: unknown;
   responseSchema?: unknown;
+  requestContentType?: string;
+  analysis?: EndpointAnalysis;
   successCode: number;
   requiresAuth: boolean;
   source: 'openapi' | 'git';
@@ -116,6 +128,18 @@ function extractRequestSchema(
   );
 }
 
+function requestBodyContentType(
+  isSwagger2: boolean,
+  operation: Record<string, unknown>,
+): string | undefined {
+  if (isSwagger2) return undefined;
+  const requestBody = operation.requestBody as { content?: Record<string, unknown> } | undefined;
+  const content = requestBody?.content ?? {};
+  const keys = Object.keys(content);
+  if (keys.includes('application/json')) return 'application/json';
+  return keys[0];
+}
+
 export function parseOpenApiDocument(input: string | Record<string, unknown>): ParsedSystemModel {
   const doc = (typeof input === 'string' ? YAML.parse(input) : input) as Record<string, unknown>;
   if (!doc || typeof doc !== 'object') {
@@ -185,6 +209,14 @@ export function parseOpenApiDocument(input: string | Record<string, unknown>): P
         })),
         requestSchema,
         responseSchema,
+        requestContentType:
+          requestBodyContentType(isSwagger2, operation) ??
+          (requestSchema ? 'application/json' : undefined),
+        analysis: {
+          source: 'openapi',
+          confidence: 'declared',
+          analyzer: 'openapi',
+        },
         successCode,
         requiresAuth: security.length > 0,
         source: 'openapi',

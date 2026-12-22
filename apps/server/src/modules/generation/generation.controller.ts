@@ -23,7 +23,14 @@ import { parseInput } from '../../common/validation';
 import { GenerationService } from './generation.service';
 
 const createTaskSchema = z.object({
-  type: z.enum(['test_plan', 'api_cases', 'test_suites', 'test_data_sets', 'business_flows']),
+  type: z.enum([
+    'test_plan',
+    'api_cases',
+    'test_suites',
+    'test_data_sets',
+    'business_flows',
+    'endpoint_schemas',
+  ]),
   planId: z.string().uuid().optional(),
   modelId: z.string().uuid().optional(),
   prompt: z.string().max(2000).optional(),

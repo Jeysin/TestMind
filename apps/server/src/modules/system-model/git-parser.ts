@@ -64,6 +64,60 @@ export function selectSourceContextFiles(
   return selected;
 }
 
+const SCHEMA_HINT_RE =
+  /\b(?:class|interface|type|struct|enum|record)\s+[A-Z]\w*|BaseModel|@Schema|@ApiModelProperty|@JsonProperty|@NotNull|@RequestBody|extends BaseModel|z\.object|defineProps|interface\s+\w+/;
+
+/**
+ * Selects route handlers plus DTO/model definition files as compact context for
+ * AI schema completion and business-flow generation.
+ */
+export function selectAnalysisContextFiles(
+  files: RepoFile[],
+  maxFiles = 60,
+  maxChars = 240_000,
+): RepoFile[] {
+  const selected: RepoFile[] = [];
+  const seen = new Set<string>();
+  let total = 0;
+  const add = (file: RepoFile) => {
+    if (selected.length >= maxFiles || total >= maxChars || seen.has(file.path)) return;
+    const remaining = maxChars - total;
+    const content =
+      file.content.length > remaining ? file.content.slice(0, remaining) : file.content;
+    if (!content) return;
+    seen.add(file.path);
+    selected.push({ path: file.path, content });
+    total += content.length;
+  };
+  const routeFiles = files.filter((file) => ROUTE_HINT_RE.test(file.content));
+  const schemaFiles = files.filter(
+    (file) => !ROUTE_HINT_RE.test(file.content) && SCHEMA_HINT_RE.test(file.content),
+  );
+  const otherFiles = files.filter(
+    (file) => !ROUTE_HINT_RE.test(file.content) && !SCHEMA_HINT_RE.test(file.content),
+  );
+  let routeIndex = 0;
+  let schemaIndex = 0;
+  while (
+    selected.length < maxFiles &&
+    (routeIndex < routeFiles.length || schemaIndex < schemaFiles.length)
+  ) {
+    const route = routeFiles[routeIndex];
+    if (route) {
+      add(route);
+      routeIndex += 1;
+    }
+    const schema = schemaFiles[schemaIndex];
+    if (schema) {
+      add(schema);
+      schemaIndex += 1;
+    }
+  }
+  for (const file of routeFiles.slice(routeIndex)) add(file);
+  for (const file of otherFiles) add(file);
+  return selected;
+}
+
 const METHOD_VERBS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const;
 
 function normalizePath(rawPath: string): string {
@@ -113,6 +167,11 @@ function toEndpoint(method: string, rawPath: string, operationId?: string): Norm
       required: true,
       schema: { type: 'string' },
     })),
+    analysis: {
+      source: 'none',
+      confidence: 'unknown',
+      analyzer: 'route-scan',
+    },
     successCode,
     requiresAuth: false,
     source: 'git',
