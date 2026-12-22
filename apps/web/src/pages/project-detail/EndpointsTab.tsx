@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Alert,
   Button,
   Card,
   Descriptions,
@@ -18,7 +19,14 @@ import {
   Typography,
 } from 'antd';
 import { useMemo, useState } from 'react';
-import { type SystemEndpoint, systemModelApi } from '@/services/api';
+import {
+  type EndpointAnalysisMeta,
+  type EndpointGap,
+  type RequestBodyKind,
+  type ResponseBodyKind,
+  type SystemEndpoint,
+  systemModelApi,
+} from '@/services/api';
 import { AiGenerateButton } from './AiGenerateButton';
 import { SystemModelActions } from './SystemModelActions';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
@@ -129,6 +137,107 @@ function endpointConfidenceLabel(confidence?: string): string {
     default:
       return '未知';
   }
+}
+
+function resolveRequestKind(endpoint: SystemEndpoint): RequestBodyKind {
+  const kind = endpoint.analysis?.requestBodyKind;
+  if (kind) return kind;
+  if (endpoint.requestSchema) {
+    const contentType = (endpoint.requestContentType ?? '').toLowerCase();
+    if (contentType.includes('multipart/form-data')) return 'multipart';
+    if (contentType.includes('application/x-www-form-urlencoded')) return 'form';
+    return 'json';
+  }
+  if (['GET', 'HEAD', 'OPTIONS', 'DELETE'].includes(endpoint.method)) return 'none';
+  return 'unknown';
+}
+
+function resolveResponseKind(endpoint: SystemEndpoint): ResponseBodyKind {
+  const kind = endpoint.analysis?.responseBodyKind;
+  if (kind) return kind;
+  if (endpoint.responseSchema) return 'json';
+  if (endpoint.successCode === 204) return 'none';
+  return 'unknown';
+}
+
+function requestKindLabel(kind: RequestBodyKind): string {
+  switch (kind) {
+    case 'none':
+      return '无请求体';
+    case 'json':
+      return 'JSON 请求体';
+    case 'form':
+      return '表单请求体';
+    case 'multipart':
+      return '文件上传';
+    case 'unknown':
+      return '请求体未识别';
+  }
+}
+
+function requestKindColor(kind: RequestBodyKind): string {
+  switch (kind) {
+    case 'none':
+      return 'default';
+    case 'json':
+      return 'blue';
+    case 'form':
+      return 'cyan';
+    case 'multipart':
+      return 'purple';
+    case 'unknown':
+      return 'orange';
+  }
+}
+
+function responseKindLabel(kind: ResponseBodyKind): string {
+  switch (kind) {
+    case 'none':
+      return '无响应体';
+    case 'json':
+      return '响应体模型';
+    case 'unknown':
+      return '响应体未识别';
+  }
+}
+
+function responseKindColor(kind: ResponseBodyKind): string {
+  switch (kind) {
+    case 'none':
+      return 'default';
+    case 'json':
+      return 'green';
+    case 'unknown':
+      return 'orange';
+  }
+}
+
+function requestKindDescription(endpoint: SystemEndpoint, kind: RequestBodyKind): string {
+  if (kind === 'none') {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(endpoint.method)) {
+      return '该接口为查询类请求，未声明请求体，请求数据通过 Path / Query / Header 参数传递。';
+    }
+    return '该接口未声明请求体（例如仅通过 Path / Query / Header 参数传递数据）。';
+  }
+  if (kind === 'multipart') return '该接口接收 multipart/form-data 文件或表单字段。';
+  if (kind === 'form') return '该接口接收 x-www-form-urlencoded 表单字段。';
+  return '';
+}
+
+function responseKindDescription(endpoint: SystemEndpoint, kind: ResponseBodyKind): string {
+  if (kind === 'none') {
+    return endpoint.successCode === 204
+      ? '该接口声明返回 204 No Content，无响应体。'
+      : '该接口未声明响应体（例如返回 void / ResponseEntity<Void>）。';
+  }
+  return '';
+}
+
+function targetGaps(
+  analysis: EndpointAnalysisMeta | undefined,
+  target: EndpointGap['target'],
+): EndpointGap[] {
+  return (analysis?.gaps ?? []).filter((gap) => gap.target === target);
 }
 
 function pretty(value: unknown): string {
@@ -277,6 +386,35 @@ export function EndpointsTab({
     });
   }, [model, keyword, methodFilter]);
 
+  const detailRequestKind = detail ? resolveRequestKind(detail) : 'none';
+  const detailResponseKind = detail ? resolveResponseKind(detail) : 'none';
+  const detailRequestGaps = targetGaps(detail?.analysis, 'request');
+  const detailResponseGaps = targetGaps(detail?.analysis, 'response');
+
+  function completeEndpointSchemas(target: 'request' | 'response') {
+    if (!detail) return;
+    createTask.mutate({
+      type: 'endpoint_schemas',
+      prompt: `请重点补全接口 ${detail.method} ${detail.path} 的${target === 'request' ? '请求体' : '响应'}数据模型；结合仓库源码上下文推断字段，无法确定时给出最小合理结构。`,
+    });
+  }
+
+  function renderGaps(gaps: EndpointGap[]) {
+    if (gaps.length === 0) return null;
+    return (
+      <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+        {gaps.map((gap) => (
+          <li key={`${gap.target}-${gap.code}-${gap.message}`}>
+            {gap.message}
+            <Typography.Text type="secondary" style={{ marginLeft: 6, fontSize: 12 }}>
+              {gap.code}
+            </Typography.Text>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
   return (
     <div>
       <Card
@@ -380,6 +518,23 @@ export function EndpointsTab({
                   {record.source === 'manual' && <Tag>手工</Tag>}
                 </Space>
               ),
+            },
+            {
+              title: '数据模型',
+              key: 'dataModelStatus',
+              width: 210,
+              render: (_, record) => {
+                const requestKind = resolveRequestKind(record);
+                const responseKind = resolveResponseKind(record);
+                return (
+                  <Space size={4} wrap>
+                    <Tag color={requestKindColor(requestKind)}>{requestKindLabel(requestKind)}</Tag>
+                    <Tag color={responseKindColor(responseKind)}>
+                      {responseKindLabel(responseKind)}
+                    </Tag>
+                  </Space>
+                );
+              },
             },
             { title: '说明', dataIndex: 'summary', render: (value: string) => value || '-' },
             {
@@ -512,34 +667,127 @@ export function EndpointsTab({
               title={
                 <span>
                   请求数据模型（Request Schema）
+                  <Tag style={{ marginLeft: 8 }} color={requestKindColor(detailRequestKind)}>
+                    {requestKindLabel(detailRequestKind)}
+                  </Tag>
                   {detail.requestContentType ? (
-                    <Tag style={{ marginLeft: 8 }}>{detail.requestContentType}</Tag>
+                    <Tag style={{ marginLeft: 4 }}>{detail.requestContentType}</Tag>
                   ) : null}
                 </span>
               }
               style={{ marginBottom: 12 }}
             >
               {detail.requestSchema ? (
-                <pre style={{ margin: 0, maxHeight: 320, overflow: 'auto' }}>
-                  {pretty(detail.requestSchema)}
-                </pre>
+                <>
+                  <pre style={{ margin: 0, maxHeight: 320, overflow: 'auto' }}>
+                    {pretty(detail.requestSchema)}
+                  </pre>
+                  {detailRequestGaps.length > 0 && (
+                    <Alert
+                      style={{ marginTop: 8 }}
+                      type="info"
+                      showIcon
+                      message="模型解析提示"
+                      description={renderGaps(detailRequestGaps)}
+                    />
+                  )}
+                </>
+              ) : detailRequestKind === 'unknown' ? (
+                <Alert
+                  type="warning"
+                  showIcon
+                  message="未能识别请求数据结构"
+                  description={
+                    <div>
+                      {detailRequestGaps.length > 0 ? (
+                        renderGaps(detailRequestGaps)
+                      ) : (
+                        <div style={{ marginTop: 4 }}>有请求体但未能静态解析其字段结构。</div>
+                      )}
+                      <div style={{ marginTop: 8 }}>
+                        <Button
+                          size="small"
+                          type="primary"
+                          ghost
+                          disabled={!canEdit || !model || hasActiveTask}
+                          loading={createTask.isPending}
+                          onClick={() => completeEndpointSchemas('request')}
+                        >
+                          用 AI 补全请求模型
+                        </Button>
+                        <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+                          也可点击顶部「AI 补全接口模型」批量处理
+                        </Typography.Text>
+                      </div>
+                    </div>
+                  }
+                />
               ) : (
                 <Typography.Text type="secondary">
-                  {detail.method === 'GET'
-                    ? '未定义请求数据模型（GET 接口通常无请求体）'
-                    : '未定义请求数据模型，可点击「AI 补全接口模型」尝试推断'}
+                  {requestKindDescription(detail, detailRequestKind)}
                 </Typography.Text>
               )}
             </Card>
 
-            <Card size="small" title="响应数据模型（Response Schema）">
+            <Card
+              size="small"
+              title={
+                <span>
+                  响应数据模型（Response Schema）
+                  <Tag style={{ marginLeft: 8 }} color={responseKindColor(detailResponseKind)}>
+                    {responseKindLabel(detailResponseKind)}
+                  </Tag>
+                </span>
+              }
+            >
               {detail.responseSchema ? (
-                <pre style={{ margin: 0, maxHeight: 320, overflow: 'auto' }}>
-                  {pretty(detail.responseSchema)}
-                </pre>
+                <>
+                  <pre style={{ margin: 0, maxHeight: 320, overflow: 'auto' }}>
+                    {pretty(detail.responseSchema)}
+                  </pre>
+                  {detailResponseGaps.length > 0 && (
+                    <Alert
+                      style={{ marginTop: 8 }}
+                      type="info"
+                      showIcon
+                      message="模型解析提示"
+                      description={renderGaps(detailResponseGaps)}
+                    />
+                  )}
+                </>
+              ) : detailResponseKind === 'unknown' ? (
+                <Alert
+                  type="warning"
+                  showIcon
+                  message="未能识别响应数据结构"
+                  description={
+                    <div>
+                      {detailResponseGaps.length > 0 ? (
+                        renderGaps(detailResponseGaps)
+                      ) : (
+                        <div style={{ marginTop: 4 }}>未能静态解析响应体字段结构。</div>
+                      )}
+                      <div style={{ marginTop: 8 }}>
+                        <Button
+                          size="small"
+                          type="primary"
+                          ghost
+                          disabled={!canEdit || !model || hasActiveTask}
+                          loading={createTask.isPending}
+                          onClick={() => completeEndpointSchemas('response')}
+                        >
+                          用 AI 补全响应模型
+                        </Button>
+                        <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+                          也可点击顶部「AI 补全接口模型」批量处理
+                        </Typography.Text>
+                      </div>
+                    </div>
+                  }
+                />
               ) : (
                 <Typography.Text type="secondary">
-                  未定义响应数据模型，可点击「AI 补全接口模型」尝试推断
+                  {responseKindDescription(detail, detailResponseKind)}
                 </Typography.Text>
               )}
             </Card>

@@ -28,7 +28,7 @@ import { apiEndpoints, businessFlows, projects, systemModels } from '../../db/sc
 import { NetworkProxyService } from '../network-proxy/network-proxy.service';
 import { SshKeysService } from '../ssh-keys/ssh-keys.service';
 import { isRouteSourceFile, type RepoFile, selectAnalysisContextFiles } from './git-parser';
-import { analyzeRepository, isOpenApiSpecFile } from './schema-analyzer';
+import { analyzeRepository, finalizeEndpointSemantics, isOpenApiSpecFile } from './schema-analyzer';
 
 function repoHostLabel(repoUrl: string): string {
   try {
@@ -295,7 +295,10 @@ export class SystemModelService {
         analysis.openapiSpecFiles.length > 0
           ? `，识别到 OpenAPI/Swagger：${analysis.openapiSpecFiles.slice(0, 2).join('、')}`
           : '';
-      const schemaNote = `请求模型 ${analysis.stats.withRequestSchema}/${analysis.stats.total}，响应模型 ${analysis.stats.withResponseSchema}/${analysis.stats.total}`;
+      const stats = analysis.stats;
+      const schemaNote =
+        `请求模型 ${stats.withRequestSchema}/${stats.total}（无请求体 ${stats.requestNone}，待补全 ${stats.requestUnknown}），` +
+        `响应模型 ${stats.withResponseSchema}/${stats.total}（无响应体 ${stats.responseNone}，待补全 ${stats.responseUnknown}）`;
       const summary = `${repoName}（${branch ?? 'default'}@${commit}）：${endpoints.length} 个接口（高风险 ${riskProfile.high}，中风险 ${riskProfile.medium}，低风险 ${riskProfile.low}；${schemaNote}${specNote}），业务流可通过 AI 生成`;
 
       const saved = await this.saveModel(projectId, userId, {
@@ -478,7 +481,7 @@ export class SystemModelService {
         aiAssisted: true,
         notes,
       };
-      return next;
+      return finalizeEndpointSemantics(next);
     });
 
     if (updatedCount === 0) {
@@ -569,12 +572,24 @@ export class SystemModelService {
   ) {
     const model = await this.ensureManualModel(projectId, userId);
     const path = input.path.trim().startsWith('/') ? input.path.trim() : `/${input.path.trim()}`;
+    const method = input.method.trim().toUpperCase();
+    const successCode = input.successCode ?? 200;
+    const requestContentType = input.requestContentType?.trim() || undefined;
+    const manual = finalizeEndpointSemantics({
+      method,
+      requestSchema: input.requestSchema ?? undefined,
+      responseSchema: input.responseSchema ?? undefined,
+      requestContentType,
+      successCode,
+      source: 'manual',
+      analysis: { source: 'manual', confidence: 'declared', analyzer: 'manual' },
+    });
     const [created] = await this.db.db
       .insert(apiEndpoints)
       .values({
         id: uuidv7(),
         modelId: model.id,
-        method: input.method.trim().toUpperCase(),
+        method,
         path,
         operationId: input.operationId?.trim() || null,
         summary: input.summary?.trim() || null,
@@ -582,9 +597,9 @@ export class SystemModelService {
         parameters: input.parameters ?? [],
         requestSchema: input.requestSchema ?? null,
         responseSchema: input.responseSchema ?? null,
-        requestContentType: input.requestContentType?.trim() || null,
-        analysis: { source: 'manual', confidence: 'declared', analyzer: 'manual' },
-        successCode: input.successCode ?? 200,
+        requestContentType: requestContentType ?? null,
+        analysis: manual.analysis as unknown as Record<string, unknown>,
+        successCode,
         requiresAuth: input.requiresAuth ?? false,
         riskLevel: input.riskLevel ?? 'low',
         source: 'manual',
@@ -650,6 +665,29 @@ export class SystemModelService {
         JSON.stringify(input.responseSchema) !== JSON.stringify(existing.responseSchema)) ||
       (input.requestContentType !== undefined &&
         (input.requestContentType?.trim() || null) !== (existing.requestContentType ?? null));
+    const nextMethod =
+      input.method !== undefined ? input.method.trim().toUpperCase() : existing.method;
+    const nextRequestSchema =
+      input.requestSchema !== undefined ? input.requestSchema : existing.requestSchema;
+    const nextResponseSchema =
+      input.responseSchema !== undefined ? input.responseSchema : existing.responseSchema;
+    const nextRequestContentType =
+      input.requestContentType !== undefined
+        ? input.requestContentType?.trim() || undefined
+        : (existing.requestContentType ?? undefined);
+    const nextSuccessCode =
+      input.successCode !== undefined ? input.successCode : existing.successCode;
+    const manualAnalysis = schemaChanged
+      ? finalizeEndpointSemantics({
+          method: nextMethod,
+          requestSchema: nextRequestSchema ?? undefined,
+          responseSchema: nextResponseSchema ?? undefined,
+          requestContentType: nextRequestContentType,
+          successCode: nextSuccessCode,
+          source: 'manual',
+          analysis: { source: 'manual', confidence: 'declared', analyzer: 'manual' },
+        }).analysis
+      : undefined;
     const [updated] = await this.db.db
       .update(apiEndpoints)
       .set({
@@ -666,14 +704,8 @@ export class SystemModelService {
           : {}),
         ...(input.requestSchema !== undefined ? { requestSchema: input.requestSchema } : {}),
         ...(input.responseSchema !== undefined ? { responseSchema: input.responseSchema } : {}),
-        ...(schemaChanged
-          ? {
-              analysis: {
-                source: 'manual',
-                confidence: 'declared',
-                analyzer: 'manual',
-              },
-            }
+        ...(manualAnalysis
+          ? { analysis: manualAnalysis as unknown as Record<string, unknown> }
           : {}),
         ...(input.successCode !== undefined ? { successCode: input.successCode } : {}),
         ...(input.requiresAuth !== undefined ? { requiresAuth: input.requiresAuth } : {}),

@@ -396,6 +396,15 @@ export const auditApi = {
     apiRequest<Paginated<AuditLog>>(`/projects/${projectId}/audit-logs?page=1&pageSize=100`),
 };
 
+export type RequestBodyKind = 'none' | 'json' | 'form' | 'multipart' | 'unknown';
+export type ResponseBodyKind = 'none' | 'json' | 'unknown';
+
+export interface EndpointGap {
+  target: 'request' | 'response' | 'parameters';
+  code: string;
+  message: string;
+}
+
 export interface EndpointAnalysisMeta {
   source?: 'openapi' | 'annotation' | 'ast' | 'ai' | 'manual' | 'none';
   confidence?: 'declared' | 'inferred' | 'unknown';
@@ -404,6 +413,9 @@ export interface EndpointAnalysisMeta {
   sourceLine?: number;
   notes?: string[];
   aiAssisted?: boolean;
+  requestBodyKind?: RequestBodyKind;
+  responseBodyKind?: ResponseBodyKind;
+  gaps?: EndpointGap[];
 }
 
 export interface SystemEndpoint {

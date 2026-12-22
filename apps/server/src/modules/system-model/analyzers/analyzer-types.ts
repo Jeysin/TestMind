@@ -17,6 +17,9 @@ export interface AnalyzedEndpoint {
   summary?: string;
   operationId?: string;
   tags?: string[];
+  requestBodyKind?: EndpointAnalysis['requestBodyKind'];
+  responseBodyKind?: EndpointAnalysis['responseBodyKind'];
+  gaps?: NonNullable<EndpointAnalysis['gaps']>;
   analysis?: EndpointAnalysis;
 }
 

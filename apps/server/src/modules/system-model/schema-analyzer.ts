@@ -1,8 +1,11 @@
 import {
   type EndpointAnalysis,
+  type EndpointGap,
   type NormalizedEndpoint,
   type NormalizedParameter,
   parseOpenApiDocument,
+  type RequestBodyKind,
+  type ResponseBodyKind,
 } from '@testmind/core';
 import type { AnalyzedEndpoint, LanguageAnalyzer, RepoFile } from './analyzers/analyzer-types';
 import { endpointKey } from './analyzers/analyzer-types';
@@ -24,6 +27,10 @@ export interface RepositoryAnalysis {
     withParameters: number;
     withRequestSchema: number;
     withResponseSchema: number;
+    requestNone: number;
+    requestUnknown: number;
+    responseNone: number;
+    responseUnknown: number;
   };
 }
 
@@ -126,6 +133,9 @@ function applyAnalyzed(
   const hasSpecSchema = Boolean(
     endpoint.requestSchema || endpoint.responseSchema || endpoint.parameters.length > 0,
   );
+  const analyzedRequestKind = analyzed.requestBodyKind ?? analyzed.analysis?.requestBodyKind;
+  const analyzedResponseKind = analyzed.responseBodyKind ?? analyzed.analysis?.responseBodyKind;
+  const analyzedGaps = analyzed.gaps ?? analyzed.analysis?.gaps;
   const next: NormalizedEndpoint = {
     ...endpoint,
     parameters: mergeParameters(endpoint.parameters, analyzed.parameters),
@@ -163,28 +173,150 @@ function applyAnalyzed(
     return next;
   }
 
-  const hasAnySchema = Boolean(
-    analyzed.requestSchema ||
-      analyzed.responseSchema ||
-      (analyzed.parameters?.length ?? 0) > 0 ||
-      analyzed.summary ||
-      analyzed.operationId,
-  );
-  const analysis: EndpointAnalysis =
-    analyzed.analysis && hasAnySchema
-      ? {
-          ...analyzed.analysis,
-          source: analyzed.analysis.source ?? 'ast',
-          confidence: analyzed.analysis.confidence ?? 'inferred',
-          analyzer: analyzed.analysis.analyzer ?? 'source-analyzer',
-        }
-      : (endpoint.analysis ?? {
-          source: 'none',
-          confidence: 'unknown',
-          analyzer: 'route-scan',
-        });
+  const analysis: EndpointAnalysis = analyzed.analysis
+    ? {
+        ...analyzed.analysis,
+        source: analyzed.analysis.source ?? 'ast',
+        confidence: analyzed.analysis.confidence ?? 'inferred',
+        analyzer: analyzed.analysis.analyzer ?? 'source-analyzer',
+        ...(analyzedRequestKind ? { requestBodyKind: analyzedRequestKind } : {}),
+        ...(analyzedResponseKind ? { responseBodyKind: analyzedResponseKind } : {}),
+        ...(analyzedGaps && analyzedGaps.length > 0 ? { gaps: analyzedGaps } : {}),
+      }
+    : (endpoint.analysis ?? {
+        source: 'none',
+        confidence: 'unknown',
+        analyzer: 'route-scan',
+      });
   next.analysis = analysis;
   return next;
+}
+
+function deriveRequestKindFromContentType(contentType?: string): RequestBodyKind {
+  if (!contentType) return 'json';
+  const lower = contentType.toLowerCase();
+  if (lower.includes('multipart/form-data')) return 'multipart';
+  if (lower.includes('application/x-www-form-urlencoded')) return 'form';
+  return 'json';
+}
+
+function dedupeGaps(gaps: EndpointGap[]): EndpointGap[] {
+  const seen = new Set<string>();
+  const result: EndpointGap[] = [];
+  for (const gap of gaps) {
+    if (!gap || typeof gap.code !== 'string' || typeof gap.message !== 'string') continue;
+    const key = `${gap.target}:${gap.code}:${gap.message}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(gap);
+  }
+  return result;
+}
+
+/**
+ * Normalize request/response semantic state and gap reasons for every endpoint,
+ * including ones produced only by OpenAPI parsing, other language analyzers or
+ * the baseline route scanner.
+ */
+export function finalizeEndpointSemantics<
+  T extends {
+    method: string;
+    requestSchema?: unknown;
+    responseSchema?: unknown;
+    requestContentType?: string;
+    successCode: number;
+    source?: string;
+    analysis?: EndpointAnalysis;
+  },
+>(endpoint: T): T & { analysis: EndpointAnalysis } {
+  const existing = endpoint.analysis ?? {
+    source: endpoint.source === 'openapi' ? 'openapi' : 'none',
+    confidence: 'unknown',
+    analyzer: endpoint.source === 'openapi' ? 'openapi' : 'route-scan',
+  };
+  const declaredSource = existing.source === 'openapi' || existing.source === 'manual';
+  const contentType = endpoint.requestContentType;
+  let gaps = [...(existing.gaps ?? [])];
+
+  let requestKind: RequestBodyKind;
+  if (endpoint.requestSchema) {
+    requestKind =
+      existing.requestBodyKind &&
+      existing.requestBodyKind !== 'unknown' &&
+      existing.requestBodyKind !== 'none'
+        ? existing.requestBodyKind
+        : deriveRequestKindFromContentType(contentType);
+  } else if (existing.requestBodyKind) {
+    requestKind = existing.requestBodyKind;
+  } else if (contentType?.toLowerCase().includes('multipart/form-data')) {
+    requestKind = 'unknown';
+  } else if (contentType?.toLowerCase().includes('application/x-www-form-urlencoded')) {
+    requestKind = 'unknown';
+  } else if (['GET', 'HEAD', 'OPTIONS', 'DELETE'].includes(endpoint.method)) {
+    requestKind = 'none';
+  } else if (declaredSource) {
+    requestKind = 'none';
+  } else {
+    requestKind = 'unknown';
+  }
+
+  if (requestKind !== 'unknown') {
+    const stale = new Set([
+      'request-body-unresolved',
+      'dynamic-request-body',
+      'raw-generic',
+      'external-type',
+    ]);
+    gaps = gaps.filter((gap) => !(gap.target === 'request' && stale.has(gap.code)));
+  } else if (!gaps.some((gap) => gap.target === 'request')) {
+    gaps.push({
+      target: 'request',
+      code: 'request-body-unresolved',
+      message: '检测到请求体但未能解析其数据结构（可能为动态类型、外部类型或缺少声明）',
+    });
+  }
+
+  let responseKind: ResponseBodyKind;
+  if (endpoint.responseSchema) {
+    responseKind =
+      existing.responseBodyKind && existing.responseBodyKind !== 'unknown'
+        ? existing.responseBodyKind === 'none'
+          ? 'json'
+          : existing.responseBodyKind
+        : 'json';
+  } else if (existing.responseBodyKind) {
+    responseKind = existing.responseBodyKind;
+  } else if (endpoint.successCode === 204) {
+    responseKind = 'none';
+  } else if (declaredSource) {
+    responseKind = 'none';
+  } else {
+    responseKind = 'unknown';
+  }
+
+  if (responseKind !== 'unknown') {
+    const stale = new Set(['response-unresolved', 'raw-generic', 'dynamic-type', 'external-type']);
+    gaps = gaps.filter((gap) => !(gap.target === 'response' && stale.has(gap.code)));
+  } else if (!gaps.some((gap) => gap.target === 'response')) {
+    gaps.push({
+      target: 'response',
+      code: 'response-unresolved',
+      message: '未能解析响应数据结构（可能为 void、动态类型或外部包装类）',
+    });
+  }
+
+  const finalizedGaps = dedupeGaps(gaps);
+  const nextAnalysis: EndpointAnalysis = {
+    ...existing,
+    requestBodyKind: requestKind,
+    responseBodyKind: responseKind,
+  };
+  if (finalizedGaps.length > 0) nextAnalysis.gaps = finalizedGaps;
+  else delete nextAnalysis.gaps;
+  return {
+    ...endpoint,
+    analysis: nextAnalysis,
+  } as T & { analysis: EndpointAnalysis };
 }
 
 /**
@@ -240,12 +372,21 @@ export function analyzeRepository(files: RepoFile[]): RepositoryAnalysis {
     merged.set(key, applyAnalyzed(endpoint, best));
   }
 
-  const endpoints = [...merged.values()];
+  const endpoints = [...merged.values()].map((endpoint) => finalizeEndpointSemantics(endpoint));
   const stats = {
     total: endpoints.length,
     withParameters: endpoints.filter((endpoint) => endpoint.parameters.length > 0).length,
     withRequestSchema: endpoints.filter((endpoint) => Boolean(endpoint.requestSchema)).length,
     withResponseSchema: endpoints.filter((endpoint) => Boolean(endpoint.responseSchema)).length,
+    requestNone: endpoints.filter((endpoint) => endpoint.analysis?.requestBodyKind === 'none')
+      .length,
+    requestUnknown: endpoints.filter((endpoint) => endpoint.analysis?.requestBodyKind === 'unknown')
+      .length,
+    responseNone: endpoints.filter((endpoint) => endpoint.analysis?.responseBodyKind === 'none')
+      .length,
+    responseUnknown: endpoints.filter(
+      (endpoint) => endpoint.analysis?.responseBodyKind === 'unknown',
+    ).length,
   };
 
   return {

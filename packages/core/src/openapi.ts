@@ -10,6 +10,15 @@ export interface NormalizedParameter {
   schema?: unknown;
 }
 
+export type RequestBodyKind = 'none' | 'json' | 'form' | 'multipart' | 'unknown';
+export type ResponseBodyKind = 'none' | 'json' | 'unknown';
+
+export interface EndpointGap {
+  target: 'request' | 'response' | 'parameters';
+  code: string;
+  message: string;
+}
+
 export interface EndpointAnalysis {
   source?: 'openapi' | 'annotation' | 'ast' | 'ai' | 'manual' | 'none';
   confidence?: 'declared' | 'inferred' | 'unknown';
@@ -18,6 +27,9 @@ export interface EndpointAnalysis {
   sourceLine?: number;
   notes?: string[];
   aiAssisted?: boolean;
+  requestBodyKind?: RequestBodyKind;
+  responseBodyKind?: ResponseBodyKind;
+  gaps?: EndpointGap[];
 }
 
 export interface NormalizedEndpoint {
@@ -123,6 +135,8 @@ function extractRequestSchema(
     | undefined;
   return (
     requestBody?.content?.['application/json']?.schema ??
+    requestBody?.content?.['multipart/form-data']?.schema ??
+    requestBody?.content?.['application/x-www-form-urlencoded']?.schema ??
     requestBody?.content?.['*/*']?.schema ??
     undefined
   );
@@ -191,11 +205,60 @@ export function parseOpenApiDocument(input: string | Record<string, unknown>): P
       const responses = (operation.responses ?? {}) as Record<string, unknown>;
       const successKey = Object.keys(responses).find((code) => code.startsWith('2'));
       const successCode = successKey ? Number(successKey) : 200;
+      const successResponse = successKey ? responses[successKey] : undefined;
       const responseSchema = successKey
         ? extractResponseSchema(isSwagger2, responses[successKey])
         : undefined;
       const security = Array.isArray(operation.security) ? operation.security : globalSecurity;
       const tags = Array.isArray(operation.tags) ? operation.tags.map(String) : [];
+      const requestContentType =
+        requestBodyContentType(isSwagger2, operation) ??
+        (requestSchema ? 'application/json' : undefined);
+      const hasRequestBody = isSwagger2
+        ? rawParameters.some((param) => param?.in === 'body')
+        : Boolean(operation.requestBody);
+      const responseRecord =
+        successResponse && typeof successResponse === 'object'
+          ? (successResponse as Record<string, unknown>)
+          : undefined;
+      const responseContent =
+        !isSwagger2 && responseRecord?.content && typeof responseRecord.content === 'object'
+          ? (responseRecord.content as Record<string, unknown>)
+          : undefined;
+      const responseHasContent = isSwagger2
+        ? Boolean(responseRecord?.schema)
+        : Boolean(responseContent && Object.keys(responseContent).length > 0);
+      const gaps: EndpointGap[] = [];
+      let requestBodyKind: RequestBodyKind = 'none';
+      if (requestSchema) {
+        requestBodyKind = requestContentType?.includes('multipart/form-data')
+          ? 'multipart'
+          : requestContentType?.includes('application/x-www-form-urlencoded')
+            ? 'form'
+            : 'json';
+      } else if (hasRequestBody) {
+        requestBodyKind = 'unknown';
+        gaps.push({
+          target: 'request',
+          code: 'request-body-unresolved',
+          message: requestContentType
+            ? `OpenAPI 声明了 ${requestContentType} 请求体，但未提供可解析的 Schema`
+            : 'OpenAPI 声明了请求体，但未提供可解析的 Schema',
+        });
+      }
+      let responseBodyKind: ResponseBodyKind = 'none';
+      if (responseSchema) {
+        responseBodyKind = 'json';
+      } else if (successCode === 204) {
+        responseBodyKind = 'none';
+      } else if (responseHasContent) {
+        responseBodyKind = 'unknown';
+        gaps.push({
+          target: 'response',
+          code: 'response-unresolved',
+          message: `OpenAPI 的 ${successCode} 响应声明了内容，但未能解析其 JSON Schema`,
+        });
+      }
 
       endpoints.push({
         method,
@@ -209,13 +272,14 @@ export function parseOpenApiDocument(input: string | Record<string, unknown>): P
         })),
         requestSchema,
         responseSchema,
-        requestContentType:
-          requestBodyContentType(isSwagger2, operation) ??
-          (requestSchema ? 'application/json' : undefined),
+        requestContentType,
         analysis: {
           source: 'openapi',
           confidence: 'declared',
           analyzer: 'openapi',
+          requestBodyKind,
+          responseBodyKind,
+          ...(gaps.length > 0 ? { gaps } : {}),
         },
         successCode,
         requiresAuth: security.length > 0,

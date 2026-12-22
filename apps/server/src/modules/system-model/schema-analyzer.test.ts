@@ -361,4 +361,244 @@ svr.Get("/cpp/users/{id}", [](const httplib::Request& req, httplib::Response& re
     expect(schema.properties).toHaveProperty('name');
     expect(endpoint?.analysis?.confidence).toBe('inferred');
   });
+
+  it('resolves Java generics, DTO inheritance, wrappers and semantic body states', () => {
+    const source = `
+@RestController
+@RequestMapping("/api/orders")
+public class OrderController {
+  @GetMapping("/{id}")
+  public Result<OrderDto> get(@PathVariable Long id) {
+    return Result.ok(new OrderDto());
+  }
+
+  @PostMapping
+  public CommonResult<OrderDto> create(@RequestBody @Valid OrderQuery query) {
+    return CommonResult.ok(new OrderDto());
+  }
+
+  @GetMapping("/page")
+  public PageResult<OrderDto> page() {
+    return null;
+  }
+
+  @DeleteMapping("/{id}")
+  public ResponseEntity<Void> remove(@PathVariable Long id) {
+    return ResponseEntity.noContent().build();
+  }
+
+  @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public Result<String> upload(
+      @RequestParam("file") MultipartFile file,
+      @RequestParam(value = "biz", required = false) String biz,
+      @RequestPart("meta") OrderMeta meta) {
+    return null;
+  }
+
+  @PostMapping("/dynamic")
+  public Object dynamic(@RequestBody Object payload) {
+    return null;
+  }
+
+  @GetMapping("/raw")
+  public Result raw() {
+    return null;
+  }
+
+  @GetMapping("/infer")
+  public Result infer() {
+    OrderDto dto = new OrderDto();
+    return Result.ok(dto);
+  }
+
+  @GetMapping("/external")
+  public ExternalResult<OrderDto> external() {
+    return null;
+  }
+}
+class OrderMeta {
+  @NotBlank
+  private String channel;
+}
+class OrderDto {
+  private Long id;
+  @JsonProperty("order_name")
+  private String orderName;
+  private List<UserDto> users;
+}
+class UserDto {
+  private Long id;
+  private String nickname;
+}
+class BaseQuery<T> {
+  @NotNull
+  private Long tenantId;
+  private T payload;
+}
+class OrderQuery extends BaseQuery<OrderDto> {
+  private String keyword;
+}
+class PageResult<T> {
+  private List<T> list;
+  private Long total;
+}
+`;
+    const result = analyzeRepository([{ path: 'src/OrderController.java', content: source }]);
+
+    const get = findEndpoint(result, 'GET', '/api/orders/{id}');
+    expect(get?.analysis?.responseBodyKind).toBe('json');
+    expect(get?.analysis?.requestBodyKind).toBe('none');
+    const getProps = (get?.responseSchema as { properties?: Record<string, unknown> })?.properties;
+    expect(getProps).toHaveProperty('order_name');
+    expect(getProps).toHaveProperty('users');
+
+    const create = findEndpoint(result, 'POST', '/api/orders');
+    expect(create?.analysis?.requestBodyKind).toBe('json');
+    const requestSchema = create?.requestSchema as {
+      properties?: Record<string, { properties?: Record<string, unknown> }>;
+      required?: string[];
+    };
+    expect(requestSchema.properties).toHaveProperty('tenantId');
+    expect(requestSchema.properties).toHaveProperty('keyword');
+    expect(requestSchema.properties?.payload?.properties).toHaveProperty('order_name');
+    expect(requestSchema.required).toContain('tenantId');
+
+    const page = findEndpoint(result, 'GET', '/api/orders/page');
+    const pageSchema = page?.responseSchema as {
+      properties?: {
+        list?: { type?: string; items?: { properties?: Record<string, unknown> } };
+        total?: { type?: string };
+      };
+    };
+    expect(pageSchema.properties?.list?.type).toBe('array');
+    expect(pageSchema.properties?.list?.items?.properties).toHaveProperty('order_name');
+    expect(pageSchema.properties?.total?.type).toBe('integer');
+
+    const remove = findEndpoint(result, 'DELETE', '/api/orders/{id}');
+    expect(remove?.analysis?.requestBodyKind).toBe('none');
+    expect(remove?.analysis?.responseBodyKind).toBe('none');
+    expect(remove?.responseSchema).toBeUndefined();
+    expect(remove?.successCode).toBe(204);
+
+    const upload = findEndpoint(result, 'POST', '/api/orders/upload');
+    expect(upload?.analysis?.requestBodyKind).toBe('multipart');
+    expect(upload?.requestContentType).toBe('multipart/form-data');
+    const uploadSchema = upload?.requestSchema as {
+      properties?: Record<
+        string,
+        { type?: string; format?: string; properties?: Record<string, unknown> }
+      >;
+      required?: string[];
+    };
+    expect(uploadSchema.properties?.file).toMatchObject({ type: 'string', format: 'binary' });
+    expect(uploadSchema.properties?.biz?.type).toBe('string');
+    expect(uploadSchema.properties?.meta?.properties).toHaveProperty('channel');
+    expect(uploadSchema.required).toEqual(expect.arrayContaining(['file', 'meta']));
+    expect(uploadSchema.required).not.toContain('biz');
+
+    const dynamic = findEndpoint(result, 'POST', '/api/orders/dynamic');
+    expect(dynamic?.analysis?.requestBodyKind).toBe('unknown');
+    expect(dynamic?.analysis?.responseBodyKind).toBe('unknown');
+    expect(dynamic?.requestSchema).toBeUndefined();
+    expect(dynamic?.analysis?.gaps).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ target: 'request', code: 'dynamic-request-body' }),
+      ]),
+    );
+
+    const raw = findEndpoint(result, 'GET', '/api/orders/raw');
+    expect(raw?.analysis?.responseBodyKind).toBe('unknown');
+    expect(raw?.analysis?.gaps).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ target: 'response', code: 'raw-generic' }),
+      ]),
+    );
+
+    const infer = findEndpoint(result, 'GET', '/api/orders/infer');
+    expect(infer?.analysis?.responseBodyKind).toBe('json');
+    expect(infer?.analysis?.confidence).toBe('inferred');
+    expect(infer?.analysis?.notes?.join('；')).toContain('方法体返回推断');
+    const inferProps = (infer?.responseSchema as { properties?: Record<string, unknown> })
+      ?.properties;
+    expect(inferProps).toHaveProperty('order_name');
+
+    const external = findEndpoint(result, 'GET', '/api/orders/external');
+    expect(external?.analysis?.responseBodyKind).toBe('json');
+    expect(external?.analysis?.gaps).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ target: 'response', code: 'external-wrapper' }),
+      ]),
+    );
+    const externalProps = (external?.responseSchema as { properties?: Record<string, unknown> })
+      ?.properties;
+    expect(externalProps).toHaveProperty('order_name');
+  });
+
+  it('records declared semantic body states from OpenAPI operations', () => {
+    const spec = `openapi: 3.0.3
+info:
+  title: Demo
+  version: 1.0.0
+paths:
+  /health:
+    get:
+      responses:
+        '204':
+          description: No content
+  /upload:
+    post:
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+  /xml:
+    post:
+      requestBody:
+        content:
+          application/xml:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+          content:
+            application/xml:
+              schema:
+                type: object
+`;
+    const result = analyzeRepository([{ path: 'openapi.yaml', content: spec }]);
+    const health = findEndpoint(result, 'GET', '/health');
+    expect(health?.analysis?.requestBodyKind).toBe('none');
+    expect(health?.analysis?.responseBodyKind).toBe('none');
+
+    const upload = findEndpoint(result, 'POST', '/upload');
+    expect(upload?.analysis?.requestBodyKind).toBe('multipart');
+    expect(upload?.requestContentType).toBe('multipart/form-data');
+    expect(upload?.analysis?.responseBodyKind).toBe('json');
+
+    const xml = findEndpoint(result, 'POST', '/xml');
+    expect(xml?.analysis?.requestBodyKind).toBe('unknown');
+    expect(xml?.analysis?.responseBodyKind).toBe('unknown');
+    expect(xml?.analysis?.gaps).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ target: 'request', code: 'request-body-unresolved' }),
+        expect.objectContaining({ target: 'response', code: 'response-unresolved' }),
+      ]),
+    );
+  });
 });

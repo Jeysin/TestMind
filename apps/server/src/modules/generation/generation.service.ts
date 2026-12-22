@@ -160,11 +160,25 @@ function endpointNeedsSchemaCompletion(endpoint: {
   parameters: unknown[];
   requestSchema: unknown;
   responseSchema: unknown;
+  analysis?: unknown;
 }): boolean {
   const method = endpoint.method.toUpperCase();
-  if (!endpoint.responseSchema) return true;
-  if (!Array.isArray(endpoint.parameters) || endpoint.parameters.length === 0) return true;
-  if (['POST', 'PUT', 'PATCH'].includes(method) && !endpoint.requestSchema) return true;
+  const analysis =
+    endpoint.analysis && typeof endpoint.analysis === 'object'
+      ? (endpoint.analysis as Record<string, unknown>)
+      : {};
+  const requestKind =
+    typeof analysis.requestBodyKind === 'string' ? analysis.requestBodyKind : undefined;
+  const responseKind =
+    typeof analysis.responseBodyKind === 'string' ? analysis.responseBodyKind : undefined;
+  const requestNeeds = requestKind
+    ? requestKind === 'unknown'
+    : ['POST', 'PUT', 'PATCH'].includes(method) && !endpoint.requestSchema;
+  const responseNeeds = responseKind ? responseKind === 'unknown' : !endpoint.responseSchema;
+  if (requestNeeds || responseNeeds) return true;
+  if (!Array.isArray(endpoint.parameters) || endpoint.parameters.length === 0) {
+    return responseKind !== 'none' && requestKind !== 'none';
+  }
   return false;
 }
 
@@ -1028,6 +1042,7 @@ export class GenerationService {
           parameters: endpoint.parameters as unknown[],
           requestSchema: endpoint.requestSchema,
           responseSchema: endpoint.responseSchema,
+          analysis: endpoint.analysis,
         }),
       )
       .slice(0, 60);
