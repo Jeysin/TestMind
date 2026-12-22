@@ -29,6 +29,7 @@ import {
   type ImpactItemView,
   type UpdateProposal,
 } from '@/services/api';
+import { copyToClipboard } from '@/utils/clipboard';
 
 const EVENT_STATUS_META: Record<string, { label: string; color: string }> = {
   received: { label: '待分析', color: 'blue' },
@@ -293,10 +294,9 @@ export function ChangesPanel({
   const environments = environmentsQuery.data?.items ?? [];
 
   const copyText = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyToClipboard(text)) {
       message.success('已复制');
-    } catch {
+    } else {
       message.warning('复制失败，请手动复制');
     }
   };

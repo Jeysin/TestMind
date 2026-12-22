@@ -33,6 +33,7 @@ import {
   runsApi,
   type TestRun,
 } from '@/services/api';
+import { copyToClipboard } from '@/utils/clipboard';
 
 const RUN_STATUS_META: Record<string, { label: string; color: string }> = {
   queued: { label: '排队中', color: 'blue' },
@@ -299,10 +300,9 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
 
   const copyShareLink = async () => {
     if (!shareInfo) return;
-    try {
-      await navigator.clipboard.writeText(shareInfo.url);
+    if (await copyToClipboard(shareInfo.url)) {
       message.success('链接已复制');
-    } catch {
+    } else {
       message.warning('复制失败，请手动复制输入框中的链接');
     }
   };

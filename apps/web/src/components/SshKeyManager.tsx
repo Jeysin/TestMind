@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Form, Input, Modal, message, Popconfirm, Skeleton, Space } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { sshKeysApi, type UserSshKey } from '@/services/api';
+import { copyToClipboard } from '@/utils/clipboard';
 import styles from './SshKeyManager.module.css';
 
 function formatDateTime(value?: string) {
@@ -76,15 +77,15 @@ export function SshKeyManager() {
 
   const copyPublicKey = async () => {
     if (!data?.publicKey) return;
-    try {
-      await navigator.clipboard.writeText(data.publicKey);
-      setCopied(true);
-      message.success('SSH 公钥已复制');
-      if (copyTimer.current) window.clearTimeout(copyTimer.current);
-      copyTimer.current = window.setTimeout(() => setCopied(false), 2200);
-    } catch {
+    const ok = await copyToClipboard(data.publicKey);
+    if (!ok) {
       message.error('复制失败，请手动选择公钥文本复制');
+      return;
     }
+    setCopied(true);
+    message.success('SSH 公钥已复制');
+    if (copyTimer.current) window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopied(false), 2200);
   };
 
   return (

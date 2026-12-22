@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Form, Input, message, Radio, Skeleton, Space, Typography } from 'antd';
 import { sshKeysApi } from '@/services/api';
+import { copyToClipboard } from '@/utils/clipboard';
 
 export type RepoAddressMode = 'https' | 'ssh';
 
@@ -53,10 +54,10 @@ export function GitRepoFields({
   const copySshKey = async () => {
     const publicKey = sshKeyQuery.data?.publicKey;
     if (!publicKey) return;
-    try {
-      await navigator.clipboard.writeText(publicKey);
+    const ok = await copyToClipboard(publicKey);
+    if (ok) {
       message.success('SSH 公钥已复制');
-    } catch {
+    } else {
       message.error('复制失败，请手动选择公钥文本复制');
     }
   };
