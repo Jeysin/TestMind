@@ -151,7 +151,7 @@ export interface SecretItem {
 export interface ModelConfig {
   id: string;
   name: string;
-  provider: 'openai-compatible' | 'anthropic' | 'deepseek' | 'qwen';
+  provider: 'openai-compatible' | 'anthropic';
   baseUrl: string;
   model: string;
   apiKeyMasked: string;

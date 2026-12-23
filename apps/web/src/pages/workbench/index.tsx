@@ -30,8 +30,8 @@ const RUN_STATUS_META: Record<string, { label: string; color: string }> = {
 const PROVIDER_LABELS: Record<string, string> = {
   'openai-compatible': 'OpenAI-compatible',
   anthropic: 'Anthropic',
-  deepseek: 'DeepSeek',
-  qwen: '通义千问 Qwen',
+  deepseek: 'OpenAI-compatible',
+  qwen: 'OpenAI-compatible',
 };
 
 const MARK_TONES = [styles.markBlue, styles.markViolet, styles.markCyan, styles.markIndigo];

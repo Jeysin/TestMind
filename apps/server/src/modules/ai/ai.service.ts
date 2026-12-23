@@ -58,8 +58,10 @@ export class AiService {
       };
     }
 
+    const providerKind: AiProviderKind =
+      config.provider === 'anthropic' ? 'anthropic' : 'openai-compatible';
     const gateway = createGateway({
-      provider: config.provider as ModelConfigLikeInput['provider'],
+      provider: providerKind as ModelConfigLikeInput['provider'],
       baseUrl: config.baseUrl,
       apiKey: config.apiKey,
       model: config.model,
@@ -87,7 +89,7 @@ export class AiService {
 
     return {
       gateway,
-      provider: config.provider as AiProviderKind,
+      provider: providerKind,
       model: config.model,
       isFixture: false,
     };

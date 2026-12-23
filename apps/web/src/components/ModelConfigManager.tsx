@@ -20,9 +20,46 @@ import { getStoredUser } from '@/services/http';
 export const PROVIDER_OPTIONS = [
   { value: 'openai-compatible', label: 'OpenAI-compatible' },
   { value: 'anthropic', label: 'Anthropic' },
-  { value: 'deepseek', label: 'DeepSeek' },
-  { value: 'qwen', label: '通义千问 Qwen' },
 ];
+
+const QUICK_TEMPLATES = [
+  {
+    key: 'openai',
+    label: 'OpenAI',
+    provider: 'openai-compatible' as const,
+    baseUrl: 'https://api.openai.com/v1',
+    model: 'gpt-4.1',
+  },
+  {
+    key: 'deepseek',
+    label: 'DeepSeek',
+    provider: 'openai-compatible' as const,
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+  },
+  {
+    key: 'qwen',
+    label: '通义千问',
+    provider: 'openai-compatible' as const,
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    model: 'qwen-plus',
+  },
+  {
+    key: 'other',
+    label: '其他',
+    provider: 'openai-compatible' as const,
+    baseUrl: '',
+    model: '',
+  },
+];
+
+function normalizeProvider(value: string): ModelConfig['provider'] {
+  return value === 'anthropic' ? 'anthropic' : 'openai-compatible';
+}
+
+function providerLabel(value: string): string {
+  return normalizeProvider(value) === 'anthropic' ? 'Anthropic' : 'OpenAI-compatible';
+}
 
 interface ModelFormValues {
   name: string;
@@ -125,8 +162,7 @@ export function ModelConfigManager() {
             title: 'Provider',
             dataIndex: 'provider',
             width: 160,
-            render: (value: string) =>
-              PROVIDER_OPTIONS.find((item) => item.value === value)?.label ?? value,
+            render: (value: string) => providerLabel(value),
           },
           { title: '模型', dataIndex: 'model' },
           { title: 'Base URL', dataIndex: 'baseUrl', ellipsis: true },
@@ -156,7 +192,7 @@ export function ModelConfigManager() {
                     setEditing(record);
                     form.setFieldsValue({
                       name: record.name,
-                      provider: record.provider,
+                      provider: normalizeProvider(record.provider),
                       baseUrl: record.baseUrl,
                       model: record.model,
                       isDefault: record.isDefault,
@@ -203,9 +239,42 @@ export function ModelConfigManager() {
           >
             <Input placeholder="例如：DeepSeek 生产生成模型" maxLength={80} />
           </Form.Item>
-          <Form.Item label="Provider" name="provider" rules={[{ required: true }]}>
+          <Form.Item
+            label="Provider"
+            name="provider"
+            rules={[{ required: true }]}
+            style={{ marginBottom: 8 }}
+          >
             <Select options={PROVIDER_OPTIONS} />
           </Form.Item>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 4,
+              marginBottom: 16,
+            }}
+          >
+            <span style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>快速填充：</span>
+            {QUICK_TEMPLATES.map((template) => (
+              <Button
+                key={template.key}
+                type="text"
+                size="small"
+                style={{ paddingInline: 6, height: 24 }}
+                onClick={() =>
+                  form.setFieldsValue({
+                    provider: template.provider,
+                    baseUrl: template.baseUrl,
+                    model: template.model,
+                  })
+                }
+              >
+                {template.label}
+              </Button>
+            ))}
+          </div>
           <Form.Item
             label="Base URL"
             name="baseUrl"
@@ -214,14 +283,14 @@ export function ModelConfigManager() {
               { type: 'url', message: 'URL 格式不正确' },
             ]}
           >
-            <Input placeholder="https://api.openai.com/v1" />
+            <Input placeholder="例如：https://api.openai.com/v1" />
           </Form.Item>
           <Form.Item
             label="模型名称"
             name="model"
             rules={[{ required: true, message: '请输入模型名称' }]}
           >
-            <Input placeholder="例如：gpt-4.1" />
+            <Input placeholder="例如：gpt-4.1 / claude-sonnet-4-5" />
           </Form.Item>
           <Form.Item
             label={editing ? 'API Key（留空则不修改）' : 'API Key'}

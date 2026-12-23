@@ -36,7 +36,7 @@ export class ModelConfigsService {
     return {
       id: row.id,
       name: row.name,
-      provider: row.provider as ModelProvider,
+      provider: normalizeProvider(row.provider),
       baseUrl: row.baseUrl,
       model: row.model,
       apiKeyMasked,
@@ -144,7 +144,8 @@ export class ModelConfigsService {
       .where(eq(modelConfigs.enabled, true))
       .orderBy(desc(modelConfigs.isDefault), asc(modelConfigs.createdAt))
       .limit(1);
-    return row ?? null;
+    if (!row) return null;
+    return { ...row, provider: normalizeProvider(row.provider) };
   }
 
   private async clearDefault() {
@@ -157,4 +158,8 @@ export class ModelConfigsService {
 
 export function isSupportedProvider(value: string): value is ModelProvider {
   return (MODEL_PROVIDERS as readonly string[]).includes(value);
+}
+
+export function normalizeProvider(value: string): ModelProvider {
+  return value === 'anthropic' ? 'anthropic' : 'openai-compatible';
 }

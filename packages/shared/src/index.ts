@@ -37,7 +37,7 @@ export function roleAtLeast(actual: ProjectRole, required: ProjectRole): boolean
   return ROLE_RANK[actual] >= ROLE_RANK[required];
 }
 
-export const MODEL_PROVIDERS = ['openai-compatible', 'anthropic', 'deepseek', 'qwen'] as const;
+export const MODEL_PROVIDERS = ['openai-compatible', 'anthropic'] as const;
 export type ModelProvider = (typeof MODEL_PROVIDERS)[number];
 
 export const ERROR_CODES = {
