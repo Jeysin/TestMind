@@ -1193,6 +1193,15 @@ export class GenerationService {
       },
     );
     if (await this.isCancelled(task.id)) return;
+    const remainingCount = saved.model.endpoints.filter((endpoint) =>
+      endpointNeedsSchemaCompletion({
+        method: endpoint.method,
+        parameters: endpoint.parameters as unknown[],
+        requestSchema: endpoint.requestSchema,
+        responseSchema: endpoint.responseSchema,
+        analysis: endpoint.analysis,
+      }),
+    ).length;
     await this.finishTask(task.id, {
       status: 'succeeded',
       stage: 'completed',
@@ -1204,6 +1213,7 @@ export class GenerationService {
         targetCount: targets.length,
         generatedCount: updates.size,
         updatedCount: saved.updatedCount,
+        remainingCount,
         modelId: saved.model.id,
         modelVersion: saved.model.version,
         endpointRefs: [...updates.keys()].slice(0, 60),

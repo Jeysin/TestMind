@@ -14,6 +14,25 @@ async function fetchWithTimeout(
   }
 }
 
+function formatProviderError(status: number, raw: string): string {
+  const detail = raw
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 300);
+  const base = `AI provider error ${status}${detail ? `: ${detail}` : ''}`;
+  if (status === 404) {
+    return `${base}（请检查模型 Base URL 是否包含正确路径，例如 /v1，以及模型名称是否正确）`;
+  }
+  if (status === 401 || status === 403) {
+    return `${base}（请检查模型 API Key 是否有效）`;
+  }
+  if (status === 429) {
+    return `${base}（请求频率或额度受限，请稍后重试）`;
+  }
+  return base;
+}
+
 export class OpenAiCompatibleProvider implements AiProvider {
   readonly kind = 'openai-compatible' as const;
 
@@ -43,8 +62,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
     );
 
     if (!response.ok) {
-      const text = await response.text();
-      const error = new Error(`AI provider error ${response.status}: ${text.slice(0, 500)}`);
+      const error = new Error(formatProviderError(response.status, await response.text()));
       (error as Error & { status?: number }).status = response.status;
       throw error;
     }
@@ -105,8 +123,7 @@ export class AnthropicProvider implements AiProvider {
     );
 
     if (!response.ok) {
-      const text = await response.text();
-      const error = new Error(`AI provider error ${response.status}: ${text.slice(0, 500)}`);
+      const error = new Error(formatProviderError(response.status, await response.text()));
       (error as Error & { status?: number }).status = response.status;
       throw error;
     }

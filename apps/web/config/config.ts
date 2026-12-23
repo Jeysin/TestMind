@@ -96,6 +96,13 @@ export default defineConfig({
       wrappers: ['@/components/AuthGuard'],
     },
     {
+      name: '任务列表',
+      icon: 'unordered-list',
+      path: '/tasks',
+      component: '@/pages/tasks',
+      wrappers: ['@/components/AuthGuard'],
+    },
+    {
       name: '审计日志',
       icon: 'audit',
       path: '/audit-logs',

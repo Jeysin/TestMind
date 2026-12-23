@@ -1,4 +1,4 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Param, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { UserSummary } from '@testmind/shared';
 import { CurrentUser } from '../../common/auth.decorators';
@@ -127,6 +127,26 @@ export class GlobalController {
     const { page, pageSize, offset } = parsePagination(query);
     const result = await this.global.listDefects(user, parseFilters(query), page, pageSize, offset);
     return paginated(result.items, result.total, page, pageSize);
+  }
+
+  @Get('tasks')
+  async tasks(@CurrentUser() user: UserSummary, @Query() query: Record<string, unknown>) {
+    const { page, pageSize, offset } = parsePagination(query);
+    const result = await this.global.listGenerationTasks(
+      user,
+      parseFilters(query),
+      page,
+      pageSize,
+      offset,
+    );
+    return paginated(result.items, result.total, page, pageSize);
+  }
+
+  @Get('tasks/:taskId')
+  async task(@CurrentUser() user: UserSummary, @Param('taskId') taskId: string) {
+    const task = await this.global.getGenerationTask(user, taskId);
+    if (!task) throw new NotFoundException('Generation task not found');
+    return task;
   }
 
   @Get('audit-logs')

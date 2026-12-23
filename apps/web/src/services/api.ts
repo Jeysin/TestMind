@@ -910,9 +910,14 @@ export interface GenerationTask {
   provider: string | null;
   model: string | null;
   promptVersion: string | null;
+  createdBy: string | null;
   createdAt: string;
+  updatedAt: string;
+  startedAt: string | null;
   finishedAt: string | null;
 }
+
+export type GlobalGenerationTask = GenerationTask & { projectName: string };
 
 export const systemModelApi = {
   getLatest: (projectId: string) =>
@@ -2678,5 +2683,7 @@ export const globalApi = {
   uiCases: (params: GlobalListParams = {}) => globalList<GlobalUiCase>('ui-cases', params),
   runs: (params: GlobalListParams = {}) => globalList<GlobalRun>('runs', params),
   defects: (params: GlobalListParams = {}) => globalList<GlobalDefect>('defects', params),
+  tasks: (params: GlobalListParams = {}) => globalList<GlobalGenerationTask>('tasks', params),
+  task: (taskId: string) => apiRequest<GlobalGenerationTask>(`/global/tasks/${taskId}`),
   auditLogs: (params: GlobalListParams = {}) => globalList<GlobalAuditLog>('audit-logs', params),
 };

@@ -613,10 +613,13 @@ export function OverviewTab({
 
       <Card
         id="overview-generation-tasks"
-        title="生成任务"
+        title="任务列表"
         style={{ marginBottom: 16 }}
         extra={
           <Space>
+            <Button size="small" onClick={() => history.push(`/tasks?projectId=${projectId}`)}>
+              查看全部任务
+            </Button>
             <Button size="small" onClick={() => onNavigateTab('test-plans')}>
               生成测试计划
             </Button>
@@ -627,7 +630,7 @@ export function OverviewTab({
         }
       >
         {tasks.length === 0 ? (
-          <Empty description="暂无生成任务，可在「测试计划」或「接口列表」中发起 AI 生成" />
+          <Empty description="暂无任务，可在「测试计划」或「接口列表」中发起 AI 生成" />
         ) : (
           <Table<GenerationTask>
             rowKey="id"
@@ -698,8 +701,11 @@ export function OverviewTab({
                   }
                   if (record.type === 'endpoint_schemas' && record.status === 'succeeded') {
                     const updated = Number(result.updatedCount ?? 0);
+                    const remaining = Number(result.remainingCount ?? 0);
                     return updated > 0
-                      ? `补全 ${updated} 个接口的请求参数 / 数据模型（模型 v${result.modelVersion ?? '-'}）`
+                      ? `补全 ${updated} 个接口的请求参数 / 数据模型（模型 v${result.modelVersion ?? '-'}）${
+                          remaining > 0 ? `，仍有 ${remaining} 个待补全` : '，已全部补全'
+                        }`
                       : String(result.message ?? '接口模型已完整');
                   }
                   return '-';

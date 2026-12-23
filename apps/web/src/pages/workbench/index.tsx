@@ -288,11 +288,11 @@ export default function WorkbenchPage() {
           <StatTile
             icon={<RobotOutlined />}
             tone={styles.toneGreen}
-            label="生成任务"
+            label="任务列表"
             value={generation.active}
             unit="进行中"
             hint={`累计 ${generation.total} 个 · 性能场景 ${assets.perfScenarios}`}
-            onClick={() => history.push('/test-plans')}
+            onClick={() => history.push('/tasks')}
           />
         </section>
 

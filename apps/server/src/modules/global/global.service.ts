@@ -19,6 +19,7 @@ import {
   businessFlows,
   defects,
   environments,
+  generationTasks,
   perfScenarios,
   projectMembers,
   projects,
@@ -606,6 +607,69 @@ export class GlobalService {
       .limit(pageSize)
       .offset(offset);
     return { items, total: Number(totalRow?.value ?? 0), page, pageSize };
+  }
+
+  async listGenerationTasks(
+    user: UserSummary,
+    filters: GlobalListFilters,
+    page: number,
+    pageSize: number,
+    offset: number,
+  ) {
+    const accessible = await this.accessibleProjects(user);
+    const scope = this.resolveScope(accessible, filters.projectId);
+    if (!scope) return { items: [], total: 0, page, pageSize };
+
+    const conditions = [inArray(generationTasks.projectId, scope.ids)];
+    if (filters.status) conditions.push(eq(generationTasks.status, filters.status));
+    if (filters.type) conditions.push(eq(generationTasks.type, filters.type));
+    if (filters.q) {
+      const pattern = likePattern(filters.q);
+      const search = or(
+        ilike(generationTasks.type, pattern),
+        ilike(generationTasks.stage, pattern),
+        ilike(generationTasks.error, pattern),
+        ilike(projects.name, pattern),
+      );
+      if (search) conditions.push(search);
+    }
+    const where = and(...conditions);
+    const [totalRow] = await this.db.db
+      .select({ value: count() })
+      .from(generationTasks)
+      .innerJoin(projects, eq(projects.id, generationTasks.projectId))
+      .where(where);
+    const items = await this.db.db
+      .select({
+        ...getTableColumns(generationTasks),
+        projectName: projects.name,
+      })
+      .from(generationTasks)
+      .innerJoin(projects, eq(projects.id, generationTasks.projectId))
+      .where(where)
+      .orderBy(desc(generationTasks.createdAt), desc(generationTasks.id))
+      .limit(pageSize)
+      .offset(offset);
+    return { items, total: Number(totalRow?.value ?? 0), page, pageSize };
+  }
+
+  async getGenerationTask(user: UserSummary, taskId: string) {
+    if (!UUID_RE.test(taskId)) {
+      return null;
+    }
+    const [task] = await this.db.db
+      .select({
+        ...getTableColumns(generationTasks),
+        projectName: projects.name,
+      })
+      .from(generationTasks)
+      .innerJoin(projects, eq(projects.id, generationTasks.projectId))
+      .where(eq(generationTasks.id, taskId))
+      .limit(1);
+    if (!task) return null;
+    const accessible = await this.accessibleProjects(user);
+    if (!accessible.some((item) => item.id === task.projectId)) return null;
+    return task;
   }
 
   async listAuditLogs(

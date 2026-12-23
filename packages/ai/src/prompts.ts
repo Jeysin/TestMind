@@ -10,7 +10,7 @@ export const PROMPT_VERSIONS = {
   testSuites: 'v1',
   testDataSets: 'v1',
   businessFlows: 'v1',
-  endpointSchemas: 'v3',
+  endpointSchemas: 'v4',
   updateProposal: 'v1',
   perfScenario: 'v1',
   perfInterpretation: 'v1',
@@ -215,6 +215,7 @@ Rules:
 - Include path parameters for every "{name}" placeholder; include query/header/cookie parameters only when evidenced.
 - Respect analysis.requestBodyKind / analysis.responseBodyKind: when either is "none" (for example GET without body, or void/ResponseEntity<Void>/204), do not invent a request body or response schema; when it is "unknown", use analysis.gaps and the source code to resolve the missing structure.
 - If analysis.gaps mentions external-wrapper, external-type, raw-generic or dynamic-type, replace any approximate schema with a complete schema inferred from the source code context, including real wrapper fields (such as code/message/data or list/total) when evidenced.
+- For every target endpoint you MUST return a non-null requestSchema when analysis.requestBodyKind is "unknown" and a non-null responseSchema when analysis.responseBodyKind is "unknown"; never omit a missing schema. When an external class is unavailable, infer a minimal reasonable object schema from endpoint semantics and field usage, and note assumptions in summary.
 - For requestContentType use application/json unless code indicates multipart/form-data or application/x-www-form-urlencoded.
 - ${USER_PROMPT_RULE}
 - ${PROMPT_SAFETY_GUARD}
