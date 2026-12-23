@@ -1265,7 +1265,8 @@ html[data-theme="dark-classic"] .ant-tag-pink {
    Data display details
    ========================================================================== */
 .ant-descriptions .ant-descriptions-view {
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
   border-color: var(--tm-border) !important;
   border-radius: 14px !important;
 }
@@ -1274,6 +1275,11 @@ html[data-theme="dark-classic"] .ant-tag-pink {
 .ant-descriptions-bordered .ant-descriptions-row > td {
   padding: 10px 14px !important;
   border-color: var(--tm-border) !important;
+}
+
+.ant-descriptions .ant-descriptions-item-label {
+  white-space: nowrap;
+  word-break: keep-all;
 }
 
 .ant-descriptions-bordered .ant-descriptions-item-label {

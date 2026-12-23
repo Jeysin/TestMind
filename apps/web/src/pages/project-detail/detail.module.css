@@ -364,15 +364,13 @@
 }
 
 .overviewStatLabel {
-  display: flex;
-  align-items: flex-end;
-  min-height: 30px;
   overflow: hidden;
   color: var(--tm-text-tertiary);
   font-size: 11px;
   font-weight: 500;
   line-height: 1.35;
-  word-break: break-word;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .overviewStatValue {
