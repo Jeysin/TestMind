@@ -396,7 +396,6 @@ export class UiService {
         .values({
           id,
           projectId,
-          planId: null,
           modelId: latest.id,
           type: caseTypeForPlatform(platform),
           name: draft.name,
@@ -506,7 +505,6 @@ export class UiService {
         .values({
           id,
           projectId,
-          planId: null,
           modelId: latest?.id ?? null,
           type: caseTypeForPlatform(platform),
           name: definition.name,

@@ -28,6 +28,13 @@ export function endpointKey(method: string, path: string): string {
   return `${method.toUpperCase()} ${normalizeEndpointPath(path)}`;
 }
 
+export function parseEndpointRef(ref: string): { method: string; path: string } | null {
+  const match = /^\s*([A-Za-z]+)\s+(.+?)\s*$/.exec(ref);
+  if (!match) return null;
+  const path = match[2].trim().replace(/\/+$/, '') || '/';
+  return { method: match[1].toUpperCase(), path };
+}
+
 export function computeEndpointCoverage(
   executed: EndpointRef[],
   allEndpoints: EndpointRef[],

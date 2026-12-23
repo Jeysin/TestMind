@@ -21,6 +21,8 @@ import {
   secrets,
   testCases,
   testDataSets,
+  testPlanCases,
+  testPlans,
   testResults,
   testRuns,
   testSuites,
@@ -29,9 +31,16 @@ import { SecretCipher } from '../../infra/crypto/secret-cipher';
 import { QueueService } from '../../infra/queue/queue.service';
 import { OBJECT_STORAGE, type ObjectStorage } from '../../infra/storage/object-storage';
 import { logger } from '../../logger';
+import { buildCaseSnapshot } from '../generation/case-versions';
 import { SystemModelService } from '../system-model/system-model.service';
 import { UiDesktopExecutorService } from '../ui/ui-desktop-executor.service';
 import { type UiExecutionOutcome, UiWebExecutorService } from '../ui/ui-web-executor.service';
+import {
+  evaluatePlanCriteria,
+  type PlanEvaluation,
+  type PlanPassCriteria,
+  parseEndpointRefs,
+} from './plan-criteria';
 import { compactResultSnapshot } from './result-snapshot';
 import {
   type AssertionLike,
@@ -39,6 +48,7 @@ import {
   computeEndpointCoverage,
   computePassRate,
   type EndpointRef,
+  endpointKey,
 } from './run-stats';
 
 type SuiteRow = typeof testSuites.$inferSelect;
@@ -61,6 +71,8 @@ export interface DataSetInput {
 
 export interface CreateRunInput {
   suiteId?: string;
+  planId?: string;
+  planSnapshot?: Record<string, unknown>;
   caseIds?: string[];
   environmentId?: string;
   dataSetId?: string;
@@ -73,7 +85,16 @@ export interface CreateRunInput {
 export interface RunFilters {
   status?: string;
   suiteId?: string;
+  planId?: string;
   type?: string;
+}
+
+export interface CreatePlanRunInput {
+  environmentId?: string;
+  dataSetId?: string;
+  name?: string;
+  timeoutMs?: number;
+  retries?: number;
 }
 
 function toRunnerCase(row: CaseRow): RunnerCase {
@@ -192,6 +213,76 @@ export class RunsService {
   ) {
     await this.getSuite(projectId, suiteId);
     return this.createRun(projectId, userId, { ...options, suiteId });
+  }
+
+  // ---------- Test plan runs ----------
+
+  private async getPlan(projectId: string, planId: string) {
+    const [plan] = await this.db.db
+      .select()
+      .from(testPlans)
+      .where(and(eq(testPlans.id, planId), eq(testPlans.projectId, projectId)))
+      .limit(1);
+    if (!plan) {
+      throw notFound('Test plan not found');
+    }
+    return plan;
+  }
+
+  async createPlanRun(
+    projectId: string,
+    userId: string,
+    planId: string,
+    options: CreatePlanRunInput = {},
+  ): Promise<RunRow> {
+    const plan = await this.getPlan(projectId, planId);
+    const linkedCases = await this.db.db
+      .select({ id: testCases.id })
+      .from(testPlanCases)
+      .innerJoin(testCases, eq(testPlanCases.caseId, testCases.id))
+      .where(
+        and(
+          eq(testPlanCases.planId, planId),
+          eq(testCases.projectId, projectId),
+          eq(testCases.status, 'approved'),
+        ),
+      )
+      .orderBy(asc(testCases.createdAt), asc(testCases.id));
+    const caseIds = linkedCases.map((row) => row.id);
+    if (caseIds.length === 0) {
+      throw validationError(
+        undefined,
+        '该测试计划下暂无可执行的已确认用例，请先确认用例或通过 AI 生成后采纳',
+      );
+    }
+    return this.createRun(projectId, userId, {
+      caseIds,
+      planId: plan.id,
+      planSnapshot: {
+        id: plan.id,
+        name: plan.name,
+        riskLevel: plan.riskLevel,
+        scope: plan.scope,
+        passCriteria: plan.passCriteria,
+      },
+      ...(options.environmentId ? { environmentId: options.environmentId } : {}),
+      ...(options.dataSetId ? { dataSetId: options.dataSetId } : {}),
+      ...(options.name ? { name: options.name } : {}),
+      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+      ...(options.retries !== undefined ? { retries: options.retries } : {}),
+      trigger: 'plan',
+    });
+  }
+
+  async listPlanRuns(
+    projectId: string,
+    planId: string,
+    page: number,
+    pageSize: number,
+    offset: number,
+  ) {
+    await this.getPlan(projectId, planId);
+    return this.listRuns(projectId, { planId }, page, pageSize, offset);
   }
 
   // ---------- Data sets ----------
@@ -326,17 +417,26 @@ export class RunsService {
     const retries = input.retries ?? 0;
 
     const runId = uuidv7();
-    const runType = suite ? 'suite' : allUiCases ? 'ui' : 'adhoc';
+    const runType = input.planId ? 'plan' : suite ? 'suite' : allUiCases ? 'ui' : 'adhoc';
+    const planSnapshot = input.planSnapshot ?? {};
+    const planName =
+      typeof planSnapshot.name === 'string' && planSnapshot.name.trim()
+        ? planSnapshot.name.trim()
+        : '';
     const [run] = await this.db.db
       .insert(testRuns)
       .values({
         id: runId,
         projectId,
         suiteId: suite?.id ?? null,
+        planId: input.planId ?? null,
+        planSnapshot,
         environmentId: environment.id,
         dataSetId: dataSet?.id ?? null,
         caseIds: orderedIds,
-        name: input.name?.trim() || `${suite?.name ?? '自定义用例'} 运行`,
+        name:
+          input.name?.trim() ||
+          (planName ? `${planName} 计划执行` : `${suite?.name ?? '自定义用例'} 运行`),
         type: runType,
         trigger: input.trigger ?? 'manual',
         status: 'queued',
@@ -558,6 +658,17 @@ export class RunsService {
         method: endpoint.method,
         path: endpoint.path,
       }));
+      const highRiskEndpointKeys = new Set(
+        (modelDetail?.endpoints ?? [])
+          .filter((endpoint) => endpoint.riskLevel === 'high')
+          .map((endpoint) => endpointKey(endpoint.method, endpoint.path)),
+      );
+      const planSnapshot = (run.planSnapshot ?? {}) as {
+        name?: string;
+        scope?: { endpoints?: string[]; excluded?: string[] };
+        passCriteria?: PlanPassCriteria;
+      };
+      const planScopeRefs = parseEndpointRefs(planSnapshot.scope?.endpoints);
 
       const options = ((latestStats.options as
         | { timeoutMs?: number; retries?: number }
@@ -575,6 +686,7 @@ export class RunsService {
       let errors = 0;
       let totalDuration = 0;
       let cancelled = false;
+      let highRiskFailures = 0;
       const executedEndpoints: EndpointRef[] = [];
       const failureEntries: Array<{ assertionResults?: AssertionLike[]; error?: string | null }> =
         [];
@@ -642,6 +754,12 @@ export class RunsService {
             assertionResults: result.assertions as AssertionLike[],
             error: result.error ?? null,
           });
+          if (
+            result.status !== 'passed' &&
+            highRiskEndpointKeys.has(endpointKey(testCase.method, testCase.path))
+          ) {
+            highRiskFailures += 1;
+          }
           Object.assign(sharedVariables, result.extractedVariables);
 
           const artifacts: Record<string, unknown> = { ...(uiOutcome?.artifacts ?? {}) };
@@ -666,6 +784,7 @@ export class RunsService {
             projectId: run.projectId,
             caseId: testCase.id,
             caseVersion: testCase.version,
+            caseSnapshot: buildCaseSnapshot(testCase as unknown as Record<string, unknown>),
             iteration,
             status: result.status,
             durationMs: result.durationMs,
@@ -702,7 +821,10 @@ export class RunsService {
         if (cancelled) break;
       }
 
-      const coverage = computeEndpointCoverage(executedEndpoints, endpointRefs);
+      const coverage = computeEndpointCoverage(
+        executedEndpoints,
+        planScopeRefs.length > 0 ? planScopeRefs : endpointRefs,
+      );
       const failureReasons = buildFailureReasons(failureEntries);
       let finalStatus: 'succeeded' | 'failed' | 'cancelled';
       let runError: string | null = null;
@@ -717,6 +839,17 @@ export class RunsService {
       } else {
         finalStatus = 'succeeded';
       }
+      const finalPassRate = computePassRate(passed, completed);
+      const planEvaluation: PlanEvaluation | null = planSnapshot.passCriteria
+        ? evaluatePlanCriteria({
+            criteria: planSnapshot.passCriteria,
+            completed,
+            passRate: finalPassRate,
+            coverage,
+            highRiskFailures,
+            cancelled,
+          })
+        : null;
       const finalStats = {
         ...latestStats,
         total,
@@ -724,13 +857,14 @@ export class RunsService {
         passed,
         failed,
         errors,
-        passRate: computePassRate(passed, completed),
+        passRate: finalPassRate,
         progress: cancelled ? (total > 0 ? Math.round((completed / total) * 100) : 0) : 100,
         durationMs: totalDuration,
         iterations: iterationRows.length,
         cases: orderedCases.length,
         endpointCoverage: coverage,
         failureReasons,
+        ...(planEvaluation ? { planEvaluation } : {}),
         finishedAt: new Date().toISOString(),
       };
       latestStats = finalStats;
@@ -756,12 +890,27 @@ export class RunsService {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       logger.warn({ err: error, runId }, 'api run failed');
+      const snapshot = (run.planSnapshot ?? {}) as { passCriteria?: PlanPassCriteria };
+      const planEvaluation = snapshot.passCriteria
+        ? evaluatePlanCriteria({
+            criteria: snapshot.passCriteria,
+            completed: Number(latestStats.completed ?? 0),
+            passRate: Number(latestStats.passRate ?? 0),
+            coverage: { covered: 0, total: 0, ratio: 0 },
+            highRiskFailures: 0,
+          })
+        : undefined;
       await this.db.db
         .update(testRuns)
         .set({
           status: 'failed',
           error: message,
-          stats: { ...latestStats, progress: 100, finishedAt: new Date().toISOString() },
+          stats: {
+            ...latestStats,
+            ...(planEvaluation ? { planEvaluation } : {}),
+            progress: 100,
+            finishedAt: new Date().toISOString(),
+          },
           finishedAt: new Date(),
         })
         .where(and(eq(testRuns.id, runId), ne(testRuns.status, 'cancelled')));
@@ -778,6 +927,7 @@ export class RunsService {
     const conditions = [eq(testRuns.projectId, projectId)];
     if (filters.status) conditions.push(eq(testRuns.status, filters.status));
     if (filters.suiteId) conditions.push(eq(testRuns.suiteId, filters.suiteId));
+    if (filters.planId) conditions.push(eq(testRuns.planId, filters.planId));
     if (filters.type) conditions.push(eq(testRuns.type, filters.type));
     const where = and(...conditions);
     const [totalRow] = await this.db.db.select({ value: count() }).from(testRuns).where(where);
@@ -785,11 +935,13 @@ export class RunsService {
       .select({
         ...getTableColumns(testRuns),
         suiteName: testSuites.name,
+        planName: testPlans.name,
         environmentName: environments.name,
         dataSetName: testDataSets.name,
       })
       .from(testRuns)
       .leftJoin(testSuites, eq(testRuns.suiteId, testSuites.id))
+      .leftJoin(testPlans, eq(testRuns.planId, testPlans.id))
       .leftJoin(environments, eq(testRuns.environmentId, environments.id))
       .leftJoin(testDataSets, eq(testRuns.dataSetId, testDataSets.id))
       .where(where)
@@ -816,12 +968,14 @@ export class RunsService {
       .select({
         ...getTableColumns(testRuns),
         suiteName: testSuites.name,
+        planName: testPlans.name,
         environmentName: environments.name,
         environmentBaseUrl: environments.baseUrl,
         dataSetName: testDataSets.name,
       })
       .from(testRuns)
       .leftJoin(testSuites, eq(testRuns.suiteId, testSuites.id))
+      .leftJoin(testPlans, eq(testRuns.planId, testPlans.id))
       .leftJoin(environments, eq(testRuns.environmentId, environments.id))
       .leftJoin(testDataSets, eq(testRuns.dataSetId, testDataSets.id))
       .where(and(eq(testRuns.id, runId), eq(testRuns.projectId, projectId)))
@@ -856,6 +1010,10 @@ export class RunsService {
     }
     return this.createRun(projectId, userId, {
       ...(run.suiteId ? { suiteId: run.suiteId } : {}),
+      ...(run.planId ? { planId: run.planId } : {}),
+      ...(run.planId && Object.keys(run.planSnapshot ?? {}).length > 0
+        ? { planSnapshot: run.planSnapshot }
+        : {}),
       caseIds: run.caseIds,
       ...(run.environmentId ? { environmentId: run.environmentId } : {}),
       ...(run.dataSetId ? { dataSetId: run.dataSetId } : {}),
@@ -890,6 +1048,7 @@ export class RunsService {
         id: testResults.id,
         caseId: testResults.caseId,
         caseVersion: testResults.caseVersion,
+        caseSnapshot: testResults.caseSnapshot,
         iteration: testResults.iteration,
         status: testResults.status,
         durationMs: testResults.durationMs,
@@ -925,16 +1084,25 @@ export class RunsService {
     const stats = (run.stats ?? {}) as Record<string, unknown>;
     const results = resultRows.map((row) => {
       const assertions = (row.assertionResults ?? []) as AssertionLike[];
+      const snapshot = (row.caseSnapshot ?? {}) as Record<string, unknown>;
+      const snapshotText = (key: string, fallback: string) =>
+        typeof snapshot[key] === 'string' && (snapshot[key] as string).length > 0
+          ? (snapshot[key] as string)
+          : fallback;
+      const snapshotTags = Array.isArray(snapshot.tags)
+        ? snapshot.tags.filter((item): item is string => typeof item === 'string')
+        : null;
       return {
         id: row.id,
         caseId: row.caseId,
-        caseName: row.caseName ?? '(已删除用例)',
+        caseName: snapshotText('name', row.caseName ?? '(已删除用例)'),
         type: row.caseType ?? 'api',
-        method: row.caseMethod ?? '',
-        path: row.casePath ?? '',
-        scenario: row.caseScenario ?? '',
-        tags: row.caseTags ?? [],
+        method: snapshotText('method', row.caseMethod ?? ''),
+        path: snapshotText('path', row.casePath ?? ''),
+        scenario: snapshotText('scenario', row.caseScenario ?? ''),
+        tags: snapshotTags ?? row.caseTags ?? [],
         caseVersion: row.caseVersion,
+        caseSnapshot: snapshot,
         iteration: row.iteration,
         status: row.status,
         durationMs: row.durationMs,
@@ -1020,6 +1188,13 @@ export class RunsService {
         status: run.status,
         suiteId: run.suiteId,
         suiteName: run.suiteName,
+        planId: run.planId,
+        planName:
+          run.planName ??
+          (typeof (run.planSnapshot as { name?: unknown } | null)?.name === 'string'
+            ? ((run.planSnapshot as { name: string }).name ?? null)
+            : null),
+        planSnapshot: run.planSnapshot,
         environmentId: run.environmentId,
         environmentName: run.environmentName,
         environmentBaseUrl: run.environmentBaseUrl,
@@ -1060,6 +1235,7 @@ export class RunsService {
               error: item.error,
             })),
           ),
+        planEvaluation: stats.planEvaluation ?? null,
         defects: {
           total: defectSummary.total,
           open: defectSummary.open,

@@ -218,7 +218,7 @@ interface CaseFormValues {
   path: string;
   scenario: string;
   tags?: string[];
-  planId?: string;
+  planIds?: string[];
   requestText: string;
   assertionsText: string;
   variablesText: string;
@@ -253,7 +253,7 @@ export function TestCasesTab({
   const [versionsCase, setVersionsCase] = useState<TestCase | null>(null);
   const [resultsCase, setResultsCase] = useState<TestCase | null>(null);
   const [planCase, setPlanCase] = useState<TestCase | null>(null);
-  const [planValue, setPlanValue] = useState<string | undefined>();
+  const [planValues, setPlanValues] = useState<string[]>([]);
   const [suiteCase, setSuiteCase] = useState<TestCase | null>(null);
   const [suiteSelection, setSuiteSelection] = useState<string[]>([]);
   const [diffFrom, setDiffFrom] = useState<number | undefined>();
@@ -373,7 +373,7 @@ export function TestCasesTab({
         path: values.path,
         scenario: values.scenario,
         tags: values.tags ?? [],
-        ...(values.planId ? { planId: values.planId } : {}),
+        planIds: values.planIds ?? [],
         request,
         assertions,
         variables,
@@ -388,7 +388,6 @@ export function TestCasesTab({
       }
       return testCasesApi.update(projectId, editing.id, {
         ...base,
-        planId: values.planId ?? null,
         ...(values.changeSummary ? { changeSummary: values.changeSummary } : {}),
       });
     },
@@ -458,7 +457,7 @@ export function TestCasesTab({
   const planMutation = useMutation({
     mutationFn: () => {
       if (!planCase) throw new Error('No case selected');
-      return testCasesApi.update(projectId, planCase.id, { planId: planValue ?? null });
+      return testCasesApi.update(projectId, planCase.id, { planIds: planValues });
     },
     onSuccess: () => {
       message.success(t('关联计划已更新'));
@@ -508,7 +507,7 @@ export function TestCasesTab({
       path: '/',
       scenario: 'positive',
       tags: [],
-      planId: undefined,
+      planIds: [],
       requestText: JSON.stringify({ pathParams: {}, query: {}, headers: {}, auth: true }, null, 2),
       assertionsText: JSON.stringify([{ type: 'status', expected: 200 }], null, 2),
       variablesText: '[]',
@@ -534,7 +533,7 @@ export function TestCasesTab({
       path: testCase.path,
       scenario: testCase.scenario,
       tags: testCase.tags ?? [],
-      planId: testCase.planId ?? undefined,
+      planIds: testCase.planIds ?? (testCase.planId ? [testCase.planId] : []),
       requestText: JSON.stringify(testCase.request ?? {}, null, 2),
       assertionsText: JSON.stringify(testCase.assertions ?? [], null, 2),
       variablesText: JSON.stringify(testCase.variables ?? [], null, 2),
@@ -554,7 +553,7 @@ export function TestCasesTab({
 
   const openPlanModal = (testCase: TestCase) => {
     setPlanCase(testCase);
-    setPlanValue(testCase.planId ?? undefined);
+    setPlanValues(testCase.planIds ?? (testCase.planId ? [testCase.planId] : []));
   };
 
   const openSuiteModal = (testCase: TestCase) => {
@@ -832,14 +831,24 @@ export function TestCasesTab({
           },
           {
             title: t('计划'),
-            dataIndex: 'planId',
-            width: 130,
-            render: (value: string | null) =>
-              value ? (
-                <Tag color="geekblue">{planNameById.get(value) ?? t('已关联计划')}</Tag>
-              ) : (
-                <span style={{ color: 'var(--tm-text-tertiary)' }}>-</span>
-              ),
+            dataIndex: 'planIds',
+            width: 180,
+            render: (_: unknown, record) => {
+              const planIds = record.planIds ?? (record.planId ? [record.planId] : []);
+              if (planIds.length === 0) {
+                return <span style={{ color: 'var(--tm-text-tertiary)' }}>-</span>;
+              }
+              return (
+                <Space size={4} wrap>
+                  {planIds.slice(0, 3).map((planId) => (
+                    <Tag key={planId} color="geekblue">
+                      {planNameById.get(planId) ?? t('已关联计划')}
+                    </Tag>
+                  ))}
+                  {planIds.length > 3 && <Tag>+{planIds.length - 3}</Tag>}
+                </Space>
+              );
+            },
           },
           {
             title: t('版本'),
@@ -1026,8 +1035,9 @@ export function TestCasesTab({
           <Form.Item label={t('标签')} name="tags">
             <Select mode="tags" placeholder={t('输入标签后回车，如 smoke / regression')} />
           </Form.Item>
-          <Form.Item label={t('关联测试计划（可选）')} name="planId">
+          <Form.Item label={t('关联测试计划（可选，可多选）')} name="planIds">
             <Select
+              mode="multiple"
               allowClear
               loading={plansQuery.isLoading}
               placeholder={t('选择测试计划')}
@@ -1434,11 +1444,12 @@ export function TestCasesTab({
         destroyOnHidden
       >
         <Select
+          mode="multiple"
           allowClear
           style={{ width: '100%' }}
-          placeholder={t('选择测试计划（不选则取消关联）')}
-          value={planValue}
-          onChange={(value) => setPlanValue(value)}
+          placeholder={t('选择测试计划（可多选，不选则取消关联）')}
+          value={planValues}
+          onChange={(value) => setPlanValues(value)}
           loading={plansQuery.isLoading}
           options={plans.map((plan) => ({
             value: plan.id,
@@ -1449,7 +1460,7 @@ export function TestCasesTab({
           }))}
         />
         <div style={{ marginTop: 8, fontSize: 12, color: 'var(--tm-text-secondary)' }}>
-          {t('需求与迭代功能已下线，用例通过测试计划组织与追溯；接口用例与 UI 用例均可关联计划。')}
+          {t('同一用例可同时服务于多个测试计划；接口用例与 UI 用例均可关联计划。')}
         </div>
       </Modal>
 

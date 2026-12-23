@@ -4,6 +4,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   real,
   text,
   timestamp,
@@ -293,7 +294,6 @@ export const testCases = pgTable(
     projectId: uuid('project_id')
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
-    planId: uuid('plan_id').references(() => testPlans.id, { onDelete: 'set null' }),
     modelId: uuid('model_id').references(() => systemModels.id, { onDelete: 'set null' }),
     type: text('type').notNull().default('api'),
     name: text('name').notNull(),
@@ -338,6 +338,23 @@ export const testCases = pgTable(
     index('test_cases_status_idx').on(table.status),
     index('test_cases_project_type_idx').on(table.projectId, table.type),
     index('test_cases_project_created_idx').on(table.projectId, table.createdAt),
+  ],
+);
+
+export const testPlanCases = pgTable(
+  'test_plan_cases',
+  {
+    planId: uuid('plan_id')
+      .notNull()
+      .references(() => testPlans.id, { onDelete: 'cascade' }),
+    caseId: uuid('case_id')
+      .notNull()
+      .references(() => testCases.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.planId, table.caseId] }),
+    index('test_plan_cases_case_id_idx').on(table.caseId),
   ],
 );
 
@@ -405,6 +422,8 @@ export const testRuns = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
     suiteId: uuid('suite_id').references(() => testSuites.id, { onDelete: 'set null' }),
+    planId: uuid('plan_id').references(() => testPlans.id, { onDelete: 'set null' }),
+    planSnapshot: jsonb('plan_snapshot').$type<Record<string, unknown>>().notNull().default({}),
     environmentId: uuid('environment_id').references(() => environments.id, {
       onDelete: 'set null',
     }),
@@ -425,6 +444,7 @@ export const testRuns = pgTable(
   (table) => [
     index('test_runs_project_id_idx').on(table.projectId),
     index('test_runs_project_created_idx').on(table.projectId, table.createdAt),
+    index('test_runs_plan_id_idx').on(table.planId),
   ],
 );
 
@@ -440,6 +460,7 @@ export const testResults = pgTable(
       .references(() => projects.id, { onDelete: 'cascade' }),
     caseId: uuid('case_id').references(() => testCases.id, { onDelete: 'set null' }),
     caseVersion: integer('case_version').notNull().default(1),
+    caseSnapshot: jsonb('case_snapshot').$type<Record<string, unknown>>().notNull().default({}),
     iteration: integer('iteration').notNull().default(0),
     status: text('status').notNull(),
     durationMs: integer('duration_ms').notNull().default(0),

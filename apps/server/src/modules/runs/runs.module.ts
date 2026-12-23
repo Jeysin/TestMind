@@ -4,6 +4,7 @@ import { UiModule } from '../ui/ui.module';
 import { RunWorkerService } from './run-worker.service';
 import {
   DataSetsController,
+  PlanRunsController,
   PublicRunsController,
   RunsController,
   SuitesController,
@@ -12,7 +13,13 @@ import { RunsService } from './runs.service';
 
 @Module({
   imports: [SystemModelModule, UiModule],
-  controllers: [SuitesController, DataSetsController, RunsController, PublicRunsController],
+  controllers: [
+    SuitesController,
+    DataSetsController,
+    RunsController,
+    PlanRunsController,
+    PublicRunsController,
+  ],
   providers: [RunsService, RunWorkerService],
   exports: [RunsService],
 })

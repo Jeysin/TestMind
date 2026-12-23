@@ -43,6 +43,14 @@ const runSuiteSchema = z.object({
   name: z.string().min(1).max(200).optional(),
 });
 
+const runPlanSchema = z.object({
+  environmentId: z.string().uuid().optional(),
+  dataSetId: z.string().uuid().optional(),
+  name: z.string().min(1).max(200).optional(),
+  timeoutMs: z.number().int().min(100).max(120000).optional(),
+  retries: z.number().int().min(0).max(3).optional(),
+});
+
 const createDataSetSchema = z.object({
   name: z.string().min(1).max(200),
   description: z.string().max(2000).optional(),
@@ -189,9 +197,10 @@ export class RunsController {
       z.object({
         status: z.string().optional(),
         suiteId: z.string().uuid().optional(),
+        planId: z.string().uuid().optional(),
         type: z.string().optional(),
       }),
-      { status: query.status, suiteId: query.suiteId, type: query.type },
+      { status: query.status, suiteId: query.suiteId, planId: query.planId, type: query.type },
     );
     const result = await this.runs.listRuns(projectId, filters, page, pageSize, offset);
     return paginated(result.items, result.total, page, pageSize);
@@ -295,6 +304,37 @@ export class RunsController {
         if (timer) clearTimeout(timer);
       };
     });
+  }
+}
+
+@ApiTags('test-plan-runs')
+@Controller('projects/:projectId/test-plans')
+@UseGuards(ProjectRoleGuard)
+export class PlanRunsController {
+  constructor(private readonly runs: RunsService) {}
+
+  @Get(':planId/runs')
+  @RequireRole('viewer')
+  async list(
+    @Param('projectId') projectId: string,
+    @Param('planId') planId: string,
+    @Query() query: Record<string, unknown>,
+  ) {
+    const { page, pageSize, offset } = parsePagination(query);
+    const result = await this.runs.listPlanRuns(projectId, planId, page, pageSize, offset);
+    return paginated(result.items, result.total, page, pageSize);
+  }
+
+  @Post(':planId/runs')
+  @RequireRole('member')
+  async create(
+    @Param('projectId') projectId: string,
+    @Param('planId') planId: string,
+    @CurrentUser() user: UserSummary,
+    @Body() body: unknown,
+  ) {
+    const input = parseInput(runPlanSchema, body ?? {});
+    return this.runs.createPlanRun(projectId, user.id, planId, input);
   }
 }
 

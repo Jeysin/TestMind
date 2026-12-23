@@ -76,6 +76,7 @@ const createCaseSchema = z.object({
     .optional(),
   extractions: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
   planId: z.string().uuid().optional(),
+  planIds: z.array(z.string().uuid()).max(50).optional(),
 });
 
 const updatePlanSchema = z.object({
@@ -119,6 +120,11 @@ const updateCaseSchema = z.object({
   extractions: z.array(z.record(z.string(), z.unknown())).optional(),
   changeSummary: z.string().max(500).optional(),
   planId: z.string().uuid().nullable().optional(),
+  planIds: z.array(z.string().uuid()).max(50).nullable().optional(),
+});
+
+const attachCasesSchema = z.object({
+  caseIds: z.array(z.string().uuid()).min(1).max(500),
 });
 
 const rollbackSchema = z.object({
@@ -254,6 +260,40 @@ export class TestPlansController {
   @RequireRole('member')
   async archive(@Param('projectId') projectId: string, @Param('planId') planId: string) {
     return this.generation.setPlanStatus(projectId, planId, 'archived');
+  }
+
+  @Delete(':planId')
+  @RequireRole('member')
+  async remove(@Param('projectId') projectId: string, @Param('planId') planId: string) {
+    await this.generation.deletePlan(projectId, planId);
+    return { ok: true };
+  }
+
+  @Get(':planId/cases')
+  @RequireRole('viewer')
+  async cases(@Param('projectId') projectId: string, @Param('planId') planId: string) {
+    return { items: await this.generation.listPlanCases(projectId, planId) };
+  }
+
+  @Post(':planId/cases')
+  @RequireRole('member')
+  async addCases(
+    @Param('projectId') projectId: string,
+    @Param('planId') planId: string,
+    @Body() body: unknown,
+  ) {
+    const input = parseInput(attachCasesSchema, body);
+    return this.generation.addCasesToPlan(projectId, planId, input.caseIds);
+  }
+
+  @Delete(':planId/cases/:caseId')
+  @RequireRole('member')
+  async removeCase(
+    @Param('projectId') projectId: string,
+    @Param('planId') planId: string,
+    @Param('caseId') caseId: string,
+  ) {
+    return this.generation.removeCaseFromPlan(projectId, planId, caseId);
   }
 }
 

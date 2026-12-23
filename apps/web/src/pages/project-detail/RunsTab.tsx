@@ -402,6 +402,14 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
             render: (value: string | null) => value ?? '-',
           },
           {
+            title: t('所属计划'),
+            dataIndex: 'planName',
+            width: 150,
+            render: (value: string | null, record) =>
+              value ??
+              (typeof record.planSnapshot?.name === 'string' ? record.planSnapshot.name : '-'),
+          },
+          {
             title: t('环境'),
             dataIndex: 'environmentName',
             width: 120,
@@ -501,6 +509,9 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                 })}
               </Descriptions.Item>
               <Descriptions.Item label={t('套件')}>{report.run.suiteName ?? '-'}</Descriptions.Item>
+              <Descriptions.Item label={t('所属计划')}>
+                {report.run.planName ?? '-'}
+              </Descriptions.Item>
               <Descriptions.Item label={t('环境')}>
                 {report.run.environmentName ?? '-'}
                 {report.run.environmentBaseUrl ? ` (${report.run.environmentBaseUrl})` : ''}
@@ -516,6 +527,48 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
               </Descriptions.Item>
               <Descriptions.Item label={t('触发方式')}>{report.run.trigger}</Descriptions.Item>
             </Descriptions>
+
+            {report.summary.planEvaluation && (
+              <Alert
+                type={report.summary.planEvaluation.passed ? 'success' : 'error'}
+                showIcon
+                style={{ marginBottom: 12 }}
+                message={
+                  report.summary.planEvaluation.passed
+                    ? t('计划达标：已满足测试计划的全部通过标准')
+                    : t('计划未达标')
+                }
+                description={
+                  report.summary.planEvaluation.passed ? (
+                    <Space wrap size={4}>
+                      <Tag color="green">
+                        {t('通过率 {value}%', {
+                          value: Math.round(report.summary.planEvaluation.metrics.passRate * 100),
+                        })}
+                      </Tag>
+                      <Tag color="green">
+                        {t('覆盖率 {value}%', {
+                          value: Math.round(
+                            report.summary.planEvaluation.metrics.coverageRatio * 100,
+                          ),
+                        })}
+                      </Tag>
+                      <Tag color="green">
+                        {t('高风险失败 {count}', {
+                          count: report.summary.planEvaluation.metrics.highRiskFailures,
+                        })}
+                      </Tag>
+                    </Space>
+                  ) : (
+                    <ul style={{ margin: 0, paddingLeft: 18 }}>
+                      {report.summary.planEvaluation.reasons.map((reason) => (
+                        <li key={reason}>{reason}</li>
+                      ))}
+                    </ul>
+                  )
+                }
+              />
+            )}
 
             {report.summary.failureReasons.length > 0 && (
               <Alert

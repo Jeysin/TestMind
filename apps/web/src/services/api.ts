@@ -496,6 +496,8 @@ export interface TestPlan {
   passCriteria: { minPassRate: number; minCoverage: number; maxHighRiskFailures: number };
   summary: string;
   status: 'draft' | 'approved' | 'archived';
+  caseCount?: number;
+  approvedCaseCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -504,6 +506,7 @@ export interface TestCase {
   id: string;
   projectId: string;
   planId: string | null;
+  planIds?: string[];
   modelId: string | null;
   type: string;
   name: string;
@@ -602,6 +605,20 @@ export interface TestDataSet {
   updatedAt: string;
 }
 
+export interface PlanEvaluation {
+  passed: boolean;
+  reasons: string[];
+  criteria: { minPassRate: number; minCoverage: number; maxHighRiskFailures: number };
+  metrics: {
+    completed: number;
+    passRate: number;
+    coverageRatio: number;
+    covered: number;
+    total: number;
+    highRiskFailures: number;
+  };
+}
+
 export interface RunStats {
   total?: number;
   completed?: number;
@@ -615,6 +632,7 @@ export interface RunStats {
   cases?: number;
   endpointCoverage?: { covered: number; total: number; ratio: number; uncovered?: string[] };
   failureReasons?: Array<{ reason: string; count: number }>;
+  planEvaluation?: PlanEvaluation | null;
   options?: { timeoutMs?: number; retries?: number };
 }
 
@@ -623,6 +641,9 @@ export interface TestRun {
   projectId: string;
   suiteId: string | null;
   suiteName?: string | null;
+  planId?: string | null;
+  planName?: string | null;
+  planSnapshot?: Record<string, unknown>;
   environmentId: string | null;
   environmentName?: string | null;
   dataSetId: string | null;
@@ -659,6 +680,7 @@ export interface RunResult {
   scenario: string;
   tags: string[];
   caseVersion: number;
+  caseSnapshot?: Record<string, unknown>;
   iteration: number;
   status: 'passed' | 'failed' | 'error';
   durationMs: number;
@@ -689,6 +711,7 @@ export interface RunReportSummary {
   cases: number;
   endpointCoverage: { covered: number; total: number; ratio: number; uncovered?: string[] };
   failureReasons: Array<{ reason: string; count: number }>;
+  planEvaluation?: PlanEvaluation | null;
   defects: { total: number; open: number; closed: number };
 }
 
@@ -726,6 +749,9 @@ export interface RunReport {
     status: string;
     suiteId: string | null;
     suiteName: string | null;
+    planId: string | null;
+    planName: string | null;
+    planSnapshot: Record<string, unknown>;
     environmentId: string | null;
     environmentName: string | null;
     environmentBaseUrl: string | null;
@@ -1143,6 +1169,8 @@ export const generationApi = {
 export const testPlansApi = {
   list: (projectId: string) =>
     apiRequest<{ items: TestPlan[] }>(`/projects/${projectId}/test-plans`),
+  get: (projectId: string, planId: string) =>
+    apiRequest<TestPlan>(`/projects/${projectId}/test-plans/${planId}`),
   create: (
     projectId: string,
     body: {
@@ -1182,6 +1210,50 @@ export const testPlansApi = {
     apiRequest<TestPlan>(`/projects/${projectId}/test-plans/${planId}/archive`, {
       method: 'POST',
     }),
+  remove: (projectId: string, planId: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/test-plans/${planId}`, {
+      method: 'DELETE',
+    }),
+  listCases: (projectId: string, planId: string) =>
+    apiRequest<{ items: TestCase[] }>(`/projects/${projectId}/test-plans/${planId}/cases`),
+  addCases: (projectId: string, planId: string, caseIds: string[]) =>
+    apiRequest<{ added: number; caseCount: number; approvedCaseCount: number }>(
+      `/projects/${projectId}/test-plans/${planId}/cases`,
+      { method: 'POST', body: JSON.stringify({ caseIds }) },
+    ),
+  removeCase: (projectId: string, planId: string, caseId: string) =>
+    apiRequest<{ ok: boolean; caseCount: number; approvedCaseCount: number }>(
+      `/projects/${projectId}/test-plans/${planId}/cases/${caseId}`,
+      { method: 'DELETE' },
+    ),
+  listRuns: (
+    projectId: string,
+    planId: string,
+    filters: { page?: number; pageSize?: number } = {},
+  ) => {
+    const params = new URLSearchParams({
+      page: String(filters.page ?? 1),
+      pageSize: String(filters.pageSize ?? 30),
+    });
+    return apiRequest<Paginated<TestRun>>(
+      `/projects/${projectId}/test-plans/${planId}/runs?${params.toString()}`,
+    );
+  },
+  run: (
+    projectId: string,
+    planId: string,
+    body: {
+      environmentId?: string;
+      dataSetId?: string;
+      name?: string;
+      timeoutMs?: number;
+      retries?: number;
+    } = {},
+  ) =>
+    apiRequest<TestRun>(`/projects/${projectId}/test-plans/${planId}/runs`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 };
 
 export const testCasesApi = {
@@ -1195,6 +1267,7 @@ export const testCasesApi = {
       source?: string;
       method?: string;
       type?: string;
+      planId?: string;
       page?: number;
       pageSize?: number;
     } = {},
@@ -1203,6 +1276,7 @@ export const testCasesApi = {
       page: String(filters.page ?? 1),
       pageSize: String(filters.pageSize ?? 100),
     });
+    if (filters.planId) params.set('planId', filters.planId);
     if (filters.status) params.set('status', filters.status);
     if (filters.scenario) params.set('scenario', filters.scenario);
     if (filters.q) params.set('q', filters.q);
@@ -1231,6 +1305,7 @@ export const testCasesApi = {
       scripts?: { pre?: string; post?: string };
       extractions?: Array<Record<string, unknown>>;
       planId?: string;
+      planIds?: string[];
     },
   ) =>
     apiRequest<TestCase>(`/projects/${projectId}/test-cases`, {
@@ -1255,6 +1330,7 @@ export const testCasesApi = {
       extractions: Array<Record<string, unknown>>;
       changeSummary: string;
       planId: string | null;
+      planIds: string[] | null;
     }>,
   ) =>
     apiRequest<TestCase>(`/projects/${projectId}/test-cases/${caseId}`, {
@@ -1382,6 +1458,7 @@ export const runsApi = {
     filters: {
       status?: string;
       suiteId?: string;
+      planId?: string;
       type?: string;
       page?: number;
       pageSize?: number;
@@ -1393,6 +1470,7 @@ export const runsApi = {
     });
     if (filters.status) params.set('status', filters.status);
     if (filters.suiteId) params.set('suiteId', filters.suiteId);
+    if (filters.planId) params.set('planId', filters.planId);
     if (filters.type) params.set('type', filters.type);
     return apiRequest<Paginated<TestRun>>(`/projects/${projectId}/runs?${params.toString()}`);
   },

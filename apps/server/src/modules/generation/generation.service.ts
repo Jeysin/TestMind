@@ -25,9 +25,9 @@ import {
   validateApiCase,
 } from '@testmind/core';
 import { normalizeLocale, type SupportedLocale, uuidv7 } from '@testmind/shared';
-import { and, count, desc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, getTableColumns, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import { stringify as stringifyYaml } from 'yaml';
-import { AppError, conflict, notFound } from '../../common/errors';
+import { AppError, conflict, notFound, validationError } from '../../common/errors';
 import { loadConfig } from '../../config';
 import { DbService } from '../../db/db.service';
 import {
@@ -36,6 +36,7 @@ import {
   testCases,
   testCaseVersions,
   testDataSets,
+  testPlanCases,
   testPlans,
   testResults,
   testRuns,
@@ -55,11 +56,12 @@ import {
   type SnapshotDiffEntry,
   summarizeChanges,
 } from './case-versions';
+import { filterEndpointsByPlanScope } from './plan-scope';
 import { runCasesInSandbox } from './sandbox-runner';
 
 type TaskRow = typeof generationTasks.$inferSelect;
-type PlanRow = typeof testPlans.$inferSelect;
 type CaseRow = typeof testCases.$inferSelect;
+type CaseView = CaseRow & { planIds: string[]; planId: string | null };
 
 export type GenerationTaskType =
   | 'test_plan'
@@ -97,6 +99,7 @@ export interface CaseUpdateInput {
   extractions?: Array<Record<string, unknown>>;
   changeSummary?: string;
   planId?: string | null;
+  planIds?: string[] | null;
 }
 
 export interface CaseFilters {
@@ -713,10 +716,20 @@ export class GenerationService {
 
   private async runApiCasesTask(task: TaskRow, modelDetail: SystemModelDetail) {
     const locale = await this.resolveTaskLocale(task);
-    const modelLike = toSystemModelLike(modelDetail);
     const plan = task.input.planId
       ? await this.getPlan(task.projectId, String(task.input.planId))
       : null;
+    const scopedEndpoints = plan
+      ? filterEndpointsByPlanScope(modelDetail.endpoints, plan.scope)
+      : modelDetail.endpoints;
+    if (plan && scopedEndpoints.length === 0) {
+      throw new Error('测试计划范围内没有可用于生成用例的接口，请检查计划的覆盖接口与排除接口配置');
+    }
+    const scopedModelDetail = { ...modelDetail, endpoints: scopedEndpoints };
+    const modelLike = toSystemModelLike(scopedModelDetail);
+    const scopedEndpointRefs = scopedEndpoints.map(
+      (endpoint) => `${endpoint.method} ${endpoint.path}`,
+    );
     const existingCases = await this.db.db
       .select({ method: testCases.method, path: testCases.path, scenario: testCases.scenario })
       .from(testCases)
@@ -733,7 +746,7 @@ export class GenerationService {
 
     if (ai.isFixture || !ai.gateway) {
       rawCases = generateFixtureApiCases(modelLike, {
-        endpointRefs: plan?.scope?.endpoints,
+        ...(plan ? { endpointRefs: scopedEndpointRefs } : {}),
         locale,
       }) as unknown as GeneratedApiCase[];
       promptVersion = 'fixture-v1';
@@ -779,7 +792,7 @@ export class GenerationService {
 
     if (await this.isCancelled(task.id)) return;
 
-    const endpoints = modelDetail.endpoints.map((endpoint) => ({
+    const endpoints = scopedEndpoints.map((endpoint) => ({
       method: endpoint.method,
       path: endpoint.path,
       operationId: endpoint.operationId ?? undefined,
@@ -871,7 +884,6 @@ export class GenerationService {
             .values({
               id,
               projectId: task.projectId,
-              planId: plan?.id ?? null,
               modelId: modelDetail.id,
               type: 'api',
               name: item.testCase.title,
@@ -912,6 +924,12 @@ export class GenerationService {
             changeSummary: locale === 'en-US' ? 'AI generated initial version' : 'AI 生成初始版本',
             createdBy: task.createdBy,
           });
+          if (plan) {
+            await tx
+              .insert(testPlanCases)
+              .values({ planId: plan.id, caseId: created.id })
+              .onConflictDoNothing();
+          }
           savedIds.push(id);
         }
       });
@@ -1565,6 +1583,67 @@ export class GenerationService {
 
   // ---------- Test plans ----------
 
+  private async getPlanCaseCounts(planIds: string[]) {
+    const result = new Map<string, { caseCount: number; approvedCaseCount: number }>();
+    if (planIds.length === 0) return result;
+    const rows = await this.db.db
+      .select({
+        planId: testPlanCases.planId,
+        caseCount: count(),
+        approvedCaseCount: sql<number>`count(*) filter (where ${testCases.status} = 'approved')`,
+      })
+      .from(testPlanCases)
+      .innerJoin(testCases, eq(testPlanCases.caseId, testCases.id))
+      .where(inArray(testPlanCases.planId, planIds))
+      .groupBy(testPlanCases.planId);
+    for (const row of rows) {
+      result.set(row.planId, {
+        caseCount: Number(row.caseCount ?? 0),
+        approvedCaseCount: Number(row.approvedCaseCount ?? 0),
+      });
+    }
+    return result;
+  }
+
+  private async getPlanIdsForCases(caseIds: string[]): Promise<Map<string, string[]>> {
+    const result = new Map<string, string[]>();
+    if (caseIds.length === 0) return result;
+    const rows = await this.db.db
+      .select({ caseId: testPlanCases.caseId, planId: testPlanCases.planId })
+      .from(testPlanCases)
+      .where(inArray(testPlanCases.caseId, caseIds))
+      .orderBy(testPlanCases.createdAt, testPlanCases.planId);
+    for (const row of rows) {
+      const list = result.get(row.caseId) ?? [];
+      list.push(row.planId);
+      result.set(row.caseId, list);
+    }
+    return result;
+  }
+
+  private async decorateCases<T extends CaseRow>(rows: T[]): Promise<Array<T & CaseView>> {
+    const planIdsByCase = await this.getPlanIdsForCases(rows.map((row) => row.id));
+    return rows.map((row) => {
+      const planIds = planIdsByCase.get(row.id) ?? [];
+      return { ...row, planIds, planId: planIds[0] ?? null };
+    });
+  }
+
+  private async validatePlanIds(projectId: string, planIds: string[]): Promise<string[]> {
+    const unique = [...new Set(planIds)];
+    if (unique.length === 0) return [];
+    const rows = await this.db.db
+      .select({ id: testPlans.id })
+      .from(testPlans)
+      .where(and(eq(testPlans.projectId, projectId), inArray(testPlans.id, unique)));
+    const found = new Set(rows.map((row) => row.id));
+    const missing = unique.filter((id) => !found.has(id));
+    if (missing.length > 0) {
+      throw validationError({ missing }, `Unknown test plan ids: ${missing.join(', ')}`);
+    }
+    return unique;
+  }
+
   async createPlan(
     projectId: string,
     userId: string,
@@ -1602,18 +1681,24 @@ export class GenerationService {
         createdBy: userId,
       })
       .returning();
-    return created;
+    return { ...created, caseCount: 0, approvedCaseCount: 0 };
   }
 
   async listPlans(projectId: string) {
-    return this.db.db
+    const rows = await this.db.db
       .select()
       .from(testPlans)
       .where(eq(testPlans.projectId, projectId))
       .orderBy(desc(testPlans.createdAt));
+    const counts = await this.getPlanCaseCounts(rows.map((row) => row.id));
+    return rows.map((row) => ({
+      ...row,
+      caseCount: counts.get(row.id)?.caseCount ?? 0,
+      approvedCaseCount: counts.get(row.id)?.approvedCaseCount ?? 0,
+    }));
   }
 
-  async getPlan(projectId: string, planId: string): Promise<PlanRow> {
+  async getPlan(projectId: string, planId: string) {
     const [plan] = await this.db.db
       .select()
       .from(testPlans)
@@ -1622,7 +1707,12 @@ export class GenerationService {
     if (!plan) {
       throw notFound('Test plan not found');
     }
-    return plan;
+    const counts = await this.getPlanCaseCounts([planId]);
+    return {
+      ...plan,
+      caseCount: counts.get(planId)?.caseCount ?? 0,
+      approvedCaseCount: counts.get(planId)?.approvedCaseCount ?? 0,
+    };
   }
 
   async updatePlan(
@@ -1651,7 +1741,12 @@ export class GenerationService {
       })
       .where(eq(testPlans.id, planId))
       .returning();
-    return updated;
+    const counts = await this.getPlanCaseCounts([planId]);
+    return {
+      ...updated,
+      caseCount: counts.get(planId)?.caseCount ?? 0,
+      approvedCaseCount: counts.get(planId)?.approvedCaseCount ?? 0,
+    };
   }
 
   async setPlanStatus(
@@ -1665,7 +1760,65 @@ export class GenerationService {
       .set({ status, updatedAt: new Date() })
       .where(eq(testPlans.id, planId))
       .returning();
-    return updated;
+    const counts = await this.getPlanCaseCounts([planId]);
+    return {
+      ...updated,
+      caseCount: counts.get(planId)?.caseCount ?? 0,
+      approvedCaseCount: counts.get(planId)?.approvedCaseCount ?? 0,
+    };
+  }
+
+  async deletePlan(projectId: string, planId: string) {
+    await this.getPlan(projectId, planId);
+    await this.db.db.delete(testPlans).where(eq(testPlans.id, planId));
+  }
+
+  async listPlanCases(projectId: string, planId: string): Promise<CaseView[]> {
+    await this.getPlan(projectId, planId);
+    const rows = await this.db.db
+      .select({ ...getTableColumns(testCases) })
+      .from(testPlanCases)
+      .innerJoin(testCases, eq(testPlanCases.caseId, testCases.id))
+      .where(and(eq(testPlanCases.planId, planId), eq(testCases.projectId, projectId)))
+      .orderBy(desc(testPlanCases.createdAt), desc(testCases.createdAt));
+    return this.decorateCases(rows as CaseRow[]);
+  }
+
+  async addCasesToPlan(projectId: string, planId: string, caseIds: string[]) {
+    await this.getPlan(projectId, planId);
+    const unique = [...new Set(caseIds)];
+    if (unique.length === 0) {
+      const counts = await this.getPlanCaseCounts([planId]);
+      return { added: 0, ...(counts.get(planId) ?? { caseCount: 0, approvedCaseCount: 0 }) };
+    }
+    const rows = await this.db.db
+      .select({ id: testCases.id })
+      .from(testCases)
+      .where(and(eq(testCases.projectId, projectId), inArray(testCases.id, unique)));
+    const found = new Set(rows.map((row) => row.id));
+    const missing = unique.filter((id) => !found.has(id));
+    if (missing.length > 0) {
+      throw validationError({ missing }, `Unknown test case ids: ${missing.join(', ')}`);
+    }
+    const inserted = await this.db.db
+      .insert(testPlanCases)
+      .values(unique.map((caseId) => ({ planId, caseId })))
+      .onConflictDoNothing()
+      .returning({ caseId: testPlanCases.caseId });
+    const counts = await this.getPlanCaseCounts([planId]);
+    return {
+      added: inserted.length,
+      ...(counts.get(planId) ?? { caseCount: 0, approvedCaseCount: 0 }),
+    };
+  }
+
+  async removeCaseFromPlan(projectId: string, planId: string, caseId: string) {
+    await this.getPlan(projectId, planId);
+    await this.db.db
+      .delete(testPlanCases)
+      .where(and(eq(testPlanCases.planId, planId), eq(testPlanCases.caseId, caseId)));
+    const counts = await this.getPlanCaseCounts([planId]);
+    return { ok: true, ...(counts.get(planId) ?? { caseCount: 0, approvedCaseCount: 0 }) };
   }
 
   // ---------- Test cases ----------
@@ -1679,7 +1832,13 @@ export class GenerationService {
   ) {
     const conditions = [eq(testCases.projectId, projectId)];
     if (filters.status) conditions.push(eq(testCases.status, filters.status));
-    if (filters.planId) conditions.push(eq(testCases.planId, filters.planId));
+    if (filters.planId) {
+      const linkedCaseIds = this.db.db
+        .select({ caseId: testPlanCases.caseId })
+        .from(testPlanCases)
+        .where(eq(testPlanCases.planId, filters.planId));
+      conditions.push(inArray(testCases.id, linkedCaseIds));
+    }
     if (filters.scenario) conditions.push(eq(testCases.scenario, filters.scenario));
     if (filters.source) conditions.push(eq(testCases.source, filters.source));
     if (filters.type) conditions.push(eq(testCases.type, filters.type));
@@ -1705,7 +1864,12 @@ export class GenerationService {
       .orderBy(desc(testCases.createdAt), desc(testCases.id))
       .limit(pageSize)
       .offset(offset);
-    return { items, total: Number(totalRow?.value ?? 0), page, pageSize };
+    return {
+      items: await this.decorateCases(items),
+      total: Number(totalRow?.value ?? 0),
+      page,
+      pageSize,
+    };
   }
 
   async getCase(projectId: string, caseId: string): Promise<CaseRow> {
@@ -1722,6 +1886,7 @@ export class GenerationService {
 
   async getCaseDetail(projectId: string, caseId: string) {
     const row = await this.getCase(projectId, caseId);
+    const [decorated] = await this.decorateCases([row]);
     await this.ensureBaselineVersion(row);
     const versions = await this.db.db
       .select({
@@ -1753,16 +1918,23 @@ export class GenerationService {
       .where(and(eq(testResults.caseId, caseId), eq(testResults.projectId, projectId)))
       .orderBy(desc(testResults.executedAt))
       .limit(10);
-    return { ...row, versions, recentResults };
+    return { ...decorated, versions, recentResults };
   }
 
   async updateCase(projectId: string, caseId: string, input: CaseUpdateInput, userId?: string) {
     const existing = await this.getCase(projectId, caseId);
     await this.ensureBaselineVersion(existing);
-    if (input.planId) {
-      await this.getPlan(projectId, input.planId);
+    let desiredPlanIds: string[] | undefined;
+    if (input.planIds !== undefined) {
+      desiredPlanIds = await this.validatePlanIds(projectId, input.planIds ?? []);
+    } else if (input.planId !== undefined) {
+      desiredPlanIds = input.planId ? await this.validatePlanIds(projectId, [input.planId]) : [];
     }
-    const planChanged = input.planId !== undefined && input.planId !== existing.planId;
+    const currentPlanIds = (await this.getPlanIdsForCases([caseId])).get(caseId) ?? [];
+    const planChanged =
+      desiredPlanIds !== undefined &&
+      (desiredPlanIds.length !== currentPlanIds.length ||
+        desiredPlanIds.some((id) => !currentPlanIds.includes(id)));
     const strength = input.assertions
       ? assertionStrength(input.assertions as unknown as ApiAssertion[])
       : undefined;
@@ -1780,21 +1952,30 @@ export class GenerationService {
       ...(input.scripts !== undefined ? { scripts: input.scripts } : {}),
       ...(input.extractions !== undefined ? { extractions: input.extractions } : {}),
       ...(strength !== undefined ? { assertionStrength: strength } : {}),
-      ...(input.planId !== undefined ? { planId: input.planId } : {}),
     };
     const candidate = { ...existing, ...next } as CaseRow;
     const diff = diffSnapshots(
       buildCaseSnapshot(existing as unknown as Record<string, unknown>),
       buildCaseSnapshot(candidate as unknown as Record<string, unknown>),
     );
+    const finalPlanIds = desiredPlanIds ?? currentPlanIds;
     if (diff.length === 0) {
-      if (!planChanged) return existing;
-      const [updated] = await this.db.db
-        .update(testCases)
-        .set({ planId: input.planId ?? null, updatedAt: new Date() })
-        .where(eq(testCases.id, caseId))
-        .returning();
-      return updated;
+      if (planChanged && desiredPlanIds) {
+        await this.db.db.transaction(async (tx) => {
+          await tx.delete(testPlanCases).where(eq(testPlanCases.caseId, caseId));
+          if (desiredPlanIds.length > 0) {
+            await tx
+              .insert(testPlanCases)
+              .values(desiredPlanIds.map((planId) => ({ planId, caseId })))
+              .onConflictDoNothing();
+          }
+        });
+      }
+      return {
+        ...existing,
+        planIds: finalPlanIds,
+        planId: finalPlanIds[0] ?? null,
+      };
     }
     const newVersion = existing.version + 1;
     return this.db.db.transaction(async (tx) => {
@@ -1812,7 +1993,20 @@ export class GenerationService {
         changeSummary: input.changeSummary?.trim() || summarizeChanges(diff),
         createdBy: userId ?? null,
       });
-      return updated;
+      if (planChanged && desiredPlanIds) {
+        await tx.delete(testPlanCases).where(eq(testPlanCases.caseId, caseId));
+        if (desiredPlanIds.length > 0) {
+          await tx
+            .insert(testPlanCases)
+            .values(desiredPlanIds.map((planId) => ({ planId, caseId })))
+            .onConflictDoNothing();
+        }
+      }
+      return {
+        ...updated,
+        planIds: finalPlanIds,
+        planId: finalPlanIds[0] ?? null,
+      };
     });
   }
 
@@ -1866,11 +2060,13 @@ export class GenerationService {
       scripts?: { pre?: string; post?: string };
       extractions?: Array<Record<string, unknown>>;
       planId?: string;
+      planIds?: string[];
     },
   ) {
-    if (input.planId) {
-      await this.getPlan(projectId, input.planId);
-    }
+    const desiredPlanIds = await this.validatePlanIds(
+      projectId,
+      input.planIds ?? (input.planId ? [input.planId] : []),
+    );
     const assertions = input.assertions ?? [{ type: 'status', expected: 200 }];
     const strength = assertionStrength(assertions as unknown as ApiAssertion[]);
     const contentLocale = await this.getProjectContentLocale(projectId);
@@ -1884,7 +2080,6 @@ export class GenerationService {
         .values({
           id,
           projectId,
-          planId: input.planId ?? null,
           modelId: latestModel?.id ?? null,
           type: 'api',
           name: input.name.trim(),
@@ -1918,7 +2113,17 @@ export class GenerationService {
           contentLocale === 'en-US' ? 'Manually created API test case' : '手动创建接口用例',
         createdBy: userId,
       });
-      return created;
+      if (desiredPlanIds.length > 0) {
+        await tx
+          .insert(testPlanCases)
+          .values(desiredPlanIds.map((planId) => ({ planId, caseId: created.id })))
+          .onConflictDoNothing();
+      }
+      return {
+        ...created,
+        planIds: desiredPlanIds,
+        planId: desiredPlanIds[0] ?? null,
+      };
     });
   }
 
@@ -1953,7 +2158,6 @@ export class GenerationService {
         .values({
           id,
           projectId,
-          planId: null,
           modelId: null,
           type: 'api',
           name: input.name,
@@ -1992,7 +2196,7 @@ export class GenerationService {
           contentLocale === 'en-US' ? 'New case added by change sync' : '变更同步新增用例',
         createdBy: userId,
       });
-      return created;
+      return { ...created, planIds: [], planId: null };
     });
   }
 
@@ -2156,6 +2360,22 @@ export class GenerationService {
       this.db.db.select().from(testDataSets).where(eq(testDataSets.projectId, projectId)),
     ]);
 
+    const planLinks = await this.db.db
+      .select({ planId: testPlanCases.planId, caseId: testPlanCases.caseId })
+      .from(testPlanCases)
+      .innerJoin(testPlans, eq(testPlans.id, testPlanCases.planId))
+      .where(eq(testPlans.projectId, projectId));
+    const planIdsByCase = new Map<string, string[]>();
+    const caseIdsByPlan = new Map<string, string[]>();
+    for (const link of planLinks) {
+      const casePlans = planIdsByCase.get(link.caseId) ?? [];
+      casePlans.push(link.planId);
+      planIdsByCase.set(link.caseId, casePlans);
+      const planCases = caseIdsByPlan.get(link.planId) ?? [];
+      planCases.push(link.caseId);
+      caseIdsByPlan.set(link.planId, planCases);
+    }
+
     let versionsByCase: Map<string, unknown[]> | undefined;
     if (options.includeVersions) {
       versionsByCase = new Map();
@@ -2184,11 +2404,15 @@ export class GenerationService {
       formatVersion: 1,
       exportedAt: new Date().toISOString(),
       project,
-      testPlans: plans,
+      testPlans: plans.map((plan) => ({
+        ...plan,
+        caseIds: caseIdsByPlan.get(plan.id) ?? [],
+      })),
       testSuites: suites,
       testDataSets: dataSets,
       testCases: cases.map((row) => ({
         ...row,
+        planIds: planIdsByCase.get(row.id) ?? [],
         ...(versionsByCase ? { versions: versionsByCase.get(row.id) ?? [] } : {}),
       })),
     };
