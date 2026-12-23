@@ -298,7 +298,7 @@ export function OverviewTab({
         </Col>
         <Col xs={12} md={8} xl={4}>
           <KpiCard
-            title="生成任务"
+            title="任务列表"
             value={counts.runningTasks}
             suffix="进行中"
             icon={<RobotOutlined />}
