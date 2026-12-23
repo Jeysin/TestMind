@@ -93,13 +93,13 @@ const THEME_OPTIONS: Array<{
   {
     value: 'dark',
     label: '深色模式',
-    desc: 'Ant Design 风格，中性灰阶配标准蓝，简约耐看',
+    desc: '简约中性，标准蓝配色，久看不累',
     icon: <MoonOutlined />,
   },
   {
     value: 'dark-classic',
-    label: '经典深色',
-    desc: '原深空控制台主题，保留霓虹渐变风格',
+    label: '星云深色',
+    desc: '深空底色搭配蓝紫光影，层次更丰富',
     icon: <BgColorsOutlined />,
   },
 ];
@@ -176,7 +176,7 @@ function AppearanceSection({
         </div>
       </section>
       <p className={styles.hintRow}>
-        主题偏好保存在当前浏览器中；页面左下角的快捷切换会在浅色与新版深色之间切换，经典深色可在此处选择。
+        主题偏好保存在当前浏览器中；页面左下角的快捷切换会在浅色与深色模式之间切换，星云深色可在此处选择。
       </p>
     </div>
   );

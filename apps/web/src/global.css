@@ -177,7 +177,7 @@ html[data-theme="dark"] {
   color-scheme: dark;
 }
 
-/* 经典深色主题（保留原深空控制台风格） */
+/* 星云深色主题 */
 html[data-theme="dark-classic"] {
   --tm-bg-subtle: #0a1020;
   --tm-bg-elevated: #121a2e;

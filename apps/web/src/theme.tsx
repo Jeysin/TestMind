@@ -49,7 +49,7 @@ export function ThemeModeProvider({ children }: { children: ReactNode }) {
     () => ({
       mode,
       setMode: setModeState,
-      // 左下角快捷切换只在浅色与新版深色之间切换，经典深色仅可在设置中主动选择
+      // 左下角快捷切换只在浅色与深色模式之间切换，星云深色仅可在设置中主动选择
       toggle: () => setModeState((prev) => (prev === 'light' ? 'dark' : 'light')),
     }),
     [mode],

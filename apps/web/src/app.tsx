@@ -165,7 +165,7 @@ const antdDarkTheme: ThemeConfig = {
   },
 };
 
-// 经典深色主题（保留原深空控制台风格）
+// 星云深色主题
 const classicDarkTheme: ThemeConfig = {
   algorithm: antdTheme.darkAlgorithm,
   token: {
