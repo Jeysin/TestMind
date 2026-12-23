@@ -97,7 +97,7 @@ export default defineConfig({
     },
     {
       name: '任务列表',
-      icon: 'unordered-list',
+      icon: 'history',
       path: '/tasks',
       component: '@/pages/tasks',
       wrappers: ['@/components/AuthGuard'],
