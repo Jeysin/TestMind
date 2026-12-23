@@ -16,6 +16,7 @@ import {
   Switch,
   Table,
   Tag,
+  Tooltip,
   Typography,
 } from 'antd';
 import { useMemo, useState } from 'react';
@@ -160,58 +161,6 @@ function resolveResponseKind(endpoint: SystemEndpoint): ResponseBodyKind {
   return 'unknown';
 }
 
-function requestKindLabel(kind: RequestBodyKind): string {
-  switch (kind) {
-    case 'none':
-      return '无请求体';
-    case 'json':
-      return 'JSON 请求体';
-    case 'form':
-      return '表单请求体';
-    case 'multipart':
-      return '文件上传';
-    case 'unknown':
-      return '请求体未识别';
-  }
-}
-
-function requestKindColor(kind: RequestBodyKind): string {
-  switch (kind) {
-    case 'none':
-      return 'default';
-    case 'json':
-      return 'blue';
-    case 'form':
-      return 'cyan';
-    case 'multipart':
-      return 'purple';
-    case 'unknown':
-      return 'orange';
-  }
-}
-
-function responseKindLabel(kind: ResponseBodyKind): string {
-  switch (kind) {
-    case 'none':
-      return '无响应体';
-    case 'json':
-      return '响应体模型';
-    case 'unknown':
-      return '响应体未识别';
-  }
-}
-
-function responseKindColor(kind: ResponseBodyKind): string {
-  switch (kind) {
-    case 'none':
-      return 'default';
-    case 'json':
-      return 'green';
-    case 'unknown':
-      return 'orange';
-  }
-}
-
 function requestKindDescription(endpoint: SystemEndpoint, kind: RequestBodyKind): string {
   if (kind === 'none') {
     if (['GET', 'HEAD', 'OPTIONS'].includes(endpoint.method)) {
@@ -240,6 +189,54 @@ function targetGaps(
   return (analysis?.gaps ?? []).filter((gap) => gap.target === target);
 }
 
+interface EndpointCompleteness {
+  complete: boolean;
+  missing: string[];
+  reasons: string[];
+  requestIncomplete: boolean;
+  responseIncomplete: boolean;
+  parametersIncomplete: boolean;
+}
+
+function evaluateCompleteness(endpoint: SystemEndpoint): EndpointCompleteness {
+  const requestKind = resolveRequestKind(endpoint);
+  const responseKind = resolveResponseKind(endpoint);
+  const requestGaps = targetGaps(endpoint.analysis, 'request');
+  const responseGaps = targetGaps(endpoint.analysis, 'response');
+  const parameterGaps = targetGaps(endpoint.analysis, 'parameters');
+  const requestIncomplete = requestKind === 'unknown' || requestGaps.length > 0;
+  const responseIncomplete = responseKind === 'unknown' || responseGaps.length > 0;
+  const parametersIncomplete = parameterGaps.length > 0;
+  const missing: string[] = [];
+  const reasons: string[] = [];
+  if (requestIncomplete) {
+    missing.push('请求数据模型');
+    reasons.push(...requestGaps.map((gap) => gap.message));
+  }
+  if (responseIncomplete) {
+    missing.push('响应数据模型');
+    reasons.push(...responseGaps.map((gap) => gap.message));
+  }
+  if (parametersIncomplete) {
+    missing.push('请求参数');
+    reasons.push(...parameterGaps.map((gap) => gap.message));
+  }
+  return {
+    complete: !requestIncomplete && !responseIncomplete && !parametersIncomplete,
+    missing,
+    reasons: Array.from(new Set(reasons)),
+    requestIncomplete,
+    responseIncomplete,
+    parametersIncomplete,
+  };
+}
+
+function shortMissingLabel(label: string): string {
+  if (label === '请求数据模型') return '请求模型';
+  if (label === '响应数据模型') return '响应模型';
+  return label;
+}
+
 function pretty(value: unknown): string {
   if (value === undefined || value === null) return '-';
   try {
@@ -262,6 +259,7 @@ export function EndpointsTab({
   const canEdit = role === 'owner' || role === 'admin' || role === 'member';
   const [keyword, setKeyword] = useState('');
   const [methodFilter, setMethodFilter] = useState<string | undefined>();
+  const [onlyIncomplete, setOnlyIncomplete] = useState(false);
   const [detail, setDetail] = useState<SystemEndpoint | null>(null);
   const [editing, setEditing] = useState<SystemEndpoint | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -276,6 +274,40 @@ export function EndpointsTab({
   });
   const createTask = useCreateGenerationTask(projectId);
   const model = modelQuery.data?.model ?? null;
+  const completenessList = useMemo(
+    () =>
+      (model?.endpoints ?? []).map((endpoint) => ({
+        endpoint,
+        completeness: evaluateCompleteness(endpoint),
+      })),
+    [model],
+  );
+  const completenessMap = useMemo(() => {
+    const map = new Map<string, EndpointCompleteness>();
+    for (const item of completenessList) {
+      map.set(item.endpoint.id, item.completeness);
+    }
+    return map;
+  }, [completenessList]);
+  const incompleteCount = completenessList.filter((item) => !item.completeness.complete).length;
+  const onlyIncompleteActive = onlyIncomplete && incompleteCount > 0;
+  const incompleteBreakdown = useMemo(() => {
+    let request = 0;
+    let response = 0;
+    let parameters = 0;
+    for (const item of completenessList) {
+      if (item.completeness.requestIncomplete) request += 1;
+      if (item.completeness.responseIncomplete) response += 1;
+      if (item.completeness.parametersIncomplete) parameters += 1;
+    }
+    return [
+      request > 0 ? `请求模型 ${request}` : '',
+      response > 0 ? `响应模型 ${response}` : '',
+      parameters > 0 ? `请求参数 ${parameters}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }, [completenessList]);
 
   function refresh() {
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'system-model'] });
@@ -377,6 +409,10 @@ export function EndpointsTab({
     const q = keyword.trim().toLowerCase();
     return list.filter((item) => {
       if (methodFilter && item.method !== methodFilter) return false;
+      if (onlyIncompleteActive) {
+        const completeness = completenessMap.get(item.id);
+        if (!completeness || completeness.complete) return false;
+      }
       if (!q) return true;
       return (
         item.path.toLowerCase().includes(q) ||
@@ -384,12 +420,16 @@ export function EndpointsTab({
         (item.tags ?? []).some((tag) => tag.toLowerCase().includes(q))
       );
     });
-  }, [model, keyword, methodFilter]);
+  }, [model, keyword, methodFilter, onlyIncompleteActive, completenessMap]);
 
   const detailRequestKind = detail ? resolveRequestKind(detail) : 'none';
   const detailResponseKind = detail ? resolveResponseKind(detail) : 'none';
+  const detailCompleteness = detail ? evaluateCompleteness(detail) : null;
   const detailRequestGaps = targetGaps(detail?.analysis, 'request');
   const detailResponseGaps = targetGaps(detail?.analysis, 'response');
+  const detailRequestIncomplete = detailRequestKind === 'unknown' || detailRequestGaps.length > 0;
+  const detailResponseIncomplete =
+    detailResponseKind === 'unknown' || detailResponseGaps.length > 0;
 
   function completeEndpointSchemas(target: 'request' | 'response') {
     if (!detail) return;
@@ -415,6 +455,48 @@ export function EndpointsTab({
     );
   }
 
+  function renderIncompleteAlert(
+    target: 'request' | 'response',
+    gaps: EndpointGap[],
+    message: string,
+  ) {
+    return (
+      <Alert
+        type="warning"
+        showIcon
+        message={message}
+        description={
+          <div>
+            {gaps.length > 0 ? (
+              renderGaps(gaps)
+            ) : (
+              <div>
+                {target === 'request'
+                  ? '有请求体但未能静态解析其字段结构。'
+                  : '未能静态解析响应体字段结构。'}
+              </div>
+            )}
+            <div style={{ marginTop: 8 }}>
+              <Button
+                size="small"
+                type="primary"
+                ghost
+                disabled={!canEdit || !model || hasActiveTask}
+                loading={createTask.isPending}
+                onClick={() => completeEndpointSchemas(target)}
+              >
+                用 AI 补全{target === 'request' ? '请求' : '响应'}模型
+              </Button>
+              <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+                也可点击顶部「AI 补全接口模型」批量处理
+              </Typography.Text>
+            </div>
+          </div>
+        }
+      />
+    );
+  }
+
   return (
     <div>
       <Card
@@ -429,13 +511,21 @@ export function EndpointsTab({
             )}
             <SystemModelActions projectId={projectId} role={role} size="small" />
             <AiGenerateButton
-              label="AI 补全接口模型"
-              title="AI 补全请求参数与数据模型"
-              description="AI 将结合接口列表与 Git 扫描保存的源码上下文，为缺少参数、请求体或响应模型的接口推断 JSON Schema；推断结果会标记来源并保存为新的模型版本。"
+              label={
+                incompleteCount > 0 ? `AI 补全接口模型（${incompleteCount}）` : 'AI 补全接口模型'
+              }
+              title="AI 补全未采集完整的接口模型"
+              description="系统会自动定位信息未采集完整的接口（请求模型、响应模型或请求参数缺失），AI 结合接口列表与源码上下文补全 JSON Schema；补全结果会标记来源并保存为新的模型版本。"
               placeholder="例如：优先补全订单相关接口的请求与响应字段，金额字段使用 number 类型"
               size="small"
-              buttonType="default"
-              disabled={!canEdit || !model || (model.endpoints?.length ?? 0) === 0 || hasActiveTask}
+              buttonType={incompleteCount > 0 ? 'primary' : 'default'}
+              disabled={
+                !canEdit ||
+                !model ||
+                (model.endpoints?.length ?? 0) === 0 ||
+                incompleteCount === 0 ||
+                hasActiveTask
+              }
               loading={createTask.isPending}
               onGenerate={(prompt) =>
                 createTask.mutate({ type: 'endpoint_schemas', ...(prompt ? { prompt } : {}) })
@@ -474,6 +564,44 @@ export function EndpointsTab({
             </Typography.Text>
           </div>
         )}
+        {model && incompleteCount > 0 && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message={
+              <Space wrap size={8}>
+                <span>{incompleteCount} 个接口信息未采集完整</span>
+                {incompleteBreakdown && (
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {incompleteBreakdown}
+                  </Typography.Text>
+                )}
+                {!onlyIncompleteActive && (
+                  <Button
+                    size="small"
+                    type="link"
+                    style={{ paddingInline: 0 }}
+                    onClick={() => setOnlyIncomplete(true)}
+                  >
+                    只看待补全
+                  </Button>
+                )}
+              </Space>
+            }
+            action={
+              <Button
+                size="small"
+                type="primary"
+                disabled={!canEdit || hasActiveTask}
+                loading={createTask.isPending}
+                onClick={() => createTask.mutate({ type: 'endpoint_schemas' })}
+              >
+                AI 一键补全
+              </Button>
+            }
+          />
+        )}
         <Space wrap style={{ marginBottom: 12 }}>
           <Input.Search
             allowClear
@@ -492,7 +620,20 @@ export function EndpointsTab({
             onChange={setMethodFilter}
             options={METHOD_OPTIONS}
           />
-          <Typography.Text type="secondary">共 {endpoints.length} 个接口</Typography.Text>
+          {model && (
+            <Button
+              type={onlyIncompleteActive ? 'primary' : 'default'}
+              disabled={incompleteCount === 0}
+              onClick={() => setOnlyIncomplete((value) => !value)}
+            >
+              仅看待补全（{incompleteCount}）
+            </Button>
+          )}
+          <Typography.Text type="secondary">
+            {onlyIncompleteActive
+              ? `显示 ${endpoints.length} / ${model?.endpoints.length ?? 0} 个接口`
+              : `共 ${endpoints.length} 个接口`}
+          </Typography.Text>
           {!model && <Tag>可手工新建接口，或扫描 Git 仓库 / 导入 OpenAPI</Tag>}
         </Space>
         <Table<SystemEndpoint>
@@ -501,7 +642,13 @@ export function EndpointsTab({
           loading={modelQuery.isLoading}
           dataSource={endpoints}
           pagination={{ pageSize: 20 }}
-          locale={{ emptyText: model ? '暂无接口' : '尚未接入系统，暂无接口' }}
+          locale={{
+            emptyText: model
+              ? onlyIncompleteActive
+                ? '没有待补全的接口'
+                : '暂无接口'
+              : '尚未接入系统，暂无接口',
+          }}
           columns={[
             {
               title: '方法',
@@ -520,18 +667,23 @@ export function EndpointsTab({
               ),
             },
             {
-              title: '数据模型',
-              key: 'dataModelStatus',
-              width: 210,
+              title: '信息完整度',
+              key: 'completeness',
+              width: 190,
               render: (_, record) => {
-                const requestKind = resolveRequestKind(record);
-                const responseKind = resolveResponseKind(record);
+                const completeness = completenessMap.get(record.id) ?? evaluateCompleteness(record);
+                if (completeness.complete) return <Tag color="green">完整</Tag>;
+                const missingText = completeness.missing.map(shortMissingLabel).join('、');
                 return (
-                  <Space size={4} wrap>
-                    <Tag color={requestKindColor(requestKind)}>{requestKindLabel(requestKind)}</Tag>
-                    <Tag color={responseKindColor(responseKind)}>
-                      {responseKindLabel(responseKind)}
-                    </Tag>
+                  <Space size={6} wrap>
+                    <Tooltip title={completeness.reasons.join('；') || `缺少${missingText}`}>
+                      <Tag color="orange" style={{ marginInlineEnd: 0 }}>
+                        待补全
+                      </Tag>
+                    </Tooltip>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {missingText}
+                    </Typography.Text>
                   </Space>
                 );
               },
@@ -571,7 +723,7 @@ export function EndpointsTab({
               render: (_, record) => (
                 <Space wrap size={0}>
                   <Button type="link" size="small" onClick={() => setDetail(record)}>
-                    查看数据模型
+                    查看详情
                   </Button>
                   <Button
                     type="link"
@@ -618,6 +770,23 @@ export function EndpointsTab({
               </Descriptions.Item>
               <Descriptions.Item label="路径" span={2}>
                 {detail.path}
+              </Descriptions.Item>
+              <Descriptions.Item label="信息完整度" span={2}>
+                {detailCompleteness?.complete ? (
+                  <Tag color="green">完整</Tag>
+                ) : (
+                  <Space wrap size={6}>
+                    <Tag color="orange">待补全</Tag>
+                    <Typography.Text>
+                      {detailCompleteness?.missing.join('、') || '-'}
+                    </Typography.Text>
+                    {detailCompleteness && detailCompleteness.reasons.length > 0 && (
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        {detailCompleteness.reasons.join('；')}
+                      </Typography.Text>
+                    )}
+                  </Space>
+                )}
               </Descriptions.Item>
               <Descriptions.Item label="说明" span={2}>
                 {detail.summary || '-'}
@@ -667,8 +836,21 @@ export function EndpointsTab({
               title={
                 <span>
                   请求数据模型（Request Schema）
-                  <Tag style={{ marginLeft: 8 }} color={requestKindColor(detailRequestKind)}>
-                    {requestKindLabel(detailRequestKind)}
+                  <Tag
+                    style={{ marginLeft: 8 }}
+                    color={
+                      detailRequestIncomplete
+                        ? 'orange'
+                        : detailRequestKind === 'none'
+                          ? 'default'
+                          : 'green'
+                    }
+                  >
+                    {detailRequestIncomplete
+                      ? '待补全'
+                      : detailRequestKind === 'none'
+                        ? '无需请求体'
+                        : '已采集'}
                   </Tag>
                   {detail.requestContentType ? (
                     <Tag style={{ marginLeft: 4 }}>{detail.requestContentType}</Tag>
@@ -683,45 +865,17 @@ export function EndpointsTab({
                     {pretty(detail.requestSchema)}
                   </pre>
                   {detailRequestGaps.length > 0 && (
-                    <Alert
-                      style={{ marginTop: 8 }}
-                      type="info"
-                      showIcon
-                      message="模型解析提示"
-                      description={renderGaps(detailRequestGaps)}
-                    />
+                    <div style={{ marginTop: 8 }}>
+                      {renderIncompleteAlert(
+                        'request',
+                        detailRequestGaps,
+                        '请求模型仍有解析提示，建议用 AI 校准',
+                      )}
+                    </div>
                   )}
                 </>
               ) : detailRequestKind === 'unknown' ? (
-                <Alert
-                  type="warning"
-                  showIcon
-                  message="未能识别请求数据结构"
-                  description={
-                    <div>
-                      {detailRequestGaps.length > 0 ? (
-                        renderGaps(detailRequestGaps)
-                      ) : (
-                        <div style={{ marginTop: 4 }}>有请求体但未能静态解析其字段结构。</div>
-                      )}
-                      <div style={{ marginTop: 8 }}>
-                        <Button
-                          size="small"
-                          type="primary"
-                          ghost
-                          disabled={!canEdit || !model || hasActiveTask}
-                          loading={createTask.isPending}
-                          onClick={() => completeEndpointSchemas('request')}
-                        >
-                          用 AI 补全请求模型
-                        </Button>
-                        <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
-                          也可点击顶部「AI 补全接口模型」批量处理
-                        </Typography.Text>
-                      </div>
-                    </div>
-                  }
-                />
+                renderIncompleteAlert('request', detailRequestGaps, '未能识别请求数据结构')
               ) : (
                 <Typography.Text type="secondary">
                   {requestKindDescription(detail, detailRequestKind)}
@@ -734,8 +888,21 @@ export function EndpointsTab({
               title={
                 <span>
                   响应数据模型（Response Schema）
-                  <Tag style={{ marginLeft: 8 }} color={responseKindColor(detailResponseKind)}>
-                    {responseKindLabel(detailResponseKind)}
+                  <Tag
+                    style={{ marginLeft: 8 }}
+                    color={
+                      detailResponseIncomplete
+                        ? 'orange'
+                        : detailResponseKind === 'none'
+                          ? 'default'
+                          : 'green'
+                    }
+                  >
+                    {detailResponseIncomplete
+                      ? '待补全'
+                      : detailResponseKind === 'none'
+                        ? '无需响应体'
+                        : '已采集'}
                   </Tag>
                 </span>
               }
@@ -746,45 +913,17 @@ export function EndpointsTab({
                     {pretty(detail.responseSchema)}
                   </pre>
                   {detailResponseGaps.length > 0 && (
-                    <Alert
-                      style={{ marginTop: 8 }}
-                      type="info"
-                      showIcon
-                      message="模型解析提示"
-                      description={renderGaps(detailResponseGaps)}
-                    />
+                    <div style={{ marginTop: 8 }}>
+                      {renderIncompleteAlert(
+                        'response',
+                        detailResponseGaps,
+                        '响应模型仍有解析提示，建议用 AI 校准',
+                      )}
+                    </div>
                   )}
                 </>
               ) : detailResponseKind === 'unknown' ? (
-                <Alert
-                  type="warning"
-                  showIcon
-                  message="未能识别响应数据结构"
-                  description={
-                    <div>
-                      {detailResponseGaps.length > 0 ? (
-                        renderGaps(detailResponseGaps)
-                      ) : (
-                        <div style={{ marginTop: 4 }}>未能静态解析响应体字段结构。</div>
-                      )}
-                      <div style={{ marginTop: 8 }}>
-                        <Button
-                          size="small"
-                          type="primary"
-                          ghost
-                          disabled={!canEdit || !model || hasActiveTask}
-                          loading={createTask.isPending}
-                          onClick={() => completeEndpointSchemas('response')}
-                        >
-                          用 AI 补全响应模型
-                        </Button>
-                        <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
-                          也可点击顶部「AI 补全接口模型」批量处理
-                        </Typography.Text>
-                      </div>
-                    </div>
-                  }
-                />
+                renderIncompleteAlert('response', detailResponseGaps, '未能识别响应数据结构')
               ) : (
                 <Typography.Text type="secondary">
                   {responseKindDescription(detail, detailResponseKind)}

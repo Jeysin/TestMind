@@ -171,14 +171,15 @@ function endpointNeedsSchemaCompletion(endpoint: {
     typeof analysis.requestBodyKind === 'string' ? analysis.requestBodyKind : undefined;
   const responseKind =
     typeof analysis.responseBodyKind === 'string' ? analysis.responseBodyKind : undefined;
+  const hasUnresolvedGap = Array.isArray(analysis.gaps) && analysis.gaps.length > 0;
   const requestNeeds = requestKind
     ? requestKind === 'unknown'
     : ['POST', 'PUT', 'PATCH'].includes(method) && !endpoint.requestSchema;
   const responseNeeds = responseKind ? responseKind === 'unknown' : !endpoint.responseSchema;
-  if (requestNeeds || responseNeeds) return true;
-  if (!Array.isArray(endpoint.parameters) || endpoint.parameters.length === 0) {
-    return responseKind !== 'none' && requestKind !== 'none';
-  }
+  if (requestNeeds || responseNeeds || hasUnresolvedGap) return true;
+  if (requestKind || responseKind) return false;
+  // Legacy models without semantic kinds fall back to schema presence checks.
+  if (!Array.isArray(endpoint.parameters) || endpoint.parameters.length === 0) return true;
   return false;
 }
 
@@ -1053,7 +1054,7 @@ export class GenerationService {
         progress: 100,
         result: {
           updatedCount: 0,
-          message: '当前接口均已包含请求参数与请求/响应模型，无需 AI 补全',
+          message: '当前接口信息均已采集完整，无需 AI 补全',
         },
         finishedAt: new Date(),
       });

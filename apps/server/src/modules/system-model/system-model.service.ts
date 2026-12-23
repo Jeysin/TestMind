@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import {
+  type EndpointAnalysis,
   type NormalizedEndpoint,
   type NormalizedFlow,
   parseOpenApiDocument,
@@ -472,7 +473,31 @@ export class SystemModelService {
       if (!notes.includes('由 AI 结合接口信息与源码补全')) {
         notes.push('由 AI 结合接口信息与源码补全');
       }
-      next.analysis = {
+      const remainingGaps = (base.analysis?.gaps ?? []).filter((gap) => {
+        if (
+          Array.isArray(update.parameters) &&
+          update.parameters.length > 0 &&
+          gap.target === 'parameters'
+        ) {
+          return false;
+        }
+        if (
+          update.requestSchema !== undefined &&
+          update.requestSchema !== null &&
+          gap.target === 'request'
+        ) {
+          return false;
+        }
+        if (
+          update.responseSchema !== undefined &&
+          update.responseSchema !== null &&
+          gap.target === 'response'
+        ) {
+          return false;
+        }
+        return true;
+      });
+      const nextAnalysis: EndpointAnalysis = {
         ...(base.analysis ?? {}),
         ...(!base.analysis?.source || base.analysis.source === 'none'
           ? { source: 'ai' as const }
@@ -481,6 +506,9 @@ export class SystemModelService {
         aiAssisted: true,
         notes,
       };
+      if (remainingGaps.length > 0) nextAnalysis.gaps = remainingGaps;
+      else delete nextAnalysis.gaps;
+      next.analysis = nextAnalysis;
       return finalizeEndpointSemantics(next);
     });
 

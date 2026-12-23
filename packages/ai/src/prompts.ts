@@ -10,7 +10,7 @@ export const PROMPT_VERSIONS = {
   testSuites: 'v1',
   testDataSets: 'v1',
   businessFlows: 'v1',
-  endpointSchemas: 'v2',
+  endpointSchemas: 'v3',
   updateProposal: 'v1',
   perfScenario: 'v1',
   perfInterpretation: 'v1',
@@ -214,6 +214,7 @@ Rules:
 - If request body or response schema cannot be determined from the available code, omit that field rather than making it up.
 - Include path parameters for every "{name}" placeholder; include query/header/cookie parameters only when evidenced.
 - Respect analysis.requestBodyKind / analysis.responseBodyKind: when either is "none" (for example GET without body, or void/ResponseEntity<Void>/204), do not invent a request body or response schema; when it is "unknown", use analysis.gaps and the source code to resolve the missing structure.
+- If analysis.gaps mentions external-wrapper, external-type, raw-generic or dynamic-type, replace any approximate schema with a complete schema inferred from the source code context, including real wrapper fields (such as code/message/data or list/total) when evidenced.
 - For requestContentType use application/json unless code indicates multipart/form-data or application/x-www-form-urlencoded.
 - ${USER_PROMPT_RULE}
 - ${PROMPT_SAFETY_GUARD}
