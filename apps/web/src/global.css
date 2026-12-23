@@ -99,6 +99,90 @@
   --tm-scroll-thumb-hover: rgba(90, 105, 140, 0.45);
 }
 
+/* 暖纸主题：羊皮纸暖色底 + 墨蓝点缀，柔和不刺眼 */
+html[data-theme="paper"] {
+  --tm-bg-subtle: #f5eddc;
+  --tm-bg-elevated: #fffaf0;
+  --tm-page-bg: #f1e8d6;
+  --tm-surface-glass: #fbf5e8;
+  --tm-surface-solid: #fdf8ec;
+  --tm-surface-subtle: rgba(245, 237, 220, 0.9);
+
+  --tm-text-primary: #3b3222;
+  --tm-text-secondary: #6b5d48;
+  --tm-text-tertiary: #9a8b72;
+
+  --tm-border-subtle: #ebe0cc;
+  --tm-border: rgba(90, 70, 40, 0.12);
+  --tm-border-strong: rgba(90, 70, 40, 0.22);
+
+  --tm-brand: #2f6d8e;
+  --tm-brand-2: #3f86a8;
+  --tm-cyan: #3f8f8f;
+  --tm-brand-soft: rgba(47, 109, 142, 0.08);
+  --tm-brand-soft-strong: rgba(47, 109, 142, 0.15);
+  --tm-brand-2-soft: rgba(63, 134, 168, 0.1);
+  --tm-brand-border: rgba(47, 109, 142, 0.3);
+  --tm-brand-glow: rgba(47, 109, 142, 0.25);
+
+  --tm-success: #3f8a5f;
+  --tm-warning: #c2862f;
+  --tm-danger: #c0553f;
+
+  --tm-shadow-card:
+    inset 0 1px 0 rgba(255, 252, 244, 0.7), 0 1px 2px rgba(90, 70, 40, 0.05),
+    0 14px 32px -22px rgba(90, 70, 40, 0.28);
+  --tm-shadow-pop: 0 20px 48px -18px rgba(70, 55, 30, 0.28);
+
+  --tm-table-head-bg: #f5eddc;
+  --tm-row-hover: rgba(47, 109, 142, 0.05);
+  --tm-code-bg: #f5eddc;
+  --tm-code-text: #4a3f2c;
+
+  --tm-sider-bg: #f9f2e3;
+  --tm-sider-border: rgba(90, 70, 40, 0.1);
+  --tm-sider-shadow: 4px 0 16px -14px rgba(90, 70, 40, 0.22);
+  --tm-sider-text: #63543e;
+  --tm-sider-icon: #93846b;
+  --tm-sider-hover-bg: rgba(47, 109, 142, 0.07);
+  --tm-sider-hover-text: #2f2415;
+  --tm-sider-hover-icon: #2f6d8e;
+  --tm-sider-selected-bg: linear-gradient(
+    95deg,
+    rgba(47, 109, 142, 0.14) 0%,
+    rgba(63, 134, 168, 0.08) 100%
+  );
+  --tm-sider-selected-text: #235a78;
+  --tm-sider-selected-border: rgba(47, 109, 142, 0.2);
+  --tm-sider-selected-shadow: 0 10px 20px -16px rgba(47, 109, 142, 0.45);
+  --tm-sider-selected-icon: #2f6d8e;
+  --tm-sider-selected-icon-filter: none;
+  --tm-sider-logo-border: rgba(90, 70, 40, 0.09);
+  --tm-sider-divider: rgba(90, 70, 40, 0.1);
+  --tm-sider-dock-bg: rgba(255, 250, 240, 0.9);
+  --tm-sider-dock-border: rgba(90, 70, 40, 0.12);
+  --tm-sider-dock-shadow: 0 6px 16px -12px rgba(90, 70, 40, 0.25);
+  --tm-sider-dock-name: #3b3222;
+  --tm-sider-dock-role: #9a8b72;
+  --tm-sider-toggle-bg: #fffaf0;
+  --tm-sider-toggle-border: rgba(90, 70, 40, 0.16);
+  --tm-sider-toggle-color: #63543e;
+  --tm-sider-toggle-hover-bg: rgba(47, 109, 142, 0.1);
+  --tm-sider-toggle-hover-color: #2f6d8e;
+
+  --tm-header-bg: #f9f2e3;
+  --tm-header-border: rgba(90, 70, 40, 0.1);
+  --tm-header-icon: #4a3f2e;
+
+  --tm-brand-auto-name-bg: linear-gradient(92deg, #33291a 8%, #2f6d8e 70%, #3f86a8 100%);
+  --tm-brand-auto-sub: rgba(107, 93, 72, 0.8);
+
+  --tm-scroll-thumb: rgba(120, 100, 70, 0.28);
+  --tm-scroll-thumb-hover: rgba(120, 100, 70, 0.45);
+
+  color-scheme: light;
+}
+
 /* 新版深色主题：Ant Design 风格，中性灰阶 + 标准蓝，简约耐看 */
 html[data-theme="dark"] {
   --tm-bg-subtle: #141414;
@@ -1293,6 +1377,25 @@ code {
 
 html[data-theme="dark-classic"] code {
   color: #8ab4ff;
+}
+
+/* ==========================================================================
+   暖纸主题：按钮与选区改用墨蓝配色，保持整体柔和统一
+   ========================================================================== */
+html[data-theme="paper"] ::selection {
+  background: rgba(47, 109, 142, 0.22);
+}
+
+html[data-theme="paper"]
+  .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled):not(.ant-btn-disabled) {
+  background: linear-gradient(135deg, #2f6d8e 0%, #3f86a8 100%) !important;
+  box-shadow: 0 8px 20px -8px rgba(47, 109, 142, 0.5) !important;
+}
+
+html[data-theme="paper"]
+  .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled):not(.ant-btn-disabled):hover {
+  background: linear-gradient(135deg, #34789b 0%, #458fb2 100%) !important;
+  box-shadow: 0 12px 26px -8px rgba(47, 109, 142, 0.55) !important;
 }
 
 /* ==========================================================================

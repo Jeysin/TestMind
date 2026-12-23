@@ -5,6 +5,7 @@ import {
   GlobalOutlined,
   KeyOutlined,
   MoonOutlined,
+  ReadOutlined,
   SafetyCertificateOutlined,
   SearchOutlined,
   SunOutlined,
@@ -91,6 +92,12 @@ const THEME_OPTIONS: Array<{
     icon: <SunOutlined />,
   },
   {
+    value: 'paper',
+    label: '暖纸',
+    desc: '羊皮纸暖色底，柔和不刺眼，适合长时间阅读',
+    icon: <ReadOutlined />,
+  },
+  {
     value: 'dark',
     label: '深色模式',
     desc: '简约中性，标准蓝配色，久看不累',
@@ -144,9 +151,11 @@ function AppearanceSection({
                   className={`${styles.preview} ${
                     option.value === 'light'
                       ? styles.previewLight
-                      : option.value === 'dark'
-                        ? styles.previewDark
-                        : styles.previewDarkClassic
+                      : option.value === 'paper'
+                        ? styles.previewPaper
+                        : option.value === 'dark'
+                          ? styles.previewDark
+                          : styles.previewDarkClassic
                   }`}
                 >
                   <span className={styles.previewSide} />
@@ -176,7 +185,7 @@ function AppearanceSection({
         </div>
       </section>
       <p className={styles.hintRow}>
-        主题偏好保存在当前浏览器中；页面左下角的快捷切换会在浅色与深色模式之间切换，星云深色可在此处选择。
+        主题偏好保存在当前浏览器中；页面左下角可快速切换浅色与深色模式，暖纸与星云深色可在此处选择。
       </p>
     </div>
   );

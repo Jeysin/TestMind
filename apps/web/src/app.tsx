@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { BrandLockup } from '@/components/BrandLogo';
 import { LayoutRight } from '@/components/LayoutRight';
-import { ThemeModeProvider, useThemeMode } from '@/theme';
+import { type ThemeMode, ThemeModeProvider, useThemeMode } from '@/theme';
 import './global.css';
 
 const queryClient = new QueryClient({
@@ -101,6 +101,65 @@ const lightTheme: ThemeConfig = {
     },
     Descriptions: {
       labelBg: '#f7f9fd',
+    },
+  },
+};
+
+// 暖纸主题：羊皮纸暖色底 + 墨蓝点缀，柔和不刺眼
+const paperTheme: ThemeConfig = {
+  algorithm: antdTheme.defaultAlgorithm,
+  token: {
+    colorPrimary: '#2f6d8e',
+    colorInfo: '#2f6d8e',
+    colorLink: '#2f6d8e',
+    colorSuccess: '#3f8a5f',
+    colorWarning: '#c2862f',
+    colorError: '#c0553f',
+    borderRadius: 10,
+    borderRadiusLG: 16,
+    borderRadiusSM: 8,
+    controlHeight: 36,
+    controlHeightLG: 42,
+    controlHeightSM: 28,
+    fontFamily,
+    fontSize: 14,
+    colorBgLayout: '#f1e8d6',
+    colorBgContainer: '#fbf5e8',
+    colorBgElevated: '#fffaf0',
+    colorText: '#3b3222',
+    colorTextSecondary: '#6b5d48',
+    colorTextTertiary: '#9a8b72',
+    colorTextQuaternary: '#c4b79f',
+    colorBorder: '#e2d5bd',
+    colorBorderSecondary: '#eae0cc',
+    colorFillAlter: '#f5eddc',
+    colorFillSecondary: 'rgba(90, 70, 40, 0.08)',
+    colorFillTertiary: 'rgba(90, 70, 40, 0.05)',
+    colorFillQuaternary: 'rgba(90, 70, 40, 0.03)',
+    controlOutline: 'rgba(47, 109, 142, 0.18)',
+    controlOutlineWidth: 3,
+    boxShadowSecondary: '0 16px 40px -18px rgba(70, 55, 30, 0.28)',
+    wireframe: false,
+  },
+  components: {
+    ...sharedComponents,
+    Table: {
+      ...sharedComponents?.Table,
+      headerColor: '#7a6b54',
+      rowHoverBg: 'rgba(47, 109, 142, 0.05)',
+      borderColor: '#eae0cc',
+      headerBorderRadius: 14,
+    },
+    Select: {
+      ...sharedComponents?.Select,
+      optionSelectedBg: 'rgba(47, 109, 142, 0.10)',
+    },
+    Segmented: {
+      itemSelectedBg: '#fffaf0',
+      trackBg: 'rgba(90, 70, 40, 0.06)',
+    },
+    Descriptions: {
+      labelBg: '#f7f0e0',
     },
   },
 };
@@ -221,10 +280,16 @@ const classicDarkTheme: ThemeConfig = {
   },
 };
 
+const THEME_CONFIGS: Record<ThemeMode, ThemeConfig> = {
+  light: lightTheme,
+  paper: paperTheme,
+  dark: antdDarkTheme,
+  'dark-classic': classicDarkTheme,
+};
+
 function ThemedRoot({ children }: { children: ReactNode }) {
   const { mode } = useThemeMode();
-  const themeConfig =
-    mode === 'light' ? lightTheme : mode === 'dark' ? antdDarkTheme : classicDarkTheme;
+  const themeConfig = THEME_CONFIGS[mode] ?? lightTheme;
   return (
     <ConfigProvider theme={themeConfig}>
       <AntdApp>

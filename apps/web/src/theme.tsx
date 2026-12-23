@@ -1,11 +1,11 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 
-export type ThemeMode = 'light' | 'dark' | 'dark-classic';
+export type ThemeMode = 'light' | 'paper' | 'dark' | 'dark-classic';
 
 const THEME_STORAGE_KEY = 'tm_theme_mode';
 
 export function isDarkMode(mode: ThemeMode): boolean {
-  return mode !== 'light';
+  return mode === 'dark' || mode === 'dark-classic';
 }
 
 interface ThemeContextValue {
@@ -24,7 +24,14 @@ function readInitialMode(): ThemeMode {
   if (typeof window === 'undefined') return 'light';
   try {
     const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (stored === 'dark' || stored === 'light' || stored === 'dark-classic') return stored;
+    if (
+      stored === 'dark' ||
+      stored === 'paper' ||
+      stored === 'light' ||
+      stored === 'dark-classic'
+    ) {
+      return stored;
+    }
   } catch {
     // ignore storage errors
   }
@@ -49,8 +56,8 @@ export function ThemeModeProvider({ children }: { children: ReactNode }) {
     () => ({
       mode,
       setMode: setModeState,
-      // 左下角快捷切换只在浅色与深色模式之间切换，星云深色仅可在设置中主动选择
-      toggle: () => setModeState((prev) => (prev === 'light' ? 'dark' : 'light')),
+      // 左下角快捷切换只在浅色与深色模式之间切换，其余主题仅可在设置中主动选择
+      toggle: () => setModeState((prev) => (isDarkMode(prev) ? 'light' : 'dark')),
     }),
     [mode],
   );
