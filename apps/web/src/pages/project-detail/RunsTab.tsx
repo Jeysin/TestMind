@@ -21,6 +21,7 @@ import {
   DEFECT_SEVERITY_META,
   DEFECT_STATUS_META,
 } from '@/constants/defects';
+import { formatDateTime, useI18n } from '@/i18n';
 import {
   type AssertionResultView,
   type DefectPriority,
@@ -49,12 +50,6 @@ const RESULT_STATUS_COLORS: Record<string, string> = {
   error: 'orange',
 };
 
-function formatTime(value?: string | null): string {
-  if (!value) return '-';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
-}
-
 function formatValue(value: unknown): string {
   if (value === undefined) return '-';
   if (typeof value === 'string') return value;
@@ -82,12 +77,13 @@ function ResultDetail({
   canEdit: boolean;
   onCreateDefect: (result: RunResult) => void;
 }) {
+  const { t } = useI18n();
   return (
     <div style={{ padding: '4px 0' }}>
       {canEdit && result.status !== 'passed' && (
         <div style={{ marginBottom: 12 }}>
           <Button type="primary" danger size="small" onClick={() => onCreateDefect(result)}>
-            创建缺陷
+            {t('创建缺陷')}
           </Button>
         </div>
       )}
@@ -101,35 +97,35 @@ function ResultDetail({
         dataSource={result.assertions ?? []}
         style={{ marginBottom: 12 }}
         columns={[
-          { title: '断言类型', dataIndex: 'type', width: 130 },
+          { title: t('断言类型'), dataIndex: 'type', width: 130 },
           {
-            title: '结果',
+            title: t('结果'),
             dataIndex: 'passed',
             width: 80,
             render: (value: boolean) => (
-              <Tag color={value ? 'green' : 'red'}>{value ? '通过' : '失败'}</Tag>
+              <Tag color={value ? 'green' : 'red'}>{value ? t('通过') : t('失败')}</Tag>
             ),
           },
           {
-            title: '预期',
+            title: t('预期'),
             dataIndex: 'expected',
             render: (value: unknown) => (
               <span style={{ wordBreak: 'break-all' }}>{formatValue(value)}</span>
             ),
           },
           {
-            title: '实际',
+            title: t('实际'),
             dataIndex: 'actual',
             render: (value: unknown) => (
               <span style={{ wordBreak: 'break-all' }}>{formatValue(value)}</span>
             ),
           },
-          { title: '说明', dataIndex: 'message' },
+          { title: t('说明'), dataIndex: 'message' },
         ]}
       />
       <Space align="start" size={12} style={{ width: '100%' }} wrap>
         <div style={{ width: 440 }}>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>请求快照</div>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>{t('请求快照')}</div>
           <pre
             style={{
               margin: 0,
@@ -144,7 +140,7 @@ function ResultDetail({
           </pre>
         </div>
         <div style={{ width: 440 }}>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>响应快照</div>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>{t('响应快照')}</div>
           <pre
             style={{
               margin: 0,
@@ -178,6 +174,7 @@ interface DefectFormValues {
 }
 
 export function RunsTab({ projectId, role }: { projectId: string; role: string }) {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const canEdit = role === 'owner' || role === 'admin' || role === 'member';
   const [statusFilter, setStatusFilter] = useState<string | undefined>();
@@ -206,7 +203,7 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
       });
     },
     onSuccess: (defect) => {
-      message.success(`已创建缺陷 ${defect.code}`);
+      message.success(t('已创建缺陷 {code}', { code: defect.code }));
       setDefectSource(null);
       queryClient.invalidateQueries({ queryKey: ['project', projectId, 'defects'] });
       queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
@@ -260,7 +257,7 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
   const cancelMutation = useMutation({
     mutationFn: (runId: string) => runsApi.cancel(projectId, runId),
     onSuccess: () => {
-      message.success('已请求取消运行');
+      message.success(t('已请求取消运行'));
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
@@ -269,7 +266,7 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
   const retryMutation = useMutation({
     mutationFn: (runId: string) => runsApi.retry(projectId, runId),
     onSuccess: (run) => {
-      message.success(`已创建重试运行：${run.name}`);
+      message.success(t('已创建重试运行：{name}', { name: run.name }));
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
@@ -288,7 +285,7 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
   const revokeShareMutation = useMutation({
     mutationFn: (runId: string) => runsApi.revokeShare(projectId, runId),
     onSuccess: () => {
-      message.success('已撤销分享链接');
+      message.success(t('已撤销分享链接'));
       setShareInfo(null);
       refresh();
     },
@@ -301,9 +298,9 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
   const copyShareLink = async () => {
     if (!shareInfo) return;
     if (await copyToClipboard(shareInfo.url)) {
-      message.success('链接已复制');
+      message.success(t('链接已复制'));
     } else {
-      message.warning('复制失败，请手动复制输入框中的链接');
+      message.warning(t('复制失败，请手动复制输入框中的链接'));
     }
   };
 
@@ -312,18 +309,18 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
       <Space style={{ marginBottom: 16 }} wrap>
         <Select
           allowClear
-          placeholder="运行状态"
+          placeholder={t('运行状态')}
           style={{ width: 140 }}
           value={statusFilter}
           onChange={setStatusFilter}
           options={Object.entries(RUN_STATUS_META).map(([value, meta]) => ({
             value,
-            label: meta.label,
+            label: t(meta.label),
           }))}
         />
-        <Button onClick={() => refresh()}>刷新</Button>
+        <Button onClick={() => refresh()}>{t('刷新')}</Button>
         <span style={{ color: 'var(--tm-text-tertiary)' }}>
-          运行由套件或临时用例触发，进行中会自动刷新进度
+          {t('运行由套件或临时用例触发，进行中会自动刷新进度')}
         </span>
       </Space>
 
@@ -335,22 +332,22 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
         scroll={{ x: 1300 }}
         columns={[
           {
-            title: '运行名称',
+            title: t('运行名称'),
             dataIndex: 'name',
             width: 240,
             ellipsis: true,
           },
           {
-            title: '状态',
+            title: t('状态'),
             dataIndex: 'status',
             width: 150,
             render: (value: string) => {
               const meta = RUN_STATUS_META[value] ?? { label: value, color: 'default' };
-              return <Tag color={meta.color}>{meta.label}</Tag>;
+              return <Tag color={meta.color}>{t(meta.label)}</Tag>;
             },
           },
           {
-            title: '进度',
+            title: t('进度'),
             width: 200,
             render: (_, record) => {
               const stats = record.stats ?? {};
@@ -376,7 +373,7 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
             },
           },
           {
-            title: '通过率',
+            title: t('通过率'),
             width: 100,
             render: (_, record) => {
               const stats = record.stats ?? {};
@@ -385,50 +382,50 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
             },
           },
           {
-            title: '用例结果',
+            title: t('用例结果'),
             width: 170,
             render: (_, record) => {
               const stats = record.stats ?? {};
               return (
                 <Space size={4} wrap>
-                  <Tag color="green">通过 {stats.passed ?? 0}</Tag>
-                  <Tag color="red">失败 {stats.failed ?? 0}</Tag>
-                  <Tag color="orange">错误 {stats.errors ?? 0}</Tag>
+                  <Tag color="green">{t('通过 {count}', { count: stats.passed ?? 0 })}</Tag>
+                  <Tag color="red">{t('失败 {count}', { count: stats.failed ?? 0 })}</Tag>
+                  <Tag color="orange">{t('错误 {count}', { count: stats.errors ?? 0 })}</Tag>
                 </Space>
               );
             },
           },
           {
-            title: '套件',
+            title: t('套件'),
             dataIndex: 'suiteName',
             width: 150,
             render: (value: string | null) => value ?? '-',
           },
           {
-            title: '环境',
+            title: t('环境'),
             dataIndex: 'environmentName',
             width: 120,
             render: (value: string | null) => value ?? '-',
           },
           {
-            title: '耗时',
+            title: t('耗时'),
             width: 90,
             render: (_, record) => `${record.stats?.durationMs ?? 0}ms`,
           },
           {
-            title: '创建时间',
+            title: t('创建时间'),
             dataIndex: 'createdAt',
             width: 180,
-            render: (value: string) => formatTime(value),
+            render: (value: string) => formatDateTime(value),
           },
           {
-            title: '操作',
+            title: t('操作'),
             width: 230,
             fixed: 'right',
             render: (_, record) => (
               <Space size={0} wrap>
                 <Button type="link" size="small" onClick={() => setReportRunId(record.id)}>
-                  查看报告
+                  {t('查看报告')}
                 </Button>
                 {canEdit && (record.status === 'queued' || record.status === 'running') && (
                   <Button
@@ -437,17 +434,17 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                     danger
                     onClick={() => cancelMutation.mutate(record.id)}
                   >
-                    取消
+                    {t('取消')}
                   </Button>
                 )}
                 {canEdit && ['succeeded', 'failed', 'cancelled'].includes(record.status) && (
                   <Button type="link" size="small" onClick={() => retryMutation.mutate(record.id)}>
-                    重试
+                    {t('重试')}
                   </Button>
                 )}
                 {canEdit && ['succeeded', 'failed'].includes(record.status) && (
                   <Button type="link" size="small" onClick={() => shareMutation.mutate(record.id)}>
-                    分享
+                    {t('分享')}
                   </Button>
                 )}
               </Space>
@@ -457,10 +454,10 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
       />
 
       <Modal
-        title={`运行报告 — ${report?.run.name ?? ''}`}
+        title={t('运行报告 — {name}', { name: report?.run.name ?? '' })}
         open={Boolean(reportRunId)}
         onCancel={() => setReportRunId(null)}
-        footer={<Button onClick={() => setReportRunId(null)}>关闭</Button>}
+        footer={<Button onClick={() => setReportRunId(null)}>{t('关闭')}</Button>}
         width={1080}
         destroyOnHidden
       >
@@ -471,43 +468,53 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
         ) : (
           <div>
             <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
-              <Descriptions.Item label="状态">
+              <Descriptions.Item label={t('状态')}>
                 <Tag color={(RUN_STATUS_META[report.summary.status] ?? { color: 'default' }).color}>
-                  {
+                  {t(
                     (RUN_STATUS_META[report.summary.status] ?? { label: report.summary.status })
-                      .label
-                  }
+                      .label,
+                  )}
                 </Tag>
               </Descriptions.Item>
-              <Descriptions.Item label="通过率">
+              <Descriptions.Item label={t('通过率')}>
                 {Math.round((report.summary.passRate ?? 0) * 100)}%
               </Descriptions.Item>
-              <Descriptions.Item label="通过 / 失败 / 错误">
+              <Descriptions.Item label={t('通过 / 失败 / 错误')}>
                 <Tag color="green">{report.summary.passed}</Tag>
                 <Tag color="red">{report.summary.failed}</Tag>
                 <Tag color="orange">{report.summary.errors}</Tag>
               </Descriptions.Item>
-              <Descriptions.Item label="总耗时">{report.summary.durationMs}ms</Descriptions.Item>
-              <Descriptions.Item label="用例 / 迭代">
-                {report.summary.cases} 条 / {report.summary.iterations} 轮
+              <Descriptions.Item label={t('总耗时')}>
+                {report.summary.durationMs}ms
               </Descriptions.Item>
-              <Descriptions.Item label="接口覆盖率">
-                {report.summary.endpointCoverage.covered}/{report.summary.endpointCoverage.total}（
-                {Math.round((report.summary.endpointCoverage.ratio ?? 0) * 100)}%）
+              <Descriptions.Item label={t('用例 / 迭代')}>
+                {t('{cases} 条 / {iterations} 轮', {
+                  cases: report.summary.cases,
+                  iterations: report.summary.iterations,
+                })}
               </Descriptions.Item>
-              <Descriptions.Item label="套件">{report.run.suiteName ?? '-'}</Descriptions.Item>
-              <Descriptions.Item label="环境">
+              <Descriptions.Item label={t('接口覆盖率')}>
+                {t('{covered}/{total}（{percent}%）', {
+                  covered: report.summary.endpointCoverage.covered,
+                  total: report.summary.endpointCoverage.total,
+                  percent: Math.round((report.summary.endpointCoverage.ratio ?? 0) * 100),
+                })}
+              </Descriptions.Item>
+              <Descriptions.Item label={t('套件')}>{report.run.suiteName ?? '-'}</Descriptions.Item>
+              <Descriptions.Item label={t('环境')}>
                 {report.run.environmentName ?? '-'}
                 {report.run.environmentBaseUrl ? ` (${report.run.environmentBaseUrl})` : ''}
               </Descriptions.Item>
-              <Descriptions.Item label="数据集">{report.run.dataSetName ?? '-'}</Descriptions.Item>
-              <Descriptions.Item label="开始时间">
-                {formatTime(report.run.startedAt)}
+              <Descriptions.Item label={t('数据集')}>
+                {report.run.dataSetName ?? '-'}
               </Descriptions.Item>
-              <Descriptions.Item label="结束时间">
-                {formatTime(report.run.finishedAt)}
+              <Descriptions.Item label={t('开始时间')}>
+                {formatDateTime(report.run.startedAt)}
               </Descriptions.Item>
-              <Descriptions.Item label="触发方式">{report.run.trigger}</Descriptions.Item>
+              <Descriptions.Item label={t('结束时间')}>
+                {formatDateTime(report.run.finishedAt)}
+              </Descriptions.Item>
+              <Descriptions.Item label={t('触发方式')}>{report.run.trigger}</Descriptions.Item>
             </Descriptions>
 
             {report.summary.failureReasons.length > 0 && (
@@ -515,7 +522,7 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                 type="error"
                 showIcon
                 style={{ marginBottom: 12 }}
-                message="失败原因汇总"
+                message={t('失败原因汇总')}
                 description={
                   <Space wrap>
                     {report.summary.failureReasons.map((item) => (
@@ -531,7 +538,11 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
             {report.defects && report.defects.total > 0 && (
               <Card
                 size="small"
-                title={`关联缺陷（共 ${report.defects.total} · 未关闭 ${report.defects.open} · 已关闭 ${report.defects.closed}）`}
+                title={t('关联缺陷（共 {total} · 未关闭 {open} · 已关闭 {closed}）', {
+                  total: report.defects.total,
+                  open: report.defects.open,
+                  closed: report.defects.closed,
+                })}
                 style={{ marginBottom: 12 }}
               >
                 <Table<DefectReportItem>
@@ -540,10 +551,10 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                   pagination={false}
                   dataSource={report.defects.items}
                   columns={[
-                    { title: '编号', dataIndex: 'code', width: 90 },
-                    { title: '标题', dataIndex: 'title', ellipsis: true },
+                    { title: t('编号'), dataIndex: 'code', width: 90 },
+                    { title: t('标题'), dataIndex: 'title', ellipsis: true },
                     {
-                      title: '状态',
+                      title: t('状态'),
                       dataIndex: 'status',
                       width: 100,
                       render: (value: keyof typeof DEFECT_STATUS_META) => {
@@ -551,11 +562,11 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                           label: value,
                           color: 'default',
                         };
-                        return <Tag color={meta.color}>{meta.label}</Tag>;
+                        return <Tag color={meta.color}>{t(meta.label)}</Tag>;
                       },
                     },
                     {
-                      title: '严重级别',
+                      title: t('严重级别'),
                       dataIndex: 'severity',
                       width: 100,
                       render: (value: keyof typeof DEFECT_SEVERITY_META) => {
@@ -563,7 +574,7 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                           label: value,
                           color: 'default',
                         };
-                        return <Tag color={meta.color}>{meta.label}</Tag>;
+                        return <Tag color={meta.color}>{t(meta.label)}</Tag>;
                       },
                     },
                   ]}
@@ -587,7 +598,7 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
               }}
               columns={[
                 {
-                  title: '结果',
+                  title: t('结果'),
                   dataIndex: 'status',
                   width: 80,
                   render: (value: string) => (
@@ -595,7 +606,7 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                   ),
                 },
                 {
-                  title: '用例',
+                  title: t('用例'),
                   render: (_, record) => (
                     <div>
                       <div>
@@ -609,19 +620,19 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                   ),
                 },
                 {
-                  title: '迭代',
+                  title: t('迭代'),
                   dataIndex: 'iteration',
                   width: 60,
                   render: (value: number) => `#${(value ?? 0) + 1}`,
                 },
                 {
-                  title: '耗时',
+                  title: t('耗时'),
                   dataIndex: 'durationMs',
                   width: 80,
                   render: (value: number) => `${value}ms`,
                 },
                 {
-                  title: '失败原因',
+                  title: t('失败原因'),
                   width: 260,
                   render: (_, record) => {
                     if (record.error)
@@ -634,9 +645,12 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                             key={`${item.type}-${String(item.message ?? '')}-${String(item.expected ?? '')}`}
                             style={{ color: '#cf1322', fontSize: 12 }}
                           >
-                            {item.message ?? `${item.type} 断言失败`}
+                            {item.message ?? t('{type} 断言失败', { type: item.type })}
                             {item.expected !== undefined || item.actual !== undefined
-                              ? `（预期 ${formatValue(item.expected)} / 实际 ${formatValue(item.actual)}）`
+                              ? t('（预期 {expected} / 实际 {actual}）', {
+                                  expected: formatValue(item.expected),
+                                  actual: formatValue(item.actual),
+                                })
                               : ''}
                           </span>
                         ))}
@@ -651,24 +665,24 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
       </Modal>
 
       <Modal
-        title="分享报告（只读链接）"
+        title={t('分享报告（只读链接）')}
         open={Boolean(shareInfo)}
         onCancel={() => setShareInfo(null)}
         footer={null}
         destroyOnHidden
       >
-        <div style={{ marginBottom: 12 }}>任何拥有链接的人都可以只读查看本次运行报告：</div>
+        <div style={{ marginBottom: 12 }}>{t('任何拥有链接的人都可以只读查看本次运行报告：')}</div>
         <Space.Compact style={{ width: '100%', marginBottom: 12 }}>
           <Input readOnly value={shareInfo?.url ?? ''} />
           <Button type="primary" onClick={() => void copyShareLink()}>
-            复制
+            {t('复制')}
           </Button>
           <Button
             onClick={() => {
               if (shareInfo) window.open(shareInfo.url, '_blank', 'noopener');
             }}
           >
-            打开
+            {t('打开')}
           </Button>
         </Space.Compact>
         <Button
@@ -676,12 +690,12 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
           loading={revokeShareMutation.isPending}
           onClick={() => shareInfo && revokeShareMutation.mutate(shareInfo.runId)}
         >
-          撤销分享
+          {t('撤销分享')}
         </Button>
       </Modal>
 
       <Modal
-        title="创建缺陷"
+        title={t('创建缺陷')}
         open={Boolean(defectSource)}
         onCancel={() => setDefectSource(null)}
         onOk={() => defectForm.submit()}
@@ -694,13 +708,18 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
             type="warning"
             showIcon
             style={{ marginBottom: 12 }}
-            message={`来源：${defectSource.method} ${defectSource.path} · ${defectSource.caseName}（用例版本 v${defectSource.caseVersion}）`}
+            message={t('来源：{method} {path} · {caseName}（用例版本 v{version}）', {
+              method: defectSource.method,
+              path: defectSource.path,
+              caseName: defectSource.caseName,
+              version: defectSource.caseVersion,
+            })}
             description={
               defectSource.error
                 ? defectSource.error
                 : (defectSource.failedAssertions ?? [])
-                    .map((item) => item.message ?? `${item.type} 断言失败`)
-                    .join('; ') || '执行失败'
+                    .map((item) => item.message ?? t('{type} 断言失败', { type: item.type }))
+                    .join('; ') || t('执行失败')
             }
           />
         )}
@@ -710,36 +729,36 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
           requiredMark={false}
           onFinish={(values) => createDefectMutation.mutate(values)}
         >
-          <Form.Item label="缺陷标题（留空自动生成）" name="title">
-            <Input maxLength={300} placeholder="留空将根据失败断言自动生成标题" />
+          <Form.Item label={t('缺陷标题（留空自动生成）')} name="title">
+            <Input maxLength={300} placeholder={t('留空将根据失败断言自动生成标题')} />
           </Form.Item>
-          <Form.Item label="描述" name="description">
+          <Form.Item label={t('描述')} name="description">
             <Input.TextArea rows={3} maxLength={10000} />
           </Form.Item>
           <Space size={16} wrap>
-            <Form.Item label="严重级别" name="severity" rules={[{ required: true }]}>
+            <Form.Item label={t('严重级别')} name="severity" rules={[{ required: true }]}>
               <Select
                 style={{ width: 140 }}
                 options={Object.entries(DEFECT_SEVERITY_META).map(([value, meta]) => ({
                   value,
-                  label: meta.label,
+                  label: t(meta.label),
                 }))}
               />
             </Form.Item>
-            <Form.Item label="优先级" name="priority" rules={[{ required: true }]}>
+            <Form.Item label={t('优先级')} name="priority" rules={[{ required: true }]}>
               <Select
                 style={{ width: 140 }}
                 options={Object.entries(DEFECT_PRIORITY_META).map(([value, meta]) => ({
                   value,
-                  label: meta.label,
+                  label: t(meta.label),
                 }))}
               />
             </Form.Item>
-            <Form.Item label="指派给" name="assigneeId">
+            <Form.Item label={t('指派给')} name="assigneeId">
               <Select
                 allowClear
                 style={{ width: 230 }}
-                placeholder="可选"
+                placeholder={t('可选')}
                 loading={membersQuery.isLoading}
                 options={(membersQuery.data?.items ?? []).map((member) => ({
                   value: member.userId,
@@ -747,8 +766,8 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                 }))}
               />
             </Form.Item>
-            <Form.Item label="发现版本" name="foundVersion">
-              <Input style={{ width: 130 }} placeholder="如 1.0.0" />
+            <Form.Item label={t('发现版本')} name="foundVersion">
+              <Input style={{ width: 130 }} placeholder={t('如 1.0.0')} />
             </Form.Item>
           </Space>
         </Form>

@@ -21,6 +21,7 @@ import {
   Switch,
 } from 'antd';
 import { useEffect, useState } from 'react';
+import { formatDateTime, useI18n } from '@/i18n';
 import {
   type NetworkProxyConfig,
   type NetworkProxyProtocol,
@@ -40,20 +41,6 @@ interface ProxyFormValues {
   clearPassword?: boolean;
 }
 
-function formatDateTime(value?: string | null) {
-  if (!value) return '尚未配置';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '尚未配置';
-  return date.toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-}
-
 function toFormValues(data?: NetworkProxyConfig): ProxyFormValues {
   return {
     enabled: data?.enabled ?? false,
@@ -67,6 +54,7 @@ function toFormValues(data?: NetworkProxyConfig): ProxyFormValues {
 }
 
 export function NetworkProxyManager() {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const user = getStoredUser();
   const canManage = user?.role === 'admin';
@@ -100,7 +88,7 @@ export function NetworkProxyManager() {
       queryClient.setQueryData(['network-proxy'], config);
       form.setFieldsValue(toFormValues(config));
       setTestResult(null);
-      message.success('网络代理配置已保存，将在下次扫描 Git 仓库或变更检测时生效');
+      message.success(t('网络代理配置已保存，将在下次扫描 Git 仓库或变更检测时生效'));
     },
     onError: (err: Error) => message.error(err.message),
   });
@@ -123,11 +111,11 @@ export function NetworkProxyManager() {
     const values = form.getFieldsValue() as ProxyFormValues;
     const host = values.host?.trim() ?? '';
     if (!host) {
-      message.warning('请先填写代理主机地址');
+      message.warning(t('请先填写代理主机地址'));
       return;
     }
     if (!values.port) {
-      message.warning('请先填写代理端口');
+      message.warning(t('请先填写代理端口'));
       return;
     }
     const payload: NetworkProxyTestInput = {
@@ -164,15 +152,16 @@ export function NetworkProxyManager() {
           <GlobalOutlined />
         </span>
         <div className={styles.heroText}>
-          <h3>让 TestMind 服务端通过代理访问内网 Git 仓库</h3>
+          <h3>{t('让 TestMind 服务端通过代理访问内网 Git 仓库')}</h3>
           <p>
-            配置后，扫描 Git 仓库与变更检测会在克隆、拉取代码时自动使用该代理。同时支持 HTTPS
-            仓库代理与 SSH 仓库隧道，并在每次操作结束后自动清理临时连接。
+            {t(
+              '配置后，扫描 Git 仓库与变更检测会在克隆、拉取代码时自动使用该代理。同时支持 HTTPS 仓库代理与 SSH 仓库隧道，并在每次操作结束后自动清理临时连接。',
+            )}
           </p>
         </div>
         <span className={styles.heroBadge}>
           <LockOutlined />
-          实例级共享
+          {t('实例级共享')}
         </span>
       </div>
 
@@ -181,11 +170,11 @@ export function NetworkProxyManager() {
           <Alert
             type="error"
             showIcon
-            message="获取网络代理配置失败"
-            description={(error as Error)?.message ?? '请稍后重试'}
+            message={t('获取网络代理配置失败')}
+            description={(error as Error)?.message ?? t('请稍后重试')}
             action={
               <Button size="small" onClick={() => refetch()}>
-                重新获取
+                {t('重新获取')}
               </Button>
             }
           />
@@ -198,23 +187,27 @@ export function NetworkProxyManager() {
                 <span className={styles.cardIcon}>
                   <ApiOutlined />
                 </span>
-                <h3>代理连接</h3>
+                <h3>{t('代理连接')}</h3>
                 {data && (
                   <span
                     className={`${styles.statusPill}${data.enabled ? '' : ` ${styles.statusPillOff}`}`}
                   >
                     <span className={styles.statusDot} />
-                    {data.enabled ? '已启用' : '未启用'}
+                    {data.enabled ? t('已启用') : t('未启用')}
                   </span>
                 )}
               </div>
               <p className={styles.cardDesc}>
-                代理配置保存在实例级设置中，对所有项目生效；修改后需要重新扫描 Git 仓库。
+                {t('代理配置保存在实例级设置中，对所有项目生效；修改后需要重新扫描 Git 仓库。')}
               </p>
             </div>
             <div className={styles.updatedAt}>
               <ClockCircleOutlined />
-              <span>最近更新：{formatDateTime(data?.updatedAt)}</span>
+              <span>
+                {t('最近更新：{time}', {
+                  time: formatDateTime(data?.updatedAt, t('尚未配置')),
+                })}
+              </span>
             </div>
           </div>
 
@@ -223,7 +216,7 @@ export function NetworkProxyManager() {
               className={styles.readonlyAlert}
               type="info"
               showIcon
-              message="仅实例管理员可以修改网络代理配置，当前为只读视图。"
+              message={t('仅实例管理员可以修改网络代理配置，当前为只读视图。')}
             />
           )}
 
@@ -242,34 +235,34 @@ export function NetworkProxyManager() {
             >
               <div className={styles.switchRow}>
                 <div>
-                  <div className={styles.switchTitle}>启用网络代理</div>
+                  <div className={styles.switchTitle}>{t('启用网络代理')}</div>
                   <div className={styles.switchDesc}>
-                    关闭后，Git 操作将直接使用服务端网络，不经过代理。
+                    {t('关闭后，Git 操作将直接使用服务端网络，不经过代理。')}
                   </div>
                 </div>
                 <Form.Item name="enabled" valuePropName="checked" noStyle>
-                  <Switch checkedChildren="开" unCheckedChildren="关" />
+                  <Switch checkedChildren={t('开')} unCheckedChildren={t('关')} />
                 </Form.Item>
               </div>
 
               <div className={`${styles.formGrid}${active ? '' : ` ${styles.formGridMuted}`}`}>
                 <Form.Item
-                  label="代理协议"
+                  label={t('代理协议')}
                   name="protocol"
-                  extra="HTTP 代理支持 HTTPS 仓库与 SSH 隧道；SOCKS5 适合通用内网代理。"
+                  extra={t('HTTP 代理支持 HTTPS 仓库与 SSH 隧道；SOCKS5 适合通用内网代理。')}
                 >
                   <Radio.Group
                     optionType="button"
                     buttonStyle="solid"
                     options={[
-                      { label: 'HTTP 代理', value: 'http' },
-                      { label: 'SOCKS5 代理', value: 'socks5' },
+                      { label: t('HTTP 代理'), value: 'http' },
+                      { label: t('SOCKS5 代理'), value: 'socks5' },
                     ]}
                   />
                 </Form.Item>
 
                 <Form.Item
-                  label="代理主机"
+                  label={t('代理主机')}
                   name="host"
                   dependencies={['enabled']}
                   rules={[
@@ -277,24 +270,27 @@ export function NetworkProxyManager() {
                       validator: async (_, value?: string) => {
                         const host = value?.trim() ?? '';
                         if (form.getFieldValue('enabled') && !host) {
-                          throw new Error('启用代理时必须填写代理主机地址');
+                          throw new Error(t('启用代理时必须填写代理主机地址'));
                         }
                         if (host && (/[\s/@]/.test(host) || host.includes('://'))) {
-                          throw new Error('只填写主机名或 IP，不要包含协议前缀、路径或空格');
+                          throw new Error(t('只填写主机名或 IP，不要包含协议前缀、路径或空格'));
                         }
                       },
                     },
                   ]}
                 >
-                  <Input placeholder="proxy.corp.local 或 socks-proxy.local" autoComplete="off" />
+                  <Input
+                    placeholder={t('proxy.corp.local 或 socks-proxy.local')}
+                    autoComplete="off"
+                  />
                 </Form.Item>
 
                 <Form.Item
-                  label="代理端口"
+                  label={t('代理端口')}
                   name="port"
                   rules={[
-                    { required: true, message: '请输入代理端口' },
-                    { type: 'number', min: 1, max: 65535, message: '端口范围为 1 - 65535' },
+                    { required: true, message: t('请输入代理端口') },
+                    { type: 'number', min: 1, max: 65535, message: t('端口范围为 1 - 65535') },
                   ]}
                 >
                   <InputNumber
@@ -307,24 +303,24 @@ export function NetworkProxyManager() {
                 </Form.Item>
 
                 <Form.Item
-                  label="代理用户名"
+                  label={t('代理用户名')}
                   name="username"
-                  extra="可选；如果代理服务器需要身份验证，请填写用户名与密码。"
+                  extra={t('可选；如果代理服务器需要身份验证，请填写用户名与密码。')}
                 >
-                  <Input placeholder="可选" autoComplete="off" />
+                  <Input placeholder={t('可选')} autoComplete="off" />
                 </Form.Item>
 
                 <Form.Item
-                  label="代理密码"
+                  label={t('代理密码')}
                   name="password"
                   extra={
                     data?.hasPassword
-                      ? '已保存代理密码，留空则保持不变；只有实例管理员可重新设置。'
-                      : '可选；密码加密存储，保存后不会再回传给前端。'
+                      ? t('已保存代理密码，留空则保持不变；只有实例管理员可重新设置。')
+                      : t('可选；密码加密存储，保存后不会再回传给前端。')
                   }
                 >
                   <Input.Password
-                    placeholder={data?.hasPassword ? '已保存，留空保持不变' : '可选'}
+                    placeholder={data?.hasPassword ? t('已保存，留空保持不变') : t('可选')}
                     autoComplete="new-password"
                   />
                 </Form.Item>
@@ -335,21 +331,21 @@ export function NetworkProxyManager() {
                     valuePropName="checked"
                     className={styles.clearRow}
                   >
-                    <Checkbox>清除已保存的代理密码</Checkbox>
+                    <Checkbox>{t('清除已保存的代理密码')}</Checkbox>
                   </Form.Item>
                 ) : null}
               </div>
 
               <div className={styles.scopeStrip}>
-                <span className={styles.scopeLabel}>生效范围</span>
+                <span className={styles.scopeLabel}>{t('生效范围')}</span>
                 <span className={styles.scopeItem}>
-                  <CheckCircleOutlined /> 扫描 Git 仓库（HTTPS）
+                  <CheckCircleOutlined /> {t('扫描 Git 仓库（HTTPS）')}
                 </span>
                 <span className={styles.scopeItem}>
-                  <CheckCircleOutlined /> 扫描 Git 仓库（SSH 隧道）
+                  <CheckCircleOutlined /> {t('扫描 Git 仓库（SSH 隧道）')}
                 </span>
                 <span className={styles.scopeItem}>
-                  <CheckCircleOutlined /> 变更检测拉取与 diff
+                  <CheckCircleOutlined /> {t('变更检测拉取与 diff')}
                 </span>
               </div>
 
@@ -357,18 +353,18 @@ export function NetworkProxyManager() {
                 <div className={styles.testHead}>
                   <div>
                     <div className={styles.testTitle}>
-                      <ThunderboltOutlined /> 连接测试
+                      <ThunderboltOutlined /> {t('连接测试')}
                     </div>
                     <div className={styles.testDesc}>
-                      使用当前表单中的代理配置，从 TestMind 服务端发起真实连接测试。
+                      {t('使用当前表单中的代理配置，从 TestMind 服务端发起真实连接测试。')}
                     </div>
                   </div>
                 </div>
                 <div className={styles.testControls}>
                   <Input
                     allowClear
-                    aria-label="测试目标"
-                    placeholder="测试目标（可选）：gitlab.example.com:443"
+                    aria-label={t('测试目标')}
+                    placeholder={t('测试目标（可选）：gitlab.example.com:443')}
                     value={testTarget}
                     onChange={(event) => setTestTarget(event.target.value)}
                     disabled={!canManage || testMutation.isPending}
@@ -380,12 +376,13 @@ export function NetworkProxyManager() {
                     disabled={!canManage}
                     onClick={handleTest}
                   >
-                    测试连接
+                    {t('测试连接')}
                   </Button>
                 </div>
                 <div className={styles.testHint}>
-                  留空仅测试代理端口连通性、SOCKS5 握手与认证；填写 host:port
-                  可进一步验证经代理是否能够访问目标地址。
+                  {t(
+                    '留空仅测试代理端口连通性、SOCKS5 握手与认证；填写 host:port 可进一步验证经代理是否能够访问目标地址。',
+                  )}
                 </div>
                 {testResult && (
                   <Alert
@@ -394,8 +391,10 @@ export function NetworkProxyManager() {
                     showIcon
                     message={
                       testResult.ok
-                        ? `代理连接成功${typeof testResult.latencyMs === 'number' ? ` · ${testResult.latencyMs} ms` : ''}`
-                        : '代理连接失败'
+                        ? typeof testResult.latencyMs === 'number'
+                          ? t('代理连接成功 · {latency} ms', { latency: testResult.latencyMs })
+                          : t('代理连接成功')
+                        : t('代理连接失败')
                     }
                     description={testResult.message}
                   />
@@ -410,7 +409,7 @@ export function NetworkProxyManager() {
                   disabled={!canManage}
                   icon={<SafetyCertificateOutlined />}
                 >
-                  保存代理配置
+                  {t('保存代理配置')}
                 </Button>
                 <Button
                   disabled={!canManage || saving}
@@ -419,11 +418,12 @@ export function NetworkProxyManager() {
                     setTestResult(null);
                   }}
                 >
-                  重置
+                  {t('重置')}
                 </Button>
                 <span className={styles.footerHint}>
-                  若服务器访问内网 GitLab 需要 VPN
-                  或专线，请确保本机部署环境的网络可经由此代理访问目标仓库。
+                  {t(
+                    '若服务器访问内网 GitLab 需要 VPN 或专线，请确保本机部署环境的网络可经由此代理访问目标仓库。',
+                  )}
                 </span>
               </div>
             </Form>

@@ -14,6 +14,7 @@ import {
   Tag,
 } from 'antd';
 import { useState } from 'react';
+import { useI18n } from '@/i18n';
 import { type ModelConfig, modelsApi } from '@/services/api';
 import { getStoredUser } from '@/services/http';
 
@@ -72,6 +73,7 @@ interface ModelFormValues {
 }
 
 export function ModelConfigManager() {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const user = getStoredUser();
   const canManage = user?.role === 'admin';
@@ -104,7 +106,7 @@ export function ModelConfigManager() {
       });
     },
     onSuccess: () => {
-      message.success(editing ? '模型配置已更新' : '模型配置已创建');
+      message.success(editing ? t('模型配置已更新') : t('模型配置已创建'));
       setModalOpen(false);
       setEditing(null);
       form.resetFields();
@@ -116,7 +118,7 @@ export function ModelConfigManager() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => modelsApi.remove(id),
     onSuccess: () => {
-      message.success('模型配置已删除');
+      message.success(t('模型配置已删除'));
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
@@ -128,8 +130,10 @@ export function ModelConfigManager() {
         type="info"
         showIcon
         style={{ marginBottom: 16 }}
-        message="模型配置为实例级共享配置（仅支持 API 模型 / BYOK）"
-        description="在此配置实例共享的模型服务；项目在「概览 → 关联模型」中选择要使用的模型（未关联时 AI 功能自动回退到确定性 fixture / 规则层）。标记为默认的模型会作为项目关联时的推荐项。"
+        message={t('模型配置为实例级共享配置（仅支持 API 模型 / BYOK）')}
+        description={t(
+          '在此配置实例共享的模型服务；项目在「概览 → 关联模型」中选择要使用的模型（未关联时 AI 功能自动回退到确定性 fixture / 规则层）。标记为默认的模型会作为项目关联时的推荐项。',
+        )}
       />
       <Space style={{ marginBottom: 16 }} wrap>
         <Button
@@ -146,9 +150,9 @@ export function ModelConfigManager() {
             setModalOpen(true);
           }}
         >
-          新建模型配置
+          {t('新建模型配置')}
         </Button>
-        {!canManage && <Tag>仅实例管理员可新增 / 修改 / 删除模型配置</Tag>}
+        {!canManage && <Tag>{t('仅实例管理员可新增 / 修改 / 删除模型配置')}</Tag>}
       </Space>
 
       <Table<ModelConfig>
@@ -157,30 +161,31 @@ export function ModelConfigManager() {
         dataSource={modelsQuery.data?.items ?? []}
         pagination={false}
         columns={[
-          { title: '名称', dataIndex: 'name' },
+          { title: t('名称'), dataIndex: 'name' },
           {
             title: 'Provider',
             dataIndex: 'provider',
             width: 160,
             render: (value: string) => providerLabel(value),
           },
-          { title: '模型', dataIndex: 'model' },
+          { title: t('模型'), dataIndex: 'model' },
           { title: 'Base URL', dataIndex: 'baseUrl', ellipsis: true },
           { title: 'API Key', dataIndex: 'apiKeyMasked', width: 120 },
           {
-            title: '默认',
+            title: t('默认'),
             dataIndex: 'isDefault',
             width: 80,
-            render: (value: boolean) => (value ? <Tag color="blue">默认</Tag> : '-'),
+            render: (value: boolean) => (value ? <Tag color="blue">{t('默认')}</Tag> : '-'),
           },
           {
-            title: '启用',
+            title: t('启用'),
             dataIndex: 'enabled',
             width: 80,
-            render: (value: boolean) => (value ? <Tag color="green">启用</Tag> : <Tag>停用</Tag>),
+            render: (value: boolean) =>
+              value ? <Tag color="green">{t('启用')}</Tag> : <Tag>{t('停用')}</Tag>,
           },
           {
-            title: '操作',
+            title: t('操作'),
             width: 160,
             render: (_, record) => (
               <Space>
@@ -201,15 +206,15 @@ export function ModelConfigManager() {
                     setModalOpen(true);
                   }}
                 >
-                  编辑
+                  {t('编辑')}
                 </Button>
                 <Popconfirm
-                  title="确定删除该模型配置？关联该模型的项目将回退到默认模型"
+                  title={t('确定删除该模型配置？关联该模型的项目将回退到默认模型')}
                   onConfirm={() => deleteMutation.mutate(record.id)}
                   disabled={!canManage}
                 >
                   <Button type="link" danger size="small" disabled={!canManage}>
-                    删除
+                    {t('删除')}
                   </Button>
                 </Popconfirm>
               </Space>
@@ -219,7 +224,7 @@ export function ModelConfigManager() {
       />
 
       <Modal
-        title={editing ? '编辑模型配置' : '新建模型配置'}
+        title={editing ? t('编辑模型配置') : t('新建模型配置')}
         open={modalOpen}
         onCancel={() => setModalOpen(false)}
         onOk={() => form.submit()}
@@ -233,11 +238,11 @@ export function ModelConfigManager() {
           onFinish={(values) => saveMutation.mutate(values)}
         >
           <Form.Item
-            label="配置名称"
+            label={t('配置名称')}
             name="name"
-            rules={[{ required: true, message: '请输入配置名称' }]}
+            rules={[{ required: true, message: t('请输入配置名称') }]}
           >
-            <Input placeholder="例如：DeepSeek 生产生成模型" maxLength={80} />
+            <Input placeholder={t('例如：DeepSeek 生产生成模型')} maxLength={80} />
           </Form.Item>
           <Form.Item
             label="Provider"
@@ -256,7 +261,9 @@ export function ModelConfigManager() {
               marginBottom: 16,
             }}
           >
-            <span style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>快速填充：</span>
+            <span style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
+              {t('快速填充：')}
+            </span>
             {QUICK_TEMPLATES.map((template) => (
               <Button
                 key={template.key}
@@ -271,7 +278,7 @@ export function ModelConfigManager() {
                   })
                 }
               >
-                {template.label}
+                {t(template.label)}
               </Button>
             ))}
           </div>
@@ -279,31 +286,34 @@ export function ModelConfigManager() {
             label="Base URL"
             name="baseUrl"
             rules={[
-              { required: true, message: '请输入 Base URL' },
-              { type: 'url', message: 'URL 格式不正确' },
+              { required: true, message: t('请输入 Base URL') },
+              { type: 'url', message: t('URL 格式不正确') },
             ]}
           >
-            <Input placeholder="例如：https://api.openai.com/v1" />
+            <Input placeholder={t('例如：https://api.openai.com/v1')} />
           </Form.Item>
           <Form.Item
-            label="模型名称"
+            label={t('模型名称')}
             name="model"
-            rules={[{ required: true, message: '请输入模型名称' }]}
+            rules={[{ required: true, message: t('请输入模型名称') }]}
           >
-            <Input placeholder="例如：gpt-4.1 / claude-sonnet-4-5" />
+            <Input placeholder={t('例如：gpt-4.1 / claude-sonnet-4-5')} />
           </Form.Item>
           <Form.Item
-            label={editing ? 'API Key（留空则不修改）' : 'API Key'}
+            label={editing ? t('API Key（留空则不修改）') : 'API Key'}
             name="apiKey"
-            rules={editing ? [] : [{ required: true, message: '请输入 API Key' }]}
+            rules={editing ? [] : [{ required: true, message: t('请输入 API Key') }]}
           >
-            <Input.Password placeholder="仅加密存储，界面脱敏显示" autoComplete="new-password" />
+            <Input.Password
+              placeholder={t('仅加密存储，界面脱敏显示')}
+              autoComplete="new-password"
+            />
           </Form.Item>
           <Space size={24}>
-            <Form.Item label="设为默认" name="isDefault" valuePropName="checked">
+            <Form.Item label={t('设为默认')} name="isDefault" valuePropName="checked">
               <Switch />
             </Form.Item>
-            <Form.Item label="启用" name="enabled" valuePropName="checked">
+            <Form.Item label={t('启用')} name="enabled" valuePropName="checked">
               <Switch />
             </Form.Item>
           </Space>

@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { ERROR_CODES, type UserSummary, uuidv7 } from '@testmind/shared';
+import {
+  ERROR_CODES,
+  normalizeLocale,
+  type SupportedLocale,
+  type UserSummary,
+  uuidv7,
+} from '@testmind/shared';
 import { and, count, desc, eq, gt, isNull } from 'drizzle-orm';
 import jwt from 'jsonwebtoken';
 import { AppError, conflict, notFound } from '../../common/errors';
@@ -23,6 +29,7 @@ function toUserSummary(row: UserRow): UserSummary {
     email: row.email,
     name: row.name,
     role: row.role === 'admin' ? 'admin' : 'user',
+    locale: normalizeLocale(row.locale),
   };
 }
 
@@ -127,6 +134,18 @@ export class AuthService {
 
   async getMe(userId: string): Promise<UserSummary> {
     const [row] = await this.db.db.select().from(users).where(eq(users.id, userId)).limit(1);
+    if (!row) {
+      throw notFound('User not found');
+    }
+    return toUserSummary(row);
+  }
+
+  async updateLocale(userId: string, locale: SupportedLocale | null): Promise<UserSummary> {
+    const [row] = await this.db.db
+      .update(users)
+      .set({ locale, updatedAt: new Date() })
+      .where(eq(users.id, userId))
+      .returning();
     if (!row) {
       throw notFound('User not found');
     }

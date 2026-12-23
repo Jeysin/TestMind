@@ -1,8 +1,11 @@
+import { getActiveLocale, type Locale } from '@/i18n/locale';
+
 export interface SessionUser {
   id: string;
   email: string;
   name: string;
   role: 'admin' | 'user';
+  locale?: Locale | null;
 }
 
 export interface SessionTokens {
@@ -57,6 +60,13 @@ export function setSession(session: SessionTokens): void {
   window.localStorage.setItem(USER_KEY, JSON.stringify(session.user));
 }
 
+export function patchStoredUser(patch: Partial<SessionUser>): void {
+  if (typeof window === 'undefined') return;
+  const current = getStoredUser();
+  if (!current) return;
+  window.localStorage.setItem(USER_KEY, JSON.stringify({ ...current, ...patch }));
+}
+
 export function clearSession(): void {
   window.localStorage.removeItem(ACCESS_TOKEN_KEY);
   window.localStorage.removeItem(REFRESH_TOKEN_KEY);
@@ -72,7 +82,10 @@ async function refreshSession(): Promise<boolean> {
   if (!refreshPromise) {
     refreshPromise = fetch(`${API_BASE}/api/auth/refresh`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        'x-testmind-locale': getActiveLocale(),
+      },
       body: JSON.stringify({ refreshToken }),
     })
       .then(async (response) => {
@@ -106,7 +119,13 @@ async function safeFetch(input: string, init: RequestInit): Promise<Response> {
   try {
     return await fetch(input, init);
   } catch {
-    throw new ApiError('NETWORK_ERROR', '网络连接失败，请检查网络或服务状态后重试', 0);
+    throw new ApiError(
+      'NETWORK_ERROR',
+      getActiveLocale() === 'en-US'
+        ? 'Network connection failed. Check your network or service status and try again'
+        : '网络连接失败，请检查网络或服务状态后重试',
+      0,
+    );
   }
 }
 
@@ -114,6 +133,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const { skipAuth, headers, ...init } = options;
   const token = getAccessToken();
   const requestHeaders = new Headers(headers);
+  requestHeaders.set('x-testmind-locale', getActiveLocale());
   if (!requestHeaders.has('content-type') && init.body) {
     requestHeaders.set('content-type', 'application/json');
   }
@@ -148,7 +168,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     )?.error;
     throw new ApiError(
       errorPayload?.code ?? 'REQUEST_FAILED',
-      errorPayload?.message ?? `请求失败（HTTP ${response.status}）`,
+      errorPayload?.message ??
+        (getActiveLocale() === 'en-US'
+          ? `Request failed (HTTP ${response.status})`
+          : `请求失败（HTTP ${response.status}）`),
       response.status,
       errorPayload?.details,
     );

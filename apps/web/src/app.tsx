@@ -1,10 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { history } from '@umijs/max';
 import { App as AntdApp, theme as antdTheme, ConfigProvider, type ThemeConfig } from 'antd';
-import type { ReactNode } from 'react';
+import enUS from 'antd/locale/en_US';
+import zhCN from 'antd/locale/zh_CN';
+import { Fragment, type ReactNode } from 'react';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { BrandLockup } from '@/components/BrandLogo';
 import { LayoutRight } from '@/components/LayoutRight';
+import { I18nProvider, t, useI18n } from '@/i18n';
 import { type ThemeMode, ThemeModeProvider, useThemeMode } from '@/theme';
 import './global.css';
 
@@ -289,9 +292,10 @@ const THEME_CONFIGS: Record<ThemeMode, ThemeConfig> = {
 
 function ThemedRoot({ children }: { children: ReactNode }) {
   const { mode } = useThemeMode();
+  const { locale } = useI18n();
   const themeConfig = THEME_CONFIGS[mode] ?? lightTheme;
   return (
-    <ConfigProvider theme={themeConfig}>
+    <ConfigProvider theme={themeConfig} locale={locale === 'en-US' ? enUS : zhCN}>
       <AntdApp>
         <AppErrorBoundary>{children}</AppErrorBoundary>
       </AntdApp>
@@ -299,14 +303,50 @@ function ThemedRoot({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * Forces layout and page subtrees to re-render when the UI language changes so that static
+ * layout config strings (e.g. menu names) are also refreshed.
+ */
+function LocaleKeyed({ children }: { children: ReactNode }) {
+  const { locale } = useI18n();
+  return <Fragment key={locale}>{children}</Fragment>;
+}
+
 export function rootContainer(container: ReactNode) {
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeModeProvider>
-        <ThemedRoot>{container}</ThemedRoot>
-      </ThemeModeProvider>
+      <I18nProvider>
+        <ThemeModeProvider>
+          <ThemedRoot>
+            <LocaleKeyed>{container}</LocaleKeyed>
+          </ThemedRoot>
+        </ThemeModeProvider>
+      </I18nProvider>
     </QueryClientProvider>
   );
+}
+
+interface MenuNode {
+  name?: unknown;
+  children?: MenuNode[];
+  routes?: MenuNode[];
+  [key: string]: unknown;
+}
+
+function translateMenu(items: MenuNode[]): MenuNode[] {
+  return items.map((item) => {
+    const translated: MenuNode = { ...item };
+    if (typeof item.name === 'string') {
+      translated.name = t(item.name);
+    }
+    if (Array.isArray(item.children)) {
+      translated.children = translateMenu(item.children);
+    }
+    if (Array.isArray(item.routes)) {
+      translated.routes = translateMenu(item.routes);
+    }
+    return translated;
+  });
 }
 
 export const layout = () => ({
@@ -326,5 +366,6 @@ export const layout = () => ({
       onToggleCollapse={() => props?.onCollapse?.(!props?.collapsed)}
     />
   ),
+  menuDataRender: (menuData: MenuNode[]) => translateMenu(menuData),
   onMenuHeaderClick: () => history.push('/workbench'),
 });

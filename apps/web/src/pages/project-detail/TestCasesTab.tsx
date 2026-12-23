@@ -18,6 +18,7 @@ import {
   Tooltip,
 } from 'antd';
 import { useEffect, useState } from 'react';
+import { formatDateTime, useI18n } from '@/i18n';
 import {
   assetsApi,
   type CaseDiffEntry,
@@ -132,18 +133,15 @@ const STEP_ACTION_LABELS: Record<string, string> = {
   assertEnabled: '断言可用',
 };
 
+type Translate = (key: string, vars?: Record<string, unknown>) => string;
+
 function isUiCase(testCase: Pick<TestCase, 'type'>): boolean {
   return testCase.type === 'ui_web' || testCase.type === 'ui_desktop';
 }
 
-function scenarioLabel(value: string): string {
-  return UI_SCENARIO_LABELS[value] ?? value;
-}
-
-function formatTime(value?: string | null): string {
-  if (!value) return '-';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
+function scenarioLabel(value: string, t: Translate): string {
+  const label = UI_SCENARIO_LABELS[value];
+  return label ? t(label) : value;
 }
 
 function formatValue(value: unknown): string {
@@ -156,8 +154,8 @@ function formatValue(value: unknown): string {
   }
 }
 
-function locatorLabel(locator?: UiLocatorView | null): string {
-  if (!locator) return '(无)';
+function locatorLabel(locator: UiLocatorView | null | undefined, t: Translate): string {
+  if (!locator) return t('(无)');
   const strategy = locator.strategy;
   if (strategy === 'role') {
     return `role=${locator.role ?? '?'}[name="${locator.name ?? ''}"]`;
@@ -168,11 +166,11 @@ function locatorLabel(locator?: UiLocatorView | null): string {
   return `${strategy}="${value}"`;
 }
 
-function layerLabel(layer: number): string {
-  if (layer === 1) return 'L1 候选回退';
-  if (layer === 2) return 'L2 可访问性树';
-  if (layer === 3) return 'L3 AI 语义';
-  return '护栏 / 非自愈';
+function layerLabel(layer: number, t: Translate): string {
+  if (layer === 1) return t('L1 候选回退');
+  if (layer === 2) return t('L2 可访问性树');
+  if (layer === 3) return t('L3 AI 语义');
+  return t('护栏 / 非自愈');
 }
 
 function layerColor(layer: number): string {
@@ -239,6 +237,7 @@ export function TestCasesTab({
   role: string;
   onNavigateTab?: (key: string) => void;
 }) {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const canEdit = role === 'owner' || role === 'admin' || role === 'member';
   const [typeFilter, setTypeFilter] = useState<string | undefined>();
@@ -365,7 +364,7 @@ export function TestCasesTab({
         variables = JSON.parse(values.variablesText || '[]') as Array<Record<string, unknown>>;
         extractions = JSON.parse(values.extractionsText || '[]') as Array<Record<string, unknown>>;
       } catch {
-        throw new Error('请求、断言、变量与提取规则必须是合法 JSON');
+        throw new Error(t('请求、断言、变量与提取规则必须是合法 JSON'));
       }
       const base = {
         name: values.name,
@@ -394,7 +393,11 @@ export function TestCasesTab({
       });
     },
     onSuccess: (saved) => {
-      message.success(editing ? `用例已保存（当前版本 v${saved.version}）` : '接口用例已创建');
+      message.success(
+        editing
+          ? t('用例已保存（当前版本 v{version}）', { version: saved.version })
+          : t('接口用例已创建'),
+      );
       setModalOpen(false);
       setEditing(null);
       refresh();
@@ -416,7 +419,7 @@ export function TestCasesTab({
       return testCasesApi.restore(projectId, caseId);
     },
     onSuccess: () => {
-      message.success('用例状态已更新');
+      message.success(t('用例状态已更新'));
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
@@ -425,7 +428,7 @@ export function TestCasesTab({
   const bulkApproveMutation = useMutation({
     mutationFn: () => testCasesApi.bulkApprove(projectId),
     onSuccess: (result) => {
-      message.success(`已采纳 ${result.approved} 条草稿用例`);
+      message.success(t('已采纳 {count} 条草稿用例', { count: result.approved }));
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
@@ -434,7 +437,7 @@ export function TestCasesTab({
   const deleteMutation = useMutation({
     mutationFn: (caseId: string) => testCasesApi.remove(projectId, caseId),
     onSuccess: () => {
-      message.success('用例已删除');
+      message.success(t('用例已删除'));
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
@@ -444,7 +447,7 @@ export function TestCasesTab({
     mutationFn: ({ caseId, version }: { caseId: string; version: number }) =>
       testCasesApi.rollback(projectId, caseId, version),
     onSuccess: (updated) => {
-      message.success(`已回滚，生成新版本 v${updated.version}`);
+      message.success(t('已回滚，生成新版本 v{version}', { version: updated.version }));
       setDiffFrom(undefined);
       setDiffTo(undefined);
       refresh();
@@ -458,7 +461,7 @@ export function TestCasesTab({
       return testCasesApi.update(projectId, planCase.id, { planId: planValue ?? null });
     },
     onSuccess: () => {
-      message.success('关联计划已更新');
+      message.success(t('关联计划已更新'));
       setPlanCase(null);
       refresh();
     },
@@ -484,7 +487,11 @@ export function TestCasesTab({
       return updated;
     },
     onSuccess: (updated) => {
-      message.success(updated > 0 ? `已更新 ${updated} 个套件的用例归属` : '套件归属未变化');
+      message.success(
+        updated > 0
+          ? t('已更新 {count} 个套件的用例归属', { count: updated })
+          : t('套件归属未变化'),
+      );
       setSuiteCase(null);
       queryClient.invalidateQueries({ queryKey: ['project', projectId, 'suites'] });
     },
@@ -565,7 +572,7 @@ export function TestCasesTab({
         ...(statusFilter ? { status: statusFilter } : {}),
         ...(tagFilter ? { tag: tagFilter } : {}),
       });
-      message.success(`已导出 ${filename}`);
+      message.success(t('已导出 {filename}', { filename }));
     } catch (error) {
       message.error((error as Error).message);
     } finally {
@@ -576,32 +583,32 @@ export function TestCasesTab({
   const moreMenuItems = (record: TestCase): MenuProps['items'] => [
     {
       key: 'plan',
-      label: '关联计划',
+      label: t('关联计划'),
       disabled: !canEdit,
       onClick: () => openPlanModal(record),
     },
     {
       key: 'suite',
-      label: '加入套件',
+      label: t('加入套件'),
       disabled: !canEdit,
       onClick: () => openSuiteModal(record),
     },
     {
       key: 'results',
-      label: '查看运行结果',
+      label: t('查看运行结果'),
       onClick: () => setResultsCase(record),
     },
     { type: 'divider' },
     record.status === 'archived'
       ? {
           key: 'restore',
-          label: '恢复',
+          label: t('恢复'),
           disabled: !canEdit,
           onClick: () => statusMutation.mutate({ caseId: record.id, action: 'restore' }),
         }
       : {
           key: 'archive',
-          label: '归档',
+          label: t('归档'),
           disabled: !canEdit,
           onClick: () => statusMutation.mutate({ caseId: record.id, action: 'archive' }),
         },
@@ -613,12 +620,15 @@ export function TestCasesTab({
   const suites = suitesQuery.data?.items ?? [];
   const recentResults = resultsQuery.data?.recentResults ?? [];
 
+  const planStatusLabel = (status: string): string =>
+    status === 'approved' ? t('已确认') : status === 'archived' ? t('已归档') : t('草稿');
+
   return (
     <div>
       <Space style={{ marginBottom: 12 }} wrap>
         <Input.Search
           allowClear
-          placeholder="搜索名称 / 描述 / 路径"
+          placeholder={t('搜索名称 / 描述 / 路径')}
           style={{ width: 220 }}
           onSearch={(value) => setQFilter(value.trim() || undefined)}
         />
@@ -629,32 +639,32 @@ export function TestCasesTab({
             setTypeFilter(next === 'all' ? undefined : next);
             setScenarioFilter(undefined);
           }}
-          options={TYPE_FILTER_OPTIONS}
+          options={TYPE_FILTER_OPTIONS.map((item) => ({ ...item, label: t(item.label) }))}
         />
         <Select
           allowClear
-          placeholder="状态"
+          placeholder={t('状态')}
           style={{ width: 130 }}
           value={statusFilter}
           onChange={setStatusFilter}
           options={[
-            { value: 'draft', label: '草稿' },
-            { value: 'approved', label: '已采纳' },
-            { value: 'rejected', label: '已拒绝' },
-            { value: 'archived', label: '已归档' },
+            { value: 'draft', label: t('草稿') },
+            { value: 'approved', label: t('已采纳') },
+            { value: 'rejected', label: t('已拒绝') },
+            { value: 'archived', label: t('已归档') },
           ]}
         />
         <Select
           allowClear
-          placeholder="场景"
+          placeholder={t('场景')}
           style={{ width: 170 }}
           value={scenarioFilter}
           onChange={setScenarioFilter}
-          options={SCENARIO_OPTIONS}
+          options={SCENARIO_OPTIONS.map((item) => ({ ...item, label: t(item.label) }))}
         />
         <Input
           allowClear
-          placeholder="标签筛选（回车确认）"
+          placeholder={t('标签筛选（回车确认）')}
           style={{ width: 190 }}
           value={tagInput}
           onChange={(event) => {
@@ -666,7 +676,7 @@ export function TestCasesTab({
       </Space>
       <Space style={{ marginBottom: 16 }} wrap>
         <Button type="primary" disabled={!canEdit} onClick={openCreateCase}>
-          新建接口用例
+          {t('新建接口用例')}
         </Button>
         <Button
           disabled={!canEdit}
@@ -675,16 +685,23 @@ export function TestCasesTab({
             setUiEditorOpen(true);
           }}
         >
-          新建 UI 用例
+          {t('新建 UI 用例')}
         </Button>
         <AiGenerateButton
-          label="AI 生成接口用例"
-          title="AI 生成接口用例"
-          description="AI 将基于当前系统模型与测试计划生成可执行接口用例；你可以补充关注重点、场景或风格要求。"
+          projectId={projectId}
+          label={t('AI 生成接口用例')}
+          title={t('AI 生成接口用例')}
+          description={t(
+            'AI 将基于当前系统模型与测试计划生成可执行接口用例；你可以补充关注重点、场景或风格要求。',
+          )}
           disabled={!canEdit || !hasModel || hasActiveTask}
           loading={createTask.isPending}
-          onGenerate={(prompt) =>
-            createTask.mutate({ type: 'api_cases', ...(prompt ? { prompt } : {}) })
+          onGenerate={(prompt, locale) =>
+            createTask.mutate({
+              type: 'api_cases',
+              ...(prompt ? { prompt } : {}),
+              ...(locale ? { locale } : {}),
+            })
           }
         />
         <Button
@@ -692,15 +709,17 @@ export function TestCasesTab({
           loading={bulkApproveMutation.isPending}
           onClick={() => bulkApproveMutation.mutate()}
         >
-          一键采纳全部草稿
+          {t('一键采纳全部草稿')}
         </Button>
         <Button loading={exporting === 'json'} onClick={() => void handleExport('json')}>
-          导出 JSON
+          {t('导出 JSON')}
         </Button>
         <Button loading={exporting === 'yaml'} onClick={() => void handleExport('yaml')}>
-          导出 YAML
+          {t('导出 YAML')}
         </Button>
-        <span style={{ color: 'var(--tm-text-tertiary)' }}>共 {cases.length} 条</span>
+        <span style={{ color: 'var(--tm-text-tertiary)' }}>
+          {t('共 {total} 条', { total: cases.length })}
+        </span>
       </Space>
 
       <Table<TestCase>
@@ -711,14 +730,14 @@ export function TestCasesTab({
         scroll={{ x: 1680 }}
         columns={[
           {
-            title: '类型',
+            title: t('类型'),
             dataIndex: 'type',
             width: 100,
             render: (value: string, record) => {
               const meta = CASE_TYPE_META[value] ?? { label: value, color: 'default' };
               return (
                 <div>
-                  <Tag color={meta.color}>{meta.label}</Tag>
+                  <Tag color={meta.color}>{t(meta.label)}</Tag>
                   {isUiCase(record) && record.platform && (
                     <div style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
                       {PLATFORM_LABELS[record.platform] ?? record.platform}
@@ -729,7 +748,7 @@ export function TestCasesTab({
             },
           },
           {
-            title: '状态',
+            title: t('状态'),
             dataIndex: 'status',
             width: 90,
             render: (value: string) => (
@@ -745,32 +764,34 @@ export function TestCasesTab({
                 }
               >
                 {value === 'approved'
-                  ? '已采纳'
+                  ? t('已采纳')
                   : value === 'rejected'
-                    ? '已拒绝'
+                    ? t('已拒绝')
                     : value === 'archived'
-                      ? '已归档'
-                      : '草稿'}
+                      ? t('已归档')
+                      : t('草稿')}
               </Tag>
             ),
           },
           {
-            title: '场景',
+            title: t('场景'),
             dataIndex: 'scenario',
             width: 110,
             render: (value: string) => (
-              <Tag color={SCENARIO_COLORS[value] ?? 'default'}>{scenarioLabel(value)}</Tag>
+              <Tag color={SCENARIO_COLORS[value] ?? 'default'}>{scenarioLabel(value, t)}</Tag>
             ),
           },
           {
-            title: '接口 / 流程',
+            title: t('接口 / 流程'),
             width: 250,
             render: (_, record) =>
               isUiCase(record) ? (
                 <span>
                   <Tag color="purple">UI</Tag>
                   {record.path || '/'}
-                  <Tag style={{ marginLeft: 4 }}>{record.steps?.length ?? 0} 步</Tag>
+                  <Tag style={{ marginLeft: 4 }}>
+                    {t('{count} 步', { count: record.steps?.length ?? 0 })}
+                  </Tag>
                 </span>
               ) : (
                 <span>
@@ -780,7 +801,7 @@ export function TestCasesTab({
               ),
           },
           {
-            title: '用例',
+            title: t('用例'),
             render: (_, record) => (
               <div>
                 <Tooltip
@@ -810,62 +831,74 @@ export function TestCasesTab({
             ),
           },
           {
-            title: '计划',
+            title: t('计划'),
             dataIndex: 'planId',
             width: 130,
             render: (value: string | null) =>
               value ? (
-                <Tag color="geekblue">{planNameById.get(value) ?? '已关联计划'}</Tag>
+                <Tag color="geekblue">{planNameById.get(value) ?? t('已关联计划')}</Tag>
               ) : (
                 <span style={{ color: 'var(--tm-text-tertiary)' }}>-</span>
               ),
           },
           {
-            title: '版本',
+            title: t('版本'),
             dataIndex: 'version',
             width: 70,
             render: (value: number) => <Tag>v{value ?? 1}</Tag>,
           },
           {
-            title: '质量信号',
+            title: t('质量信号'),
             width: 230,
             render: (_, record) => (
               <div style={{ fontSize: 12, lineHeight: '20px' }}>
                 <div>
                   {record.lastRunStatus ? (
                     <Tag color={RUN_STATUS_COLORS[record.lastRunStatus] ?? 'default'}>
-                      {RUN_STATUS_LABELS[record.lastRunStatus] ?? record.lastRunStatus}
+                      {t(RUN_STATUS_LABELS[record.lastRunStatus] ?? record.lastRunStatus)}
                     </Tag>
                   ) : (
-                    <Tag>未运行</Tag>
+                    <Tag>{t('未运行')}</Tag>
                   )}
                   {isUiCase(record) && (
                     <Tag color={HEALTH_META[record.uiHealthStatus ?? 'healthy']?.color}>
-                      {HEALTH_META[record.uiHealthStatus ?? 'healthy']?.label ??
-                        record.uiHealthStatus}
+                      {t(
+                        HEALTH_META[record.uiHealthStatus ?? 'healthy']?.label ??
+                          record.uiHealthStatus ??
+                          '',
+                      )}
                     </Tag>
                   )}
-                  执行 {record.runCount ?? 0} 次 · 通过 {record.passCount ?? 0} 次
+                  {t('执行 {runs} 次 · 通过 {passed} 次', {
+                    runs: record.runCount ?? 0,
+                    passed: record.passCount ?? 0,
+                  })}
                 </div>
                 <div>
                   {isUiCase(record)
-                    ? `自愈 ${record.healCount ?? 0} 次 · 连续 ${record.consecutiveHealCount ?? 0} 次`
-                    : `稳定 ${Math.round((record.stabilityScore ?? 0) * 100)}% · 平均 ${Math.round(record.avgDurationMs ?? 0)}ms`}
+                    ? t('自愈 {heals} 次 · 连续 {consecutive} 次', {
+                        heals: record.healCount ?? 0,
+                        consecutive: record.consecutiveHealCount ?? 0,
+                      })
+                    : t('稳定 {stability}% · 平均 {avg}ms', {
+                        stability: Math.round((record.stabilityScore ?? 0) * 100),
+                        avg: Math.round(record.avgDurationMs ?? 0),
+                      })}
                 </div>
                 <div style={{ color: 'var(--tm-text-tertiary)' }}>
-                  最后验证：{formatTime(record.lastVerifiedAt)}
+                  {t('最后验证：{time}', { time: formatDateTime(record.lastVerifiedAt) })}
                 </div>
               </div>
             ),
           },
           {
-            title: '置信度',
+            title: t('置信度'),
             dataIndex: 'confidence',
             width: 80,
             render: (value: number) => `${Math.round((value ?? 0) * 100)}%`,
           },
           {
-            title: '断言强度',
+            title: t('断言强度'),
             dataIndex: 'assertionStrength',
             width: 90,
             render: (value: number) => (
@@ -873,7 +906,7 @@ export function TestCasesTab({
             ),
           },
           {
-            title: '操作',
+            title: t('操作'),
             width: 320,
             fixed: 'right',
             render: (_, record) => (
@@ -885,7 +918,7 @@ export function TestCasesTab({
                     disabled={!canEdit}
                     onClick={() => statusMutation.mutate({ caseId: record.id, action: 'approve' })}
                   >
-                    采纳
+                    {t('采纳')}
                   </Button>
                 )}
                 {record.status !== 'rejected' && record.status !== 'archived' && (
@@ -895,7 +928,7 @@ export function TestCasesTab({
                     disabled={!canEdit}
                     onClick={() => statusMutation.mutate({ caseId: record.id, action: 'reject' })}
                   >
-                    拒绝
+                    {t('拒绝')}
                   </Button>
                 )}
                 <Button
@@ -904,23 +937,23 @@ export function TestCasesTab({
                   disabled={!canEdit}
                   onClick={() => openEdit(record)}
                 >
-                  编辑
+                  {t('编辑')}
                 </Button>
                 <Button type="link" size="small" onClick={() => openVersions(record)}>
-                  版本
+                  {t('版本')}
                 </Button>
                 <Dropdown trigger={['click']} menu={{ items: moreMenuItems(record) }}>
                   <Button type="link" size="small">
-                    更多
+                    {t('更多')}
                   </Button>
                 </Dropdown>
                 {(role === 'owner' || role === 'admin') && (
                   <Popconfirm
-                    title="确定删除该用例？"
+                    title={t('确定删除该用例？')}
                     onConfirm={() => deleteMutation.mutate(record.id)}
                   >
                     <Button type="link" danger size="small">
-                      删除
+                      {t('删除')}
                     </Button>
                   </Popconfirm>
                 )}
@@ -931,7 +964,7 @@ export function TestCasesTab({
       />
 
       <Modal
-        title={editing ? '编辑用例' : '新建接口用例'}
+        title={editing ? t('编辑用例') : t('新建接口用例')}
         open={modalOpen}
         onCancel={() => {
           setModalOpen(false);
@@ -949,17 +982,17 @@ export function TestCasesTab({
           onFinish={(values) => saveMutation.mutate(values)}
         >
           <Form.Item
-            label="用例名称"
+            label={t('用例名称')}
             name="name"
-            rules={[{ required: true, message: '请输入名称' }]}
+            rules={[{ required: true, message: t('请输入名称') }]}
           >
             <Input maxLength={300} />
           </Form.Item>
-          <Form.Item label="描述" name="description">
+          <Form.Item label={t('描述')} name="description">
             <Input.TextArea rows={2} />
           </Form.Item>
           <Space size={16} wrap>
-            <Form.Item label="方法" name="method" rules={[{ required: true }]}>
+            <Form.Item label={t('方法')} name="method" rules={[{ required: true }]}>
               <Select
                 style={{ width: 120 }}
                 options={['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'].map((value) => ({
@@ -968,10 +1001,14 @@ export function TestCasesTab({
                 }))}
               />
             </Form.Item>
-            <Form.Item label="路径" name="path" rules={[{ required: true, message: '请输入路径' }]}>
+            <Form.Item
+              label={t('路径')}
+              name="path"
+              rules={[{ required: true, message: t('请输入路径') }]}
+            >
               <Input style={{ width: 300 }} />
             </Form.Item>
-            <Form.Item label="场景" name="scenario" rules={[{ required: true }]}>
+            <Form.Item label={t('场景')} name="scenario" rules={[{ required: true }]}>
               <Select
                 style={{ width: 150 }}
                 options={[
@@ -986,52 +1023,52 @@ export function TestCasesTab({
               />
             </Form.Item>
           </Space>
-          <Form.Item label="标签" name="tags">
-            <Select mode="tags" placeholder="输入标签后回车，如 smoke / regression" />
+          <Form.Item label={t('标签')} name="tags">
+            <Select mode="tags" placeholder={t('输入标签后回车，如 smoke / regression')} />
           </Form.Item>
-          <Form.Item label="关联测试计划（可选）" name="planId">
+          <Form.Item label={t('关联测试计划（可选）')} name="planId">
             <Select
               allowClear
               loading={plansQuery.isLoading}
-              placeholder="选择测试计划"
+              placeholder={t('选择测试计划')}
               options={plans.map((plan) => ({
                 value: plan.id,
-                label: `${plan.name}（${
-                  plan.status === 'approved'
-                    ? '已确认'
-                    : plan.status === 'archived'
-                      ? '已归档'
-                      : '草稿'
-                }）`,
+                label: t('{name}（{status}）', {
+                  name: plan.name,
+                  status: planStatusLabel(plan.status),
+                }),
               }))}
             />
           </Form.Item>
-          <Form.Item label="请求（JSON，支持 {{变量}} 与 {{secret:KEY}}）" name="requestText">
+          <Form.Item label={t('请求（JSON，支持 {{变量}} 与 {{secret:KEY}}）')} name="requestText">
             <Input.TextArea rows={6} />
           </Form.Item>
-          <Form.Item label="断言（JSON 数组）" name="assertionsText">
+          <Form.Item label={t('断言（JSON 数组）')} name="assertionsText">
             <Input.TextArea rows={6} />
           </Form.Item>
-          <Form.Item label="变量（JSON 数组）" name="variablesText">
+          <Form.Item label={t('变量（JSON 数组）')} name="variablesText">
             <Input.TextArea rows={3} />
           </Form.Item>
           <Space size={16} style={{ width: '100%' }} align="start">
-            <Form.Item label="前置脚本（受限沙箱）" name="scriptsPre" style={{ width: 380 }}>
+            <Form.Item label={t('前置脚本（受限沙箱）')} name="scriptsPre" style={{ width: 380 }}>
               <Input.TextArea rows={4} placeholder="setVariable('key', 'value');" />
             </Form.Item>
-            <Form.Item label="后置脚本（受限沙箱）" name="scriptsPost" style={{ width: 380 }}>
+            <Form.Item label={t('后置脚本（受限沙箱）')} name="scriptsPost" style={{ width: 380 }}>
               <Input.TextArea rows={4} placeholder="setVariable('id', response.body.id);" />
             </Form.Item>
           </Space>
           <Form.Item
-            label="变量提取（JSON 数组，如 [{&quot;name&quot;:&quot;id&quot;,&quot;path&quot;:&quot;$.id&quot;}]）"
+            label={t('变量提取（JSON 数组，如 [{"name":"id","path":"$.id"}]）')}
             name="extractionsText"
           >
             <Input.TextArea rows={3} />
           </Form.Item>
           {editing && (
-            <Form.Item label="变更说明" name="changeSummary">
-              <Input maxLength={500} placeholder="可选：描述本次修改原因，将记录在版本历史中" />
+            <Form.Item label={t('变更说明')} name="changeSummary">
+              <Input
+                maxLength={500}
+                placeholder={t('可选：描述本次修改原因，将记录在版本历史中')}
+              />
             </Form.Item>
           )}
         </Form>
@@ -1049,7 +1086,7 @@ export function TestCasesTab({
       />
 
       <Modal
-        title={`版本历史与执行记录 — ${versionsCase?.name ?? ''}`}
+        title={t('版本历史与执行记录 — {name}', { name: versionsCase?.name ?? '' })}
         open={Boolean(versionsCase)}
         onCancel={() => setVersionsCase(null)}
         footer={null}
@@ -1057,15 +1094,17 @@ export function TestCasesTab({
         destroyOnHidden
       >
         {detailQuery.isLoading ? (
-          <div>加载中...</div>
+          <div>{t('加载中...')}</div>
         ) : (
           <div>
             <Descriptions size="small" column={3} style={{ marginBottom: 12 }}>
-              <Descriptions.Item label="当前版本">v{detailQuery.data?.version}</Descriptions.Item>
-              <Descriptions.Item label="累计执行">
-                {detailQuery.data?.runCount ?? 0} 次
+              <Descriptions.Item label={t('当前版本')}>
+                v{detailQuery.data?.version}
               </Descriptions.Item>
-              <Descriptions.Item label="稳定性">
+              <Descriptions.Item label={t('累计执行')}>
+                {t('{count} 次', { count: detailQuery.data?.runCount ?? 0 })}
+              </Descriptions.Item>
+              <Descriptions.Item label={t('稳定性')}>
                 {Math.round((detailQuery.data?.stabilityScore ?? 0) * 100)}%
               </Descriptions.Item>
             </Descriptions>
@@ -1078,25 +1117,27 @@ export function TestCasesTab({
               style={{ marginBottom: 16 }}
               columns={[
                 {
-                  title: '版本',
+                  title: t('版本'),
                   dataIndex: 'version',
                   width: 70,
                   render: (value: number) => <Tag>v{value}</Tag>,
                 },
-                { title: '变更说明', dataIndex: 'changeSummary' },
+                { title: t('变更说明'), dataIndex: 'changeSummary' },
                 {
-                  title: '时间',
+                  title: t('时间'),
                   dataIndex: 'createdAt',
                   width: 180,
-                  render: (value: string) => formatTime(value),
+                  render: (value: string) => formatDateTime(value),
                 },
                 {
-                  title: '操作',
+                  title: t('操作'),
                   width: 150,
                   render: (_, record) =>
                     canEdit && record.version !== detailQuery.data?.version ? (
                       <Popconfirm
-                        title={`确定回滚到 v${record.version}？将生成一个新版本`}
+                        title={t('确定回滚到 v{version}？将生成一个新版本', {
+                          version: record.version,
+                        })}
                         onConfirm={() =>
                           versionsCase &&
                           rollbackMutation.mutate({
@@ -1106,7 +1147,7 @@ export function TestCasesTab({
                         }
                       >
                         <Button type="link" size="small">
-                          回滚到此版本
+                          {t('回滚到此版本')}
                         </Button>
                       </Popconfirm>
                     ) : null,
@@ -1115,7 +1156,7 @@ export function TestCasesTab({
             />
 
             <Space style={{ marginBottom: 8 }}>
-              <span>版本对比：</span>
+              <span>{t('版本对比：')}</span>
               <Select
                 style={{ width: 100 }}
                 value={activeFrom}
@@ -1144,9 +1185,9 @@ export function TestCasesTab({
               dataSource={activeFrom === activeTo ? [] : (diffQuery.data?.changes ?? [])}
               style={{ marginBottom: 16 }}
               columns={[
-                { title: '字段路径', dataIndex: 'path', width: 220 },
+                { title: t('字段路径'), dataIndex: 'path', width: 220 },
                 {
-                  title: '变更',
+                  title: t('变更'),
                   dataIndex: 'kind',
                   width: 90,
                   render: (value: string) => (
@@ -1158,14 +1199,14 @@ export function TestCasesTab({
                   ),
                 },
                 {
-                  title: '变更前',
+                  title: t('变更前'),
                   dataIndex: 'before',
                   render: (value: unknown) => (
                     <span style={{ wordBreak: 'break-all' }}>{formatValue(value)}</span>
                   ),
                 },
                 {
-                  title: '变更后',
+                  title: t('变更后'),
                   dataIndex: 'after',
                   render: (value: unknown) => (
                     <span style={{ wordBreak: 'break-all' }}>{formatValue(value)}</span>
@@ -1179,38 +1220,38 @@ export function TestCasesTab({
               size="small"
               pagination={false}
               dataSource={detailQuery.data?.recentResults ?? []}
-              title={() => '最近执行记录'}
+              title={() => t('最近执行记录')}
               columns={[
                 {
-                  title: '状态',
+                  title: t('状态'),
                   dataIndex: 'status',
                   width: 90,
                   render: (value: string) => (
                     <Tag color={RUN_STATUS_COLORS[value] ?? 'default'}>{value}</Tag>
                   ),
                 },
-                { title: '运行', dataIndex: 'runName', ellipsis: true },
+                { title: t('运行'), dataIndex: 'runName', ellipsis: true },
                 {
-                  title: '耗时',
+                  title: t('耗时'),
                   dataIndex: 'durationMs',
                   width: 90,
                   render: (value: number) => `${value}ms`,
                 },
                 {
-                  title: '时间',
+                  title: t('时间'),
                   dataIndex: 'executedAt',
                   width: 180,
-                  render: (value: string) => formatTime(value),
+                  render: (value: string) => formatDateTime(value),
                 },
                 {
-                  title: '失败原因',
+                  title: t('失败原因'),
                   dataIndex: 'error',
                   render: (value: string | null, record) => {
                     if (value) return value;
                     const failed = (record.assertionResults ?? []).filter(
                       (item) => (item as { passed?: boolean }).passed === false,
                     ) as Array<{ message?: string }>;
-                    return failed.map((item) => item.message ?? '断言失败').join('; ') || '-';
+                    return failed.map((item) => item.message ?? t('断言失败')).join('; ') || '-';
                   },
                 },
               ]}
@@ -1220,7 +1261,7 @@ export function TestCasesTab({
       </Modal>
 
       <Modal
-        title={`运行结果 — ${resultsCase?.name ?? ''}`}
+        title={t('运行结果 — {name}', { name: resultsCase?.name ?? '' })}
         open={Boolean(resultsCase)}
         onCancel={() => setResultsCase(null)}
         footer={null}
@@ -1230,18 +1271,23 @@ export function TestCasesTab({
         {resultsCase && isUiCase(resultsCase) && (
           <Space wrap style={{ marginBottom: 12 }}>
             <Tag color={CASE_TYPE_META[resultsCase.type]?.color}>
-              {CASE_TYPE_META[resultsCase.type]?.label ?? resultsCase.type}
+              {t(CASE_TYPE_META[resultsCase.type]?.label ?? resultsCase.type)}
             </Tag>
             {resultsCase.platform && (
               <Tag>{PLATFORM_LABELS[resultsCase.platform] ?? resultsCase.platform}</Tag>
             )}
             <Tag color={HEALTH_META[resultsCase.uiHealthStatus ?? 'healthy']?.color}>
-              {HEALTH_META[resultsCase.uiHealthStatus ?? 'healthy']?.label ??
-                resultsCase.uiHealthStatus}
+              {t(
+                HEALTH_META[resultsCase.uiHealthStatus ?? 'healthy']?.label ??
+                  resultsCase.uiHealthStatus ??
+                  '',
+              )}
             </Tag>
             <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
-              累计自愈 {resultsCase.healCount ?? 0} 次 · 连续自愈{' '}
-              {resultsCase.consecutiveHealCount ?? 0} 次
+              {t('累计自愈 {total} 次 · 连续自愈 {consecutive} 次', {
+                total: resultsCase.healCount ?? 0,
+                consecutive: resultsCase.consecutiveHealCount ?? 0,
+              })}
             </span>
             {onNavigateTab && (
               <Button
@@ -1252,7 +1298,7 @@ export function TestCasesTab({
                   onNavigateTab('ui');
                 }}
               >
-                前往 UI 自动化查看自愈建议与指标
+                {t('前往 UI 自动化查看自愈建议与指标')}
               </Button>
             )}
           </Space>
@@ -1263,42 +1309,42 @@ export function TestCasesTab({
           pagination={false}
           loading={resultsQuery.isLoading}
           dataSource={recentResults}
-          title={() => '最近执行记录'}
-          locale={{ emptyText: '暂无执行记录' }}
+          title={() => t('最近执行记录')}
+          locale={{ emptyText: t('暂无执行记录') }}
           columns={[
             {
-              title: '状态',
+              title: t('状态'),
               dataIndex: 'status',
               width: 100,
               render: (value: string, record: CaseRecentResult) => (
                 <Space size={4}>
                   <Tag color={RUN_STATUS_COLORS[value] ?? 'default'}>{value}</Tag>
-                  {record.healed && <Tag color="cyan">自愈</Tag>}
+                  {record.healed && <Tag color="cyan">{t('自愈')}</Tag>}
                 </Space>
               ),
             },
-            { title: '运行', dataIndex: 'runName', ellipsis: true },
+            { title: t('运行'), dataIndex: 'runName', ellipsis: true },
             {
-              title: '耗时',
+              title: t('耗时'),
               dataIndex: 'durationMs',
               width: 90,
               render: (value: number) => `${value}ms`,
             },
             {
-              title: '时间',
+              title: t('时间'),
               dataIndex: 'executedAt',
               width: 180,
-              render: (value: string) => formatTime(value),
+              render: (value: string) => formatDateTime(value),
             },
             {
-              title: '失败原因',
+              title: t('失败原因'),
               dataIndex: 'error',
               render: (value: string | null, record) => {
                 if (value) return value;
                 const failed = (record.assertionResults ?? []).filter(
                   (item) => (item as { passed?: boolean }).passed === false,
                 ) as Array<{ message?: string }>;
-                return failed.map((item) => item.message ?? '断言失败').join('; ') || '-';
+                return failed.map((item) => item.message ?? t('断言失败')).join('; ') || '-';
               },
             },
           ]}
@@ -1310,50 +1356,57 @@ export function TestCasesTab({
             pagination={false}
             loading={healEventsQuery.isLoading}
             dataSource={healEventsQuery.data?.items ?? []}
-            title={() => '自愈记录'}
-            locale={{ emptyText: '暂无自愈记录' }}
+            title={() => t('自愈记录')}
+            locale={{ emptyText: t('暂无自愈记录') }}
             style={{ marginTop: 16 }}
             scroll={{ x: 900 }}
             columns={[
               {
-                title: '时间',
+                title: t('时间'),
                 dataIndex: 'createdAt',
                 width: 170,
-                render: (value: string) => formatTime(value),
+                render: (value: string) => formatDateTime(value),
               },
               {
-                title: '步骤',
+                title: t('步骤'),
                 width: 160,
                 render: (_, record) =>
-                  `步骤 ${record.stepIndex + 1} · ${STEP_ACTION_LABELS[record.stepAction] ?? record.stepAction}`,
+                  t('步骤 {index} · {action}', {
+                    index: record.stepIndex + 1,
+                    action: t(STEP_ACTION_LABELS[record.stepAction] ?? record.stepAction),
+                  }),
               },
               {
-                title: '层级',
+                title: t('层级'),
                 dataIndex: 'layer',
                 width: 130,
-                render: (value: number) => <Tag color={layerColor(value)}>{layerLabel(value)}</Tag>,
+                render: (value: number) => (
+                  <Tag color={layerColor(value)}>{layerLabel(value, t)}</Tag>
+                ),
               },
               {
-                title: '状态',
+                title: t('状态'),
                 dataIndex: 'status',
                 width: 100,
                 render: (value: string) => (
                   <Tag color={HEAL_STATUS_META[value]?.color}>
-                    {HEAL_STATUS_META[value]?.label ?? value}
+                    {t(HEAL_STATUS_META[value]?.label ?? value)}
                   </Tag>
                 ),
               },
               {
-                title: '定位器变更',
+                title: t('定位器变更'),
                 render: (_, record) => (
                   <div style={{ fontSize: 12 }}>
                     {record.newLocator ? (
                       <>
                         <code style={{ color: 'var(--tm-text-tertiary)' }}>
-                          {locatorLabel(record.oldLocator)}
+                          {locatorLabel(record.oldLocator, t)}
                         </code>
                         <br />→{' '}
-                        <code style={{ color: '#1677ff' }}>{locatorLabel(record.newLocator)}</code>
+                        <code style={{ color: '#1677ff' }}>
+                          {locatorLabel(record.newLocator, t)}
+                        </code>
                       </>
                     ) : (
                       <span>{record.reason}</span>
@@ -1362,7 +1415,7 @@ export function TestCasesTab({
                 ),
               },
               {
-                title: '置信度',
+                title: t('置信度'),
                 dataIndex: 'confidence',
                 width: 80,
                 render: (value: number) => value.toFixed(2),
@@ -1373,7 +1426,7 @@ export function TestCasesTab({
       </Modal>
 
       <Modal
-        title={`关联计划 — ${planCase?.name ?? ''}`}
+        title={t('关联计划 — {name}', { name: planCase?.name ?? '' })}
         open={Boolean(planCase)}
         onCancel={() => setPlanCase(null)}
         onOk={() => planMutation.mutate()}
@@ -1383,22 +1436,25 @@ export function TestCasesTab({
         <Select
           allowClear
           style={{ width: '100%' }}
-          placeholder="选择测试计划（不选则取消关联）"
+          placeholder={t('选择测试计划（不选则取消关联）')}
           value={planValue}
           onChange={(value) => setPlanValue(value)}
           loading={plansQuery.isLoading}
           options={plans.map((plan) => ({
             value: plan.id,
-            label: `${plan.name}（${plan.status === 'approved' ? '已确认' : plan.status === 'archived' ? '已归档' : '草稿'}）`,
+            label: t('{name}（{status}）', {
+              name: plan.name,
+              status: planStatusLabel(plan.status),
+            }),
           }))}
         />
         <div style={{ marginTop: 8, fontSize: 12, color: 'var(--tm-text-secondary)' }}>
-          需求与迭代功能已下线，用例通过测试计划组织与追溯；接口用例与 UI 用例均可关联计划。
+          {t('需求与迭代功能已下线，用例通过测试计划组织与追溯；接口用例与 UI 用例均可关联计划。')}
         </div>
       </Modal>
 
       <Modal
-        title={`加入套件 — ${suiteCase?.name ?? ''}`}
+        title={t('加入套件 — {name}', { name: suiteCase?.name ?? '' })}
         open={Boolean(suiteCase)}
         onCancel={() => setSuiteCase(null)}
         onOk={() => suiteMutation.mutate()}
@@ -1407,33 +1463,36 @@ export function TestCasesTab({
         destroyOnHidden
       >
         {suitesQuery.isLoading ? (
-          <div>加载中...</div>
+          <div>{t('加载中...')}</div>
         ) : suites.length === 0 ? (
           <Alert
             type="info"
             showIcon
-            message="暂无测试套件"
-            description="请先到「测试套件」标签页创建套件，再回来将用例加入套件。"
+            message={t('暂无测试套件')}
+            description={t('请先到「测试套件」标签页创建套件，再回来将用例加入套件。')}
           />
         ) : (
           <>
             <div style={{ marginBottom: 8, color: 'var(--tm-text-secondary)' }}>
-              选择要加入的测试套件（已勾选的套件包含该用例）：
+              {t('选择要加入的测试套件（已勾选的套件包含该用例）：')}
             </div>
             <Select
               mode="multiple"
               allowClear
               style={{ width: '100%' }}
-              placeholder="选择测试套件"
+              placeholder={t('选择测试套件')}
               value={suiteSelection}
               onChange={setSuiteSelection}
               options={suites.map((suite) => ({
                 value: suite.id,
-                label: `${suite.name}（${suite.caseIds?.length ?? 0} 条用例）`,
+                label: t('{name}（{count} 条用例）', {
+                  name: suite.name,
+                  count: suite.caseIds?.length ?? 0,
+                }),
               }))}
             />
             <div style={{ marginTop: 8, fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
-              取消勾选会将该用例从对应套件移除；套件支持混合编排接口用例与 UI 用例。
+              {t('取消勾选会将该用例从对应套件移除；套件支持混合编排接口用例与 UI 用例。')}
             </div>
           </>
         )}

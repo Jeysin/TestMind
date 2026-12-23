@@ -9,7 +9,7 @@ import {
   type ParsedSystemModel,
   parseOpenApiDocument,
 } from '@testmind/core';
-import { uuidv7 } from '@testmind/shared';
+import { normalizeLocale, type SupportedLocale, uuidv7 } from '@testmind/shared';
 import { and, asc, count, desc, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 import { AppError, conflict, notFound, validationError } from '../../common/errors';
 import { withGitNetwork } from '../../common/git-ssh';
@@ -1071,6 +1071,15 @@ export class ChangesService {
     }
   }
 
+  private async resolveContentLocale(projectId: string): Promise<SupportedLocale> {
+    const [project] = await this.db.db
+      .select({ contentLocale: projects.contentLocale })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1);
+    return normalizeLocale(project?.contentLocale) ?? loadConfig().defaultLocale;
+  }
+
   private buildEventSummary(
     changes: OpenApiChange[],
     impact: ImpactAnalysisResult,
@@ -1097,6 +1106,8 @@ export class ChangesService {
     cases: CaseRow[],
   ) {
     const caseMap = new Map(cases.map((item) => [item.id, item]));
+    const contentLocale = await this.resolveContentLocale(event.projectId);
+    const isEn = contentLocale === 'en-US';
     const ai = await this.ai.createGateway(event.projectId, event.id);
     let aiCalls = 0;
     const maxAiCalls = 10;
@@ -1142,6 +1153,7 @@ export class ChangesService {
                     responseSchema: endpoint.responseSchema,
                   }
                 : null,
+              locale: contentLocale,
             });
             const result = await ai.gateway.completeJson<{
               rationale?: string;
@@ -1177,7 +1189,9 @@ export class ChangesService {
                 rationale =
                   typeof result.data.rationale === 'string' && result.data.rationale
                     ? result.data.rationale
-                    : `AI 根据 ${caseChanges.length} 项变更生成更新建议`;
+                    : isEn
+                      ? `AI generated update suggestions based on ${caseChanges.length} changes`
+                      : `AI 根据 ${caseChanges.length} 项变更生成更新建议`;
                 provider = ai.provider;
                 modelName = ai.model;
                 promptVersion = PROMPT_VERSIONS.updateProposal;
@@ -1196,7 +1210,7 @@ export class ChangesService {
             currentSnapshot as CaseSnapshotLike,
             caseChanges,
             item.reasons,
-            { needsReview: item.needsReview },
+            { needsReview: item.needsReview, locale: contentLocale },
           );
           proposedSnapshot = buildCaseSnapshot(fixture.proposedCase as Record<string, unknown>);
           rationale = fixture.rationale;
@@ -1213,7 +1227,7 @@ export class ChangesService {
           caseId: caseRow.id,
           type: 'update_case',
           status: 'pending',
-          title: `更新用例：${caseRow.name}`,
+          title: isEn ? `Update case: ${caseRow.name}` : `更新用例：${caseRow.name}`,
           rationale,
           confidence: item.confidence,
           category: item.category,
@@ -1239,7 +1253,8 @@ export class ChangesService {
         const fixture = buildNewCaseProposal(
           endpoint,
           schemas,
-          item.reasons[0] ?? item.reasons.join('；'),
+          item.reasons[0] ?? item.reasons.join(isEn ? '; ' : '；'),
+          contentLocale,
         );
         const proposedSnapshot = buildCaseSnapshot(fixture.proposedCase as Record<string, unknown>);
         const diffEntries = diffSnapshots({}, proposedSnapshot);

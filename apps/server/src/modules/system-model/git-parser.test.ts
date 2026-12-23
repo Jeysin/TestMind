@@ -49,6 +49,12 @@ describe('git route parser', () => {
     expect(keys.filter((key) => key === 'GET /todos/{id}')).toHaveLength(1);
     const flows = buildFlowsFromEndpoints(endpoints);
     expect(flows.map((flow) => flow.name)).toContain('todos');
+    const zhFlows = buildFlowsFromEndpoints(endpoints, 'zh-CN');
+    const enFlows = buildFlowsFromEndpoints(endpoints, 'en-US');
+    expect(zhFlows[0]?.description).toContain('相关接口');
+    expect(enFlows[0]?.description).toContain('related endpoints');
+    expect(enFlows[0]?.endpointRefs).toEqual(zhFlows[0]?.endpointRefs);
+    expect(enFlows[0]?.riskLevel).toBe(zhFlows[0]?.riskLevel);
   });
 
   it('parses Java Spring and JAX-RS routes', () => {

@@ -9,6 +9,7 @@ import {
   buildTestSuitesMessages,
   generateFixtureApiCases,
   generateFixtureTestPlan,
+  type OutputLocale,
   PROMPT_VERSIONS,
   type SystemModelLike,
   type TestPlanDraft,
@@ -23,10 +24,11 @@ import {
   type NormalizedEndpoint,
   validateApiCase,
 } from '@testmind/core';
-import { uuidv7 } from '@testmind/shared';
+import { normalizeLocale, type SupportedLocale, uuidv7 } from '@testmind/shared';
 import { and, count, desc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import { stringify as stringifyYaml } from 'yaml';
 import { AppError, conflict, notFound } from '../../common/errors';
+import { loadConfig } from '../../config';
 import { DbService } from '../../db/db.service';
 import {
   generationTasks,
@@ -210,7 +212,11 @@ function normalizeRawCase(raw: unknown, index: number): GeneratedApiCase {
   };
 }
 
-function normalizePlanDraft(raw: unknown, fallbackName: string): TestPlanDraft {
+function normalizePlanDraft(
+  raw: unknown,
+  fallbackName: string,
+  locale: OutputLocale = 'zh-CN',
+): TestPlanDraft {
   const record = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const scope = (record.scope ?? {}) as Record<string, unknown>;
   const strategy = (record.strategy ?? {}) as Record<string, unknown>;
@@ -226,7 +232,12 @@ function normalizePlanDraft(raw: unknown, fallbackName: string): TestPlanDraft {
         ? record.riskLevel
         : 'medium',
     strategy: {
-      approach: typeof strategy.approach === 'string' ? strategy.approach : '风险优先',
+      approach:
+        typeof strategy.approach === 'string'
+          ? strategy.approach
+          : locale === 'en-US'
+            ? 'Risk-first'
+            : '风险优先',
       scenarios: Array.isArray(strategy.scenarios) ? strategy.scenarios.map(String) : [],
       notes: Array.isArray(strategy.notes) ? strategy.notes.map(String) : [],
     },
@@ -275,7 +286,8 @@ function normalizeSuiteType(value: unknown): SuiteDraft['type'] {
   return value === 'smoke' || value === 'regression' ? value : 'custom';
 }
 
-function buildFixtureSuiteDrafts(cases: CaseRow[]): SuiteDraft[] {
+function buildFixtureSuiteDrafts(cases: CaseRow[], locale: OutputLocale = 'zh-CN'): SuiteDraft[] {
+  const zh = locale !== 'en-US';
   const smokeCases = cases
     .filter(
       (item) =>
@@ -286,8 +298,10 @@ function buildFixtureSuiteDrafts(cases: CaseRow[]): SuiteDraft[] {
   const drafts: SuiteDraft[] = [];
   if (smokeCases.length > 0) {
     drafts.push({
-      name: '核心冒烟套件',
-      description: '覆盖登录、关键路径与正向核心场景，用于快速验证主链路',
+      name: zh ? '核心冒烟套件' : 'Core Smoke Suite',
+      description: zh
+        ? '覆盖登录、关键路径与正向核心场景，用于快速验证主链路'
+        : 'Covers login, critical paths and core positive scenarios for quick verification of the main flow',
       type: 'smoke',
       caseIds: smokeCases.map((item) => item.id),
     });
@@ -300,8 +314,10 @@ function buildFixtureSuiteDrafts(cases: CaseRow[]): SuiteDraft[] {
       regression.every((item, index) => item.id === smokeCases[index]?.id);
     if (!sameAsSmoke) {
       drafts.push({
-        name: '全量回归套件',
-        description: '覆盖当前全部可用用例，用于迭代回归验证',
+        name: zh ? '全量回归套件' : 'Full Regression Suite',
+        description: zh
+          ? '覆盖当前全部可用用例，用于迭代回归验证'
+          : 'Covers all currently available cases for iterative regression verification',
         type: 'regression',
         caseIds: regression.map((item) => item.id),
       });
@@ -309,8 +325,8 @@ function buildFixtureSuiteDrafts(cases: CaseRow[]): SuiteDraft[] {
   }
   if (drafts.length === 0) {
     drafts.push({
-      name: '自定义套件',
-      description: '基于现有用例整理',
+      name: zh ? '自定义套件' : 'Custom Suite',
+      description: zh ? '基于现有用例整理' : 'Organized from existing test cases',
       type: 'custom',
       caseIds: cases.slice(0, 30).map((item) => item.id),
     });
@@ -360,14 +376,18 @@ function collectDataFieldHints(
 function buildFixtureDataSets(
   modelDetail: SystemModelDetail | null,
   cases: CaseRow[],
+  locale: OutputLocale = 'zh-CN',
 ): DataSetDraft[] {
-  const title = modelDetail?.title ?? '接口';
+  const zh = locale !== 'en-US';
+  const title = modelDetail?.title ?? (zh ? '接口' : 'API');
   const hints = collectDataFieldHints(modelDetail, cases);
   if (hints.length === 0) {
     return [
       {
-        name: `${title} 示例测试数据`,
-        description: '通用示例数据，可按需修改字段',
+        name: zh ? `${title} 示例测试数据` : `${title} Sample Test Data`,
+        description: zh
+          ? '通用示例数据，可按需修改字段'
+          : 'Generic sample data; adjust fields as needed',
         rows: [{ sample: 'demo' }, { sample: 'boundary' }],
       },
     ];
@@ -380,8 +400,10 @@ function buildFixtureDataSets(
   }
   return [
     {
-      name: `${title} 标准测试数据`,
-      description: `覆盖 ${hints.map(([name]) => name).join('、')} 等字段的常规与备选取值`,
+      name: zh ? `${title} 标准测试数据` : `${title} Standard Test Data`,
+      description: zh
+        ? `覆盖 ${hints.map(([name]) => name).join('、')} 等字段的常规与备选取值`
+        : `Primary and alternative values for fields such as ${hints.map(([name]) => name).join(', ')}`,
       rows: [primary, alternative],
     },
   ];
@@ -405,6 +427,7 @@ export class GenerationService {
       planId?: string;
       modelId?: string;
       prompt?: string;
+      locale?: SupportedLocale;
     },
   ) {
     if (!SUPPORTED_TASK_TYPES.includes(input.type)) {
@@ -414,6 +437,7 @@ export class GenerationService {
       await this.getPlan(projectId, input.planId);
     }
     const prompt = normalizePrompt(input.prompt);
+    const locale = normalizeLocale(input.locale);
     const [task] = await this.db.db
       .insert(generationTasks)
       .values({
@@ -427,6 +451,7 @@ export class GenerationService {
           ...(input.planId ? { planId: input.planId } : {}),
           ...(input.modelId ? { modelId: input.modelId } : {}),
           ...(prompt ? { prompt } : {}),
+          ...(locale ? { locale } : {}),
         },
         createdBy: userId,
       })
@@ -542,6 +567,23 @@ export class GenerationService {
     return row?.status === 'cancelled';
   }
 
+  /**
+   * Resolves the output language for a generation task.
+   * Priority: per-task override > project content language > instance default language.
+   */
+  private async getProjectContentLocale(projectId: string): Promise<SupportedLocale> {
+    const [project] = await this.db.db
+      .select({ contentLocale: projects.contentLocale })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1);
+    return normalizeLocale(project?.contentLocale) ?? loadConfig().defaultLocale;
+  }
+
+  private async resolveTaskLocale(task: TaskRow): Promise<SupportedLocale> {
+    return normalizeLocale(task.input?.locale) ?? this.getProjectContentLocale(task.projectId);
+  }
+
   private async runTask(taskId: string): Promise<void> {
     const [task] = await this.db.db
       .select()
@@ -599,6 +641,7 @@ export class GenerationService {
   }
 
   private async runTestPlanTask(task: TaskRow, modelDetail: SystemModelDetail) {
+    const locale = await this.resolveTaskLocale(task);
     const modelLike = toSystemModelLike(modelDetail);
     const ai = await this.ai.createGateway(task.projectId, task.id);
     await this.patchTask(task.id, { stage: 'generating_test_plan', progress: 25 });
@@ -606,19 +649,24 @@ export class GenerationService {
     let plan: TestPlanDraft;
     let promptVersion: string;
     if (ai.isFixture || !ai.gateway) {
-      plan = generateFixtureTestPlan(modelLike);
+      plan = generateFixtureTestPlan(modelLike, locale);
       promptVersion = 'fixture-v1';
     } else {
       const prompt = normalizePrompt(task.input.prompt);
       const messages = buildTestPlanMessages(buildSystemContext(modelLike), {
         ...(prompt ? { prompt } : {}),
+        locale,
       });
       const result = await ai.gateway.completeJson<TestPlanDraft>({
         messages,
         purpose: 'test_plan',
         temperature: 0.2,
       });
-      plan = normalizePlanDraft(result.data, `${modelDetail.title} 测试计划`);
+      plan = normalizePlanDraft(
+        result.data,
+        locale === 'en-US' ? `${modelDetail.title} Test Plan` : `${modelDetail.title} 测试计划`,
+        locale,
+      );
       promptVersion = PROMPT_VERSIONS.testPlan;
     }
 
@@ -664,6 +712,7 @@ export class GenerationService {
   }
 
   private async runApiCasesTask(task: TaskRow, modelDetail: SystemModelDetail) {
+    const locale = await this.resolveTaskLocale(task);
     const modelLike = toSystemModelLike(modelDetail);
     const plan = task.input.planId
       ? await this.getPlan(task.projectId, String(task.input.planId))
@@ -685,6 +734,7 @@ export class GenerationService {
     if (ai.isFixture || !ai.gateway) {
       rawCases = generateFixtureApiCases(modelLike, {
         endpointRefs: plan?.scope?.endpoints,
+        locale,
       }) as unknown as GeneratedApiCase[];
       promptVersion = 'fixture-v1';
       await this.patchTask(task.id, { stage: 'validating_cases', progress: 55 });
@@ -706,6 +756,7 @@ export class GenerationService {
           existingSignatures: [...existingSignatures],
           endpointRefs: chunkRefs,
           ...(prompt ? { prompt } : {}),
+          locale,
         });
         const response = await ai.gateway.completeJson<{ cases?: unknown[] }>({
           messages,
@@ -858,7 +909,7 @@ export class GenerationService {
             projectId: task.projectId,
             version: created.version,
             snapshot: buildCaseSnapshot(created as unknown as Record<string, unknown>),
-            changeSummary: 'AI 生成初始版本',
+            changeSummary: locale === 'en-US' ? 'AI generated initial version' : 'AI 生成初始版本',
             createdBy: task.createdBy,
           });
           savedIds.push(id);
@@ -905,6 +956,7 @@ export class GenerationService {
   }
 
   private async runBusinessFlowsTask(task: TaskRow, modelDetail: SystemModelDetail) {
+    const locale = await this.resolveTaskLocale(task);
     const endpointRows = modelDetail.endpoints;
     if (endpointRows.length === 0) {
       throw new Error('当前项目还没有接口，请先扫描 Git 仓库、导入 OpenAPI 或手工新建接口');
@@ -932,7 +984,7 @@ export class GenerationService {
         source: (endpoint.source ?? 'git') as NormalizedEndpoint['source'],
         riskLevel: endpoint.riskLevel as NormalizedEndpoint['riskLevel'],
       }));
-      drafts = buildFlowsFromEndpoints(fixtureEndpoints).map((flow) => ({
+      drafts = buildFlowsFromEndpoints(fixtureEndpoints, locale).map((flow) => ({
         name: flow.name,
         description: flow.description,
         riskLevel: flow.riskLevel,
@@ -955,6 +1007,7 @@ export class GenerationService {
         })),
         existingFlows: modelDetail.flows.map((flow) => flow.name),
         ...(prompt ? { prompt } : {}),
+        locale,
       });
       const response = await ai.gateway.completeJson<{ flows?: unknown[] }>({
         messages,
@@ -1006,6 +1059,7 @@ export class GenerationService {
     const savedModel = await this.systemModel.replaceFlowsWithAi(task.projectId, task.createdBy, {
       flows: normalized,
       sourceRef: `ai-flows@model-v${modelDetail.version}`,
+      locale,
     });
 
     if (await this.isCancelled(task.id)) return;
@@ -1032,6 +1086,7 @@ export class GenerationService {
   }
 
   private async runEndpointSchemasTask(task: TaskRow, modelDetail: SystemModelDetail) {
+    const locale = await this.resolveTaskLocale(task);
     const endpointRows = modelDetail.endpoints;
     if (endpointRows.length === 0) {
       throw new Error('当前项目还没有接口，请先扫描 Git 仓库、导入 OpenAPI 或手工新建接口');
@@ -1100,6 +1155,7 @@ export class GenerationService {
       })),
       sourceFiles,
       ...(prompt ? { prompt } : {}),
+      locale,
     });
     const response = await ai.gateway.completeJson<{ endpoints?: unknown[] }>({
       messages,
@@ -1190,6 +1246,7 @@ export class GenerationService {
       {
         updates: [...updates.values()],
         sourceRef: `ai-schemas@model-v${modelDetail.version}`,
+        locale,
       },
     );
     if (await this.isCancelled(task.id)) return;
@@ -1226,6 +1283,7 @@ export class GenerationService {
   }
 
   private async runTestSuitesTask(task: TaskRow, modelDetail: SystemModelDetail | null) {
+    const locale = await this.resolveTaskLocale(task);
     const prompt = normalizePrompt(task.input.prompt);
     await this.patchTask(task.id, { stage: 'loading_test_cases', progress: 15 });
     const caseRows = await this.db.db
@@ -1251,12 +1309,14 @@ export class GenerationService {
     let drafts: SuiteDraft[];
     let promptVersion: string;
     if (ai.isFixture || !ai.gateway) {
-      drafts = buildFixtureSuiteDrafts(caseRows);
+      drafts = buildFixtureSuiteDrafts(caseRows, locale);
       promptVersion = 'fixture-v1';
     } else {
       const messages = buildTestSuitesMessages({
         context: {
-          title: modelDetail?.title ?? '手工维护的测试资产',
+          title:
+            modelDetail?.title ??
+            (locale === 'en-US' ? 'Manually maintained assets' : '手工维护的测试资产'),
           version: modelDetail?.version ?? 1,
           summary: modelDetail?.summary ?? '',
           endpoints: (modelDetail?.endpoints ?? []).map((endpoint) => ({
@@ -1281,6 +1341,7 @@ export class GenerationService {
           status: item.status,
         })),
         ...(prompt ? { prompt } : {}),
+        locale,
       });
       const response = await ai.gateway.completeJson<{ suites?: unknown[] }>({
         messages,
@@ -1366,6 +1427,7 @@ export class GenerationService {
   }
 
   private async runTestDataSetsTask(task: TaskRow, modelDetail: SystemModelDetail | null) {
+    const locale = await this.resolveTaskLocale(task);
     const prompt = normalizePrompt(task.input.prompt);
     await this.patchTask(task.id, { stage: 'loading_test_cases', progress: 15 });
     const caseRows = await this.db.db
@@ -1391,12 +1453,14 @@ export class GenerationService {
     let drafts: DataSetDraft[];
     let promptVersion: string;
     if (ai.isFixture || !ai.gateway) {
-      drafts = buildFixtureDataSets(modelDetail, caseRows);
+      drafts = buildFixtureDataSets(modelDetail, caseRows, locale);
       promptVersion = 'fixture-v1';
     } else {
       const messages = buildTestDataSetsMessages({
         context: {
-          title: modelDetail?.title ?? '手工维护的接口模型',
+          title:
+            modelDetail?.title ??
+            (locale === 'en-US' ? 'Manually maintained API model' : '手工维护的接口模型'),
           version: modelDetail?.version ?? 1,
           summary: modelDetail?.summary ?? '',
           endpoints: (modelDetail?.endpoints ?? []).slice(0, 80).map((endpoint) => ({
@@ -1414,6 +1478,7 @@ export class GenerationService {
           variables: item.variables,
         })),
         ...(prompt ? { prompt } : {}),
+        locale,
       });
       const response = await ai.gateway.completeJson<{ datasets?: unknown[] }>({
         messages,
@@ -1522,7 +1587,11 @@ export class GenerationService {
         name: input.name.trim(),
         scope: input.scope ?? { endpoints: [], excluded: [] },
         riskLevel: input.riskLevel ?? 'medium',
-        strategy: input.strategy ?? { approach: '手工创建', scenarios: [] },
+        strategy: input.strategy ?? {
+          approach:
+            (await this.getProjectContentLocale(projectId)) === 'en-US' ? 'Manual' : '手工创建',
+          scenarios: [],
+        },
         passCriteria: input.passCriteria ?? {
           minPassRate: 1,
           minCoverage: 0.9,
@@ -1804,6 +1873,7 @@ export class GenerationService {
     }
     const assertions = input.assertions ?? [{ type: 'status', expected: 200 }];
     const strength = assertionStrength(assertions as unknown as ApiAssertion[]);
+    const contentLocale = await this.getProjectContentLocale(projectId);
     const trimmedPath = input.path.trim();
     const path = trimmedPath.startsWith('/') ? trimmedPath : `/${trimmedPath}`;
     const latestModel = await this.systemModel.getLatest(projectId);
@@ -1844,7 +1914,8 @@ export class GenerationService {
         projectId,
         version: created.version,
         snapshot: buildCaseSnapshot(created as unknown as Record<string, unknown>),
-        changeSummary: '手动创建接口用例',
+        changeSummary:
+          contentLocale === 'en-US' ? 'Manually created API test case' : '手动创建接口用例',
         createdBy: userId,
       });
       return created;
@@ -1875,6 +1946,7 @@ export class GenerationService {
   ) {
     const strength = assertionStrength(input.assertions as unknown as ApiAssertion[]);
     const id = uuidv7();
+    const contentLocale = await this.getProjectContentLocale(projectId);
     return this.db.db.transaction(async (tx) => {
       const [created] = await tx
         .insert(testCases)
@@ -1916,7 +1988,8 @@ export class GenerationService {
         projectId,
         version: created.version,
         snapshot: buildCaseSnapshot(created as unknown as Record<string, unknown>),
-        changeSummary: '变更同步新增用例',
+        changeSummary:
+          contentLocale === 'en-US' ? 'New case added by change sync' : '变更同步新增用例',
         createdBy: userId,
       });
       return created;
@@ -2023,6 +2096,7 @@ export class GenerationService {
       assertionStrength: num('assertionStrength', existing.assertionStrength),
     };
     const newVersion = existing.version + 1;
+    const contentLocale = await this.getProjectContentLocale(projectId);
     return this.db.db.transaction(async (tx) => {
       const [updated] = await tx
         .update(testCases)
@@ -2035,7 +2109,10 @@ export class GenerationService {
         projectId,
         version: newVersion,
         snapshot: buildCaseSnapshot(updated as unknown as Record<string, unknown>),
-        changeSummary: `回滚到 v${targetVersion}`,
+        changeSummary:
+          contentLocale === 'en-US'
+            ? `Rolled back to v${targetVersion}`
+            : `回滚到 v${targetVersion}`,
         createdBy: userId,
       });
       return updated;

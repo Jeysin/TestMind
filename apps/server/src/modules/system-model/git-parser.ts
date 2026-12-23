@@ -5,6 +5,7 @@ import {
   type NormalizedFlow,
   type RiskLevel,
 } from '@testmind/core';
+import { normalizeLocale } from '@testmind/shared';
 
 export interface RepoFile {
   path: string;
@@ -598,7 +599,11 @@ function maxRisk(levels: RiskLevel[]): RiskLevel {
   return 'low';
 }
 
-export function buildFlowsFromEndpoints(endpoints: NormalizedEndpoint[]): NormalizedFlow[] {
+export function buildFlowsFromEndpoints(
+  endpoints: NormalizedEndpoint[],
+  locale?: string | null,
+): NormalizedFlow[] {
+  const isEn = normalizeLocale(locale) === 'en-US';
   const groups = new Map<string, NormalizedEndpoint[]>();
   for (const endpoint of endpoints) {
     const name = endpoint.tags[0] ?? endpoint.path.split('/').filter(Boolean)[0] ?? 'default';
@@ -608,7 +613,9 @@ export function buildFlowsFromEndpoints(endpoints: NormalizedEndpoint[]): Normal
   }
   return [...groups.entries()].map(([name, items]) => ({
     name,
-    description: `${name} 相关接口：${items.map((item) => `${item.method} ${item.path}`).join('、')}`,
+    description: isEn
+      ? `${name} related endpoints: ${items.map((item) => `${item.method} ${item.path}`).join(', ')}`
+      : `${name} 相关接口：${items.map((item) => `${item.method} ${item.path}`).join('、')}`,
     endpointRefs: items.map((item) => `${item.method} ${item.path}`),
     riskLevel: maxRisk(items.map((item) => item.riskLevel)),
   }));

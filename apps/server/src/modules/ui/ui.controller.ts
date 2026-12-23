@@ -11,7 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { UserSummary } from '@testmind/shared';
+import { SUPPORTED_LOCALES, type UserSummary } from '@testmind/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { CurrentUser, RequireRole } from '../../common/auth.decorators';
@@ -29,6 +29,7 @@ const generateSchema = z.object({
   environmentId: z.string().uuid().optional(),
   includePageContext: z.boolean().optional(),
   platform: platformSchema.optional(),
+  locale: z.enum(SUPPORTED_LOCALES).optional(),
 });
 
 const stepsSchema = z.array(z.record(z.string(), z.unknown())).min(1).max(200);

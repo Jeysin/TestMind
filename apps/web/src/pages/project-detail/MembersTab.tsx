@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input, Modal, message, Popconfirm, Select, Space, Table, Tag } from 'antd';
 import { useState } from 'react';
+import { formatDateTime, useI18n } from '@/i18n';
 import { type Member, membersApi } from '@/services/api';
 
 const ROLE_OPTIONS: Array<{ value: Member['role']; label: string }> = [
@@ -11,6 +12,7 @@ const ROLE_OPTIONS: Array<{ value: Member['role']; label: string }> = [
 ];
 
 export function MembersTab({ projectId, role }: { projectId: string; role: string }) {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const [modalOpen, setModalOpen] = useState(false);
   const [form] = Form.useForm<{ email: string; role: Member['role'] }>();
@@ -30,7 +32,7 @@ export function MembersTab({ projectId, role }: { projectId: string; role: strin
     mutationFn: (values: { email: string; role: Member['role'] }) =>
       membersApi.add(projectId, values),
     onSuccess: () => {
-      message.success('成员已添加');
+      message.success(t('成员已添加'));
       setModalOpen(false);
       form.resetFields();
       refresh();
@@ -42,7 +44,7 @@ export function MembersTab({ projectId, role }: { projectId: string; role: strin
     mutationFn: ({ memberId, nextRole }: { memberId: string; nextRole: Member['role'] }) =>
       membersApi.updateRole(projectId, memberId, nextRole),
     onSuccess: () => {
-      message.success('角色已更新');
+      message.success(t('角色已更新'));
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
@@ -51,7 +53,7 @@ export function MembersTab({ projectId, role }: { projectId: string; role: strin
   const removeMutation = useMutation({
     mutationFn: (memberId: string) => membersApi.remove(projectId, memberId),
     onSuccess: () => {
-      message.success('成员已移除');
+      message.success(t('成员已移除'));
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
@@ -61,9 +63,9 @@ export function MembersTab({ projectId, role }: { projectId: string; role: strin
     <div>
       <Space style={{ marginBottom: 16 }}>
         <Button type="primary" disabled={!canManage} onClick={() => setModalOpen(true)}>
-          添加成员
+          {t('添加成员')}
         </Button>
-        {!canManage && <Tag>需要 Admin 及以上角色才能管理成员</Tag>}
+        {!canManage && <Tag>{t('需要 Admin 及以上角色才能管理成员')}</Tag>}
       </Space>
 
       <Table<Member>
@@ -72,10 +74,10 @@ export function MembersTab({ projectId, role }: { projectId: string; role: strin
         dataSource={membersQuery.data?.items ?? []}
         pagination={false}
         columns={[
-          { title: '姓名', dataIndex: 'name' },
-          { title: '邮箱', dataIndex: 'email' },
+          { title: t('姓名'), dataIndex: 'name' },
+          { title: t('邮箱'), dataIndex: 'email' },
           {
-            title: '角色',
+            title: t('角色'),
             dataIndex: 'role',
             width: 180,
             render: (value: Member['role'], record) => (
@@ -89,22 +91,22 @@ export function MembersTab({ projectId, role }: { projectId: string; role: strin
             ),
           },
           {
-            title: '加入时间',
+            title: t('加入时间'),
             dataIndex: 'createdAt',
             width: 200,
-            render: (value: string) => new Date(value).toLocaleString(),
+            render: (value: string) => formatDateTime(value),
           },
           {
-            title: '操作',
+            title: t('操作'),
             width: 100,
             render: (_, record) => (
               <Popconfirm
-                title="确定移除该成员？"
+                title={t('确定移除该成员？')}
                 onConfirm={() => removeMutation.mutate(record.id)}
                 disabled={!canManage}
               >
                 <Button type="link" danger size="small" disabled={!canManage}>
-                  移除
+                  {t('移除')}
                 </Button>
               </Popconfirm>
             ),
@@ -113,7 +115,7 @@ export function MembersTab({ projectId, role }: { projectId: string; role: strin
       />
 
       <Modal
-        title="添加成员"
+        title={t('添加成员')}
         open={modalOpen}
         onCancel={() => setModalOpen(false)}
         onOk={() => form.submit()}
@@ -128,16 +130,16 @@ export function MembersTab({ projectId, role }: { projectId: string; role: strin
           onFinish={(values) => addMutation.mutate(values)}
         >
           <Form.Item
-            label="用户邮箱"
+            label={t('用户邮箱')}
             name="email"
             rules={[
-              { required: true, message: '请输入邮箱' },
-              { type: 'email', message: '邮箱格式不正确' },
+              { required: true, message: t('请输入邮箱') },
+              { type: 'email', message: t('邮箱格式不正确') },
             ]}
           >
-            <Input placeholder="已注册用户的邮箱" />
+            <Input placeholder={t('已注册用户的邮箱')} />
           </Form.Item>
-          <Form.Item label="项目角色" name="role" rules={[{ required: true }]}>
+          <Form.Item label={t('项目角色')} name="role" rules={[{ required: true }]}>
             <Select options={ROLE_OPTIONS} />
           </Form.Item>
         </Form>

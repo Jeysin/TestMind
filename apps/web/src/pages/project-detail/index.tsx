@@ -10,6 +10,7 @@ import { history, useLocation, useParams } from '@umijs/max';
 import { Button, Result, Spin, Tabs, Tag } from 'antd';
 import { useState } from 'react';
 import { ProjectSyncTag } from '@/components/ProjectSyncTag';
+import { formatDateTime, useI18n } from '@/i18n';
 import { projectsApi } from '@/services/api';
 import { AuditTab } from './AuditTab';
 import { DataSetsTab } from './DataSetsTab';
@@ -53,12 +54,6 @@ function resolveTab(value: string | null): TabKey {
   return value && (TAB_KEYS as readonly string[]).includes(value) ? (value as TabKey) : 'overview';
 }
 
-function formatTime(value?: string | null): string {
-  if (!value) return '-';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
-}
-
 function shortRepoUrl(url: string): string {
   return url
     .replace(/^(?:https?|ssh):\/\//, '')
@@ -67,6 +62,7 @@ function shortRepoUrl(url: string): string {
 }
 
 export default function ProjectDetailPage() {
+  const { t } = useI18n();
   const { projectId } = useParams<{ projectId: string }>();
   const location = useLocation();
   const [activeKey, setActiveKey] = useState<TabKey>(() =>
@@ -83,8 +79,8 @@ export default function ProjectDetailPage() {
     return (
       <Result
         status="404"
-        title="项目不存在"
-        extra={<Button onClick={() => history.push('/projects')}>返回项目列表</Button>}
+        title={t('项目不存在')}
+        extra={<Button onClick={() => history.push('/projects')}>{t('返回项目列表')}</Button>}
       />
     );
   }
@@ -93,7 +89,7 @@ export default function ProjectDetailPage() {
     return (
       <div className={styles.loading}>
         <Spin size="large" />
-        <span>正在加载项目资产…</span>
+        <span>{t('正在加载项目资产…')}</span>
       </div>
     );
   }
@@ -102,9 +98,9 @@ export default function ProjectDetailPage() {
     return (
       <Result
         status="error"
-        title="项目加载失败"
+        title={t('项目加载失败')}
         subTitle={(overviewQuery.error as Error)?.message}
-        extra={<Button onClick={() => history.push('/projects')}>返回项目列表</Button>}
+        extra={<Button onClick={() => history.push('/projects')}>{t('返回项目列表')}</Button>}
       />
     );
   }
@@ -130,18 +126,18 @@ export default function ProjectDetailPage() {
               onClick={() => history.push('/projects')}
             >
               <ArrowLeftOutlined />
-              项目列表
+              {t('项目列表')}
             </button>
             <span className={styles.headUpdated}>
               <ClockCircleOutlined />
-              更新于 {formatTime(project.updatedAt)}
+              {t('更新于 {time}', { time: formatDateTime(project.updatedAt) })}
             </span>
           </div>
 
           <div className={styles.titleRow}>
             <h1 className={styles.title}>{project.name}</h1>
             <ProjectSyncTag status={overview.sync.status} sync={overview.sync} />
-            <Tag>{ROLE_LABELS[role] ?? role}</Tag>
+            <Tag>{t(ROLE_LABELS[role] ?? role)}</Tag>
           </div>
 
           {project.description && <p className={styles.desc}>{project.description}</p>}
@@ -155,9 +151,11 @@ export default function ProjectDetailPage() {
             )}
             <span className={styles.metaItem}>
               <TeamOutlined />
-              <span>{overview.counts.members} 位成员</span>
+              <span>{t('{count} 位成员', { count: overview.counts.members })}</span>
             </span>
-            <span className={styles.metaItem}>项目 ID · {projectId.slice(0, 8).toUpperCase()}</span>
+            <span className={styles.metaItem}>
+              {t('项目 ID · {id}', { id: projectId.slice(0, 8).toUpperCase() })}
+            </span>
           </div>
         </header>
 
@@ -168,7 +166,7 @@ export default function ProjectDetailPage() {
           items={[
             {
               key: 'overview',
-              label: '概览',
+              label: t('概览'),
               children: (
                 <OverviewTab
                   projectId={projectId}
@@ -180,61 +178,61 @@ export default function ProjectDetailPage() {
             },
             {
               key: 'endpoints',
-              label: '接口列表',
+              label: t('接口列表'),
               children: (
                 <EndpointsTab projectId={projectId} role={role} onNavigateTab={navigateTab} />
               ),
             },
             {
               key: 'flows',
-              label: '业务流',
+              label: t('业务流'),
               children: <FlowsTab projectId={projectId} role={role} onNavigateTab={navigateTab} />,
             },
             {
               key: 'test-plans',
-              label: '测试计划',
+              label: t('测试计划'),
               children: <TestPlansTab projectId={projectId} role={role} />,
             },
             {
               key: 'test-cases',
-              label: '测试用例',
+              label: t('测试用例'),
               children: (
                 <TestCasesTab projectId={projectId} role={role} onNavigateTab={navigateTab} />
               ),
             },
             {
               key: 'suites',
-              label: '测试套件',
+              label: t('测试套件'),
               children: <SuitesTab projectId={projectId} role={role} />,
             },
             {
               key: 'data-sets',
-              label: '测试数据',
+              label: t('测试数据'),
               children: <DataSetsTab projectId={projectId} role={role} />,
             },
             {
               key: 'perf',
-              label: '性能测试',
+              label: t('性能测试'),
               children: <PerfTab projectId={projectId} role={role} />,
             },
             {
               key: 'ui',
-              label: 'UI 自动化',
+              label: t('UI 自动化'),
               children: <UiTab projectId={projectId} role={role} />,
             },
             {
               key: 'runs',
-              label: '测试报告',
+              label: t('测试报告'),
               children: <RunsTab projectId={projectId} role={role} />,
             },
             {
               key: 'defects',
-              label: '缺陷管理',
+              label: t('缺陷管理'),
               children: <DefectsTab projectId={projectId} role={role} />,
             },
             {
               key: 'audit',
-              label: '审计日志',
+              label: t('审计日志'),
               children: <AuditTab projectId={projectId} />,
             },
           ]}

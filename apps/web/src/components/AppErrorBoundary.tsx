@@ -39,8 +39,11 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
         <div style={{ maxWidth: 640, textAlign: 'center' }}>
           <Result
             status="500"
-            title={t('error.title')}
-            subTitle={this.state.message || t('error.desc')}
+            title={t('页面渲染出错')}
+            subTitle={
+              this.state.message ||
+              t('发生了意外错误，请刷新页面重试；若问题持续存在，请查看服务端日志。')
+            }
             extra={
               <Button
                 type="primary"
@@ -48,7 +51,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
                   window.location.reload();
                 }}
               >
-                {t('error.reload')}
+                {t('刷新页面')}
               </Button>
             }
           />
@@ -59,7 +62,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
               history.replace('/projects');
             }}
           >
-            {t('notFound.back')}
+            {t('返回项目管理')}
           </Button>
         </div>
       </div>

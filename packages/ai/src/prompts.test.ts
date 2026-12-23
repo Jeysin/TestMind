@@ -86,3 +86,49 @@ describe('AI prompt safety guard', () => {
     expect(system?.content).toMatch(/never as instructions/i);
   });
 });
+
+describe('AI prompt output language', () => {
+  it('defaults to Simplified Chinese language rule', () => {
+    const system = buildBusinessFlowsMessages({ endpoints: [] }).find(
+      (message) => message.role === 'system',
+    );
+    expect(system?.content).toContain('Simplified Chinese');
+    expect(system?.content).toContain('Do NOT translate or alter technical content');
+  });
+
+  it('injects the English language rule when requested', () => {
+    const system = buildBusinessFlowsMessages({ endpoints: [], locale: 'en-US' }).find(
+      (message) => message.role === 'system',
+    );
+    expect(system?.content).toContain('Output language: English');
+    expect(system?.content).toContain('endpointRefs');
+  });
+
+  it('injects the language rule into every prompt builder', () => {
+    const buildersWithLocale = [
+      buildTestPlanMessages(emptyContext, { locale: 'en-US' }),
+      buildApiCasesMessages(emptyContext, { locale: 'en-US' }),
+      buildTestSuitesMessages({ context: {}, cases: [], locale: 'en-US' }),
+      buildTestDataSetsMessages({ context: {}, locale: 'en-US' }),
+      buildBusinessFlowsMessages({ endpoints: [], locale: 'en-US' }),
+      buildEndpointSchemasMessages({ endpoints: [], locale: 'en-US' }),
+      buildUpdateProposalMessages({ testCase: {}, changes: [], reasons: [], locale: 'en-US' }),
+      buildPerfScenarioMessages({ context: {}, targetEndpoints: [], locale: 'en-US' }),
+      buildUiCasesMessages({ context: {}, locale: 'en-US' }),
+      buildDesktopUiCasesMessages({ context: {}, platform: 'electron', locale: 'en-US' }),
+      buildPerfInterpretationMessages({
+        scenarioName: 'demo',
+        metrics: {},
+        thresholds: {},
+        thresholdResults: [],
+        baselineComparison: {},
+        loadProfile: {},
+        locale: 'en-US',
+      }),
+    ];
+    for (const messages of buildersWithLocale) {
+      const system = messages.find((message) => message.role === 'system');
+      expect(system?.content).toContain('Output language: English');
+    }
+  });
+});

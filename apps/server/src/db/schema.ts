@@ -17,6 +17,7 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash').notNull(),
   name: text('name').notNull(),
   role: text('role').notNull().default('user'),
+  locale: text('locale'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -98,6 +99,7 @@ export const projects = pgTable('projects', {
   modelConfigId: uuid('model_config_id').references(() => modelConfigs.id, {
     onDelete: 'set null',
   }),
+  contentLocale: text('content_locale'),
   createdBy: uuid('created_by')
     .notNull()
     .references(() => users.id),

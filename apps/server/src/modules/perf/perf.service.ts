@@ -21,12 +21,19 @@ import {
   validatePerfLimits,
   validateThresholds,
 } from '@testmind/runner-perf';
-import { QUEUE_NAMES, uuidv7 } from '@testmind/shared';
+import { normalizeLocale, QUEUE_NAMES, type SupportedLocale, uuidv7 } from '@testmind/shared';
 import { and, count, desc, eq, getTableColumns, isNull, ne, or } from 'drizzle-orm';
 import { conflict, notFound, validationError } from '../../common/errors';
 import { loadConfig } from '../../config';
 import { DbService } from '../../db/db.service';
-import { environments, perfBaselines, perfRuns, perfScenarios, secrets } from '../../db/schema';
+import {
+  environments,
+  perfBaselines,
+  perfRuns,
+  perfScenarios,
+  projects,
+  secrets,
+} from '../../db/schema';
 import { SecretCipher } from '../../infra/crypto/secret-cipher';
 import { QueueService } from '../../infra/queue/queue.service';
 import { OBJECT_STORAGE, type ObjectStorage } from '../../infra/storage/object-storage';
@@ -59,6 +66,7 @@ export interface GenerateScenarioInput {
   template?: string;
   targetEndpoints?: string[];
   prompt?: string;
+  locale?: SupportedLocale;
 }
 
 export interface ScenarioInput {
@@ -150,7 +158,17 @@ export class PerfService {
 
   // ---------- Scenarios ----------
 
+  private async resolveContentLocale(projectId: string): Promise<SupportedLocale> {
+    const [project] = await this.db.db
+      .select({ contentLocale: projects.contentLocale })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1);
+    return normalizeLocale(project?.contentLocale) ?? loadConfig().defaultLocale;
+  }
+
   async generateScenario(projectId: string, userId: string, input: GenerateScenarioInput) {
+    const locale = normalizeLocale(input.locale) ?? (await this.resolveContentLocale(projectId));
     const latest = await this.systemModel.getLatest(projectId);
     if (!latest) {
       throw validationError(undefined, '请先导入 OpenAPI 或扫描代码生成系统画像，再生成性能场景');
@@ -162,6 +180,7 @@ export class PerfService {
       template: input.template,
       targetEndpoints: input.targetEndpoints,
       limits: this.limits(),
+      locale,
     });
     let chosen = {
       name: fixture.name,
@@ -203,6 +222,7 @@ export class PerfService {
           targetEndpoints: input.targetEndpoints,
           prompt: input.prompt,
           limits: this.limits(),
+          locale,
         });
         const result = await ai.gateway.completeJson<{
           name?: string;
@@ -623,6 +643,8 @@ export class PerfService {
       peakP95Ms: Math.max(0, ...series.map((item) => Number(item.p95Ms ?? 0))),
       maxErrorRate: Math.max(0, ...series.map((item) => Number(item.errorRate ?? 0))),
     };
+    const locale = await this.resolveContentLocale(run.projectId);
+    input.locale = locale;
     try {
       const ai = await this.ai.createGateway(run.projectId, run.id);
       if (!ai.isFixture && ai.gateway) {
@@ -634,6 +656,7 @@ export class PerfService {
           baselineComparison: baselineComparison as unknown as Record<string, unknown>,
           loadProfile: run.loadProfile,
           timeSeriesSummary,
+          locale,
         });
         const result = await ai.gateway.completeJson<Record<string, unknown>>({
           messages,

@@ -15,9 +15,12 @@ import { Alert, Button, Card, Empty, Skeleton, Space, Tag } from 'antd';
 import { type ReactNode, useMemo, useState } from 'react';
 import { CreateProjectModal } from '@/components/CreateProjectModal';
 import { ProjectSyncTag } from '@/components/ProjectSyncTag';
+import { formatDateTime, useI18n } from '@/i18n';
 import { dashboardApi, type Project } from '@/services/api';
 import { getStoredUser } from '@/services/http';
 import styles from './workbench.module.css';
+
+type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
 const RUN_STATUS_META: Record<string, { label: string; color: string }> = {
   queued: { label: '排队中', color: 'blue' },
@@ -44,25 +47,13 @@ function markTone(id: string): string {
   return MARK_TONES[sum % MARK_TONES.length];
 }
 
-function formatTime(value?: string | null): string {
-  if (!value) return '-';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '-';
-  return date.toLocaleString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function greetingText(): string {
+function greetingText(t: Translate): string {
   const hour = new Date().getHours();
-  if (hour < 6) return '夜深了';
-  if (hour < 12) return '上午好';
-  if (hour < 14) return '中午好';
-  if (hour < 18) return '下午好';
-  return '晚上好';
+  if (hour < 6) return t('夜深了');
+  if (hour < 12) return t('上午好');
+  if (hour < 14) return t('中午好');
+  if (hour < 18) return t('下午好');
+  return t('晚上好');
 }
 
 function StatTile({
@@ -98,8 +89,9 @@ function StatTile({
 }
 
 export default function WorkbenchPage() {
+  const { t } = useI18n();
   const user = getStoredUser();
-  const userName = user?.name ?? '同学';
+  const userName = user?.name ?? t('同学');
   const [createOpen, setCreateOpen] = useState(false);
 
   const summaryQuery = useQuery({
@@ -172,11 +164,13 @@ export default function WorkbenchPage() {
         <span className={styles.projectName} title={project.name}>
           {project.name}
         </span>
-        <span className={styles.projectMeta}>{project.description || '暂无项目描述'}</span>
+        <span className={styles.projectMeta}>{project.description || t('暂无项目描述')}</span>
       </span>
       <span className={styles.projectSide}>
         <ProjectSyncTag status={project.syncStatus} sync={project.sync} />
-        <span className={styles.projectTime}>更新于 {formatTime(project.updatedAt)}</span>
+        <span className={styles.projectTime}>
+          {t('更新于 {time}', { time: formatDateTime(project.updatedAt) })}
+        </span>
       </span>
       <ArrowRightOutlined className={styles.rowArrow} />
     </button>
@@ -188,11 +182,11 @@ export default function WorkbenchPage() {
         <Alert
           type="error"
           showIcon
-          message="工作台数据加载失败"
+          message={t('工作台数据加载失败')}
           description={(summaryQuery.error as Error)?.message}
           action={
             <Button size="small" onClick={() => void summaryQuery.refetch()}>
-              重试
+              {t('重试')}
             </Button>
           }
         />
@@ -220,21 +214,22 @@ export default function WorkbenchPage() {
           <div className={styles.emptyIcon}>
             <RocketOutlined />
           </div>
-          <h2 className={styles.emptyTitle}>开始你的第一个测试项目</h2>
+          <h2 className={styles.emptyTitle}>{t('开始你的第一个测试项目')}</h2>
           <p className={styles.emptyDesc}>
-            创建项目并接入 OpenAPI 或 Git 仓库，AI
-            将自动生成测试计划、用例与性能场景。完成运行后，工作台会汇总展示所有项目的资产、运行与质量数据。
+            {t(
+              '创建项目并接入 OpenAPI 或 Git 仓库，AI 将自动生成测试计划、用例与性能场景。完成运行后，工作台会汇总展示所有项目的资产、运行与质量数据。',
+            )}
           </p>
           <ol className={styles.emptySteps}>
             {EMPTY_STEPS.map((step, index) => (
               <li key={step} className={styles.emptyStep}>
                 <span className={styles.emptyStepIndex}>{String(index + 1).padStart(2, '0')}</span>
-                {step}
+                {t(step)}
               </li>
             ))}
           </ol>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-            创建第一个项目
+            {t('创建第一个项目')}
           </Button>
         </div>
       );
@@ -247,51 +242,68 @@ export default function WorkbenchPage() {
           <StatTile
             icon={<FolderOpenOutlined />}
             tone={styles.toneBlue}
-            label="项目总数"
+            label={t('项目总数')}
             value={summary.projects.total}
-            unit="个"
-            hint={`同步 ${summary.projects.sync.synced} · 待处理 ${
-              summary.projects.sync.pending +
-              summary.projects.sync.syncing +
-              summary.projects.sync.failed +
-              summary.projects.sync.unscanned
-            } · 未接入 ${summary.projects.sync.unlinked}`}
+            unit={t('个')}
+            hint={t('同步 {synced} · 待处理 {pending} · 未接入 {unlinked}', {
+              synced: summary.projects.sync.synced,
+              pending:
+                summary.projects.sync.pending +
+                summary.projects.sync.syncing +
+                summary.projects.sync.failed +
+                summary.projects.sync.unscanned,
+              unlinked: summary.projects.sync.unlinked,
+            })}
             onClick={() => history.push('/projects')}
           />
           <StatTile
             icon={<ExperimentOutlined />}
             tone={styles.toneViolet}
-            label="测试用例"
+            label={t('测试用例')}
             value={assets.testCases}
-            unit="条"
-            hint={`接口 ${assets.apiCases} · UI ${assets.uiCases} · 套件 ${assets.suites}`}
+            unit={t('条')}
+            hint={t('接口 {api} · UI {ui} · 套件 {suites}', {
+              api: assets.apiCases,
+              ui: assets.uiCases,
+              suites: assets.suites,
+            })}
             onClick={() => history.push('/test-cases')}
           />
           <StatTile
             icon={<FileDoneOutlined />}
             tone={styles.toneCyan}
-            label="测试报告"
+            label={t('测试报告')}
             value={runs.total}
-            unit="份"
-            hint={`成功 ${runs.succeeded} · 失败 ${runs.failed} · 进行中 ${runs.running}`}
+            unit={t('份')}
+            hint={t('成功 {succeeded} · 失败 {failed} · 进行中 {running}', {
+              succeeded: runs.succeeded,
+              failed: runs.failed,
+              running: runs.running,
+            })}
             onClick={() => history.push('/runs')}
           />
           <StatTile
             icon={<BugOutlined />}
             tone={styles.toneRose}
-            label="未关闭缺陷"
+            label={t('未关闭缺陷')}
             value={defects.open}
-            unit="个"
-            hint={`高优先级 ${defects.openHigh} · 缺陷总数 ${defects.total}`}
+            unit={t('个')}
+            hint={t('高优先级 {openHigh} · 缺陷总数 {total}', {
+              openHigh: defects.openHigh,
+              total: defects.total,
+            })}
             onClick={() => history.push('/defects')}
           />
           <StatTile
             icon={<RobotOutlined />}
             tone={styles.toneGreen}
-            label="任务列表"
+            label={t('任务列表')}
             value={generation.active}
-            unit="进行中"
-            hint={`累计 ${generation.total} 个 · 性能场景 ${assets.perfScenarios}`}
+            unit={t('进行中')}
+            hint={t('累计 {total} 个 · 性能场景 {perfScenarios}', {
+              total: generation.total,
+              perfScenarios: assets.perfScenarios,
+            })}
             onClick={() => history.push('/tasks')}
           />
         </section>
@@ -300,17 +312,17 @@ export default function WorkbenchPage() {
           <div className={styles.mainCol}>
             <Card
               className={styles.listCard}
-              title="最近项目"
+              title={t('最近项目')}
               extra={
                 <Button type="link" size="small" onClick={() => history.push('/projects')}>
-                  全部项目
+                  {t('全部项目')}
                 </Button>
               }
             >
               {summary.recentProjects.length === 0 ? (
                 <Empty
                   image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description="暂无项目"
+                  description={t('暂无项目')}
                   style={{ padding: '16px 0' }}
                 />
               ) : (
@@ -320,17 +332,17 @@ export default function WorkbenchPage() {
 
             <Card
               className={styles.listCard}
-              title="最近测试报告"
+              title={t('最近测试报告')}
               extra={
                 <Button type="link" size="small" onClick={() => history.push('/runs')}>
-                  查看报告
+                  {t('查看报告')}
                 </Button>
               }
             >
               {summary.recentRuns.length === 0 ? (
                 <Empty
                   image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  description="暂无测试报告"
+                  description={t('暂无测试报告')}
                   style={{ padding: '16px 0' }}
                 />
               ) : (
@@ -349,10 +361,13 @@ export default function WorkbenchPage() {
                       <span className={styles.runMain}>
                         <span className={styles.runName}>{run.name}</span>
                         <span className={styles.runMeta}>
-                          {run.projectName} · 创建于 {formatTime(run.createdAt)}
+                          {t('{projectName} · 创建于 {time}', {
+                            projectName: run.projectName,
+                            time: formatDateTime(run.createdAt),
+                          })}
                         </span>
                       </span>
-                      <Tag color={meta.color}>{meta.label}</Tag>
+                      <Tag color={meta.color}>{t(meta.label)}</Tag>
                       <ArrowRightOutlined className={styles.rowArrow} />
                     </button>
                   );
@@ -362,7 +377,7 @@ export default function WorkbenchPage() {
           </div>
 
           <div className={styles.sideCol}>
-            <Card title="代码同步状态">
+            <Card title={t('代码同步状态')}>
               <div className={styles.syncBar} aria-hidden="true">
                 {syncItems
                   .filter((item) => item.value > 0)
@@ -383,7 +398,7 @@ export default function WorkbenchPage() {
                     onClick={() => history.push(`/projects?status=${item.target}`)}
                   >
                     <span className={`${styles.legendDot} ${item.segmentClass}`} />
-                    <span className={styles.legendLabel}>{item.label}</span>
+                    <span className={styles.legendLabel}>{t(item.label)}</span>
                     <span className={styles.legendCount}>{item.value}</span>
                     <span className={styles.legendPercent}>
                       {syncTotal > 0 ? `${Math.round((item.value / syncTotal) * 100)}%` : '0%'}
@@ -394,20 +409,20 @@ export default function WorkbenchPage() {
             </Card>
 
             <Card
-              title="模型服务"
+              title={t('模型服务')}
               extra={
                 <Button
                   type="link"
                   size="small"
                   onClick={() => history.push('/settings?section=models')}
                 >
-                  模型设置
+                  {t('模型设置')}
                 </Button>
               }
             >
               <div className={styles.modelTop}>
                 <span className={styles.modelCount}>{models.enabled}</span>
-                <span className={styles.modelCountLabel}>个已启用模型</span>
+                <span className={styles.modelCountLabel}>{t('个已启用模型')}</span>
               </div>
               {models.defaultModel ? (
                 <div className={styles.modelCurrent}>
@@ -424,8 +439,12 @@ export default function WorkbenchPage() {
               ) : (
                 <div className={styles.modelEmpty}>
                   {models.enabled > 0
-                    ? '尚未设置默认推荐模型，可在模型设置中标记默认模型，方便项目关联时优先选择。'
-                    : '尚未配置可用模型。未配置时 AI 生成与自愈会回退到确定性 fixture / 规则层。'}
+                    ? t(
+                        '尚未设置默认推荐模型，可在模型设置中标记默认模型，方便项目关联时优先选择。',
+                      )
+                    : t(
+                        '尚未配置可用模型。未配置时 AI 生成与自愈会回退到确定性 fixture / 规则层。',
+                      )}
                 </div>
               )}
             </Card>
@@ -437,13 +456,16 @@ export default function WorkbenchPage() {
 
   return (
     <PageContainer
-      title="工作台"
-      subTitle={`${greetingText()}，${userName} · 汇总所有可访问项目的资产、运行与质量数据`}
+      title={t('工作台')}
+      subTitle={t('{greeting}，{userName} · 汇总所有可访问项目的资产、运行与质量数据', {
+        greeting: greetingText(t),
+        userName,
+      })}
       extra={
         <Space wrap>
-          <Button onClick={() => history.push('/projects')}>进入项目管理</Button>
+          <Button onClick={() => history.push('/projects')}>{t('进入项目管理')}</Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-            创建项目
+            {t('创建项目')}
           </Button>
         </Space>
       }

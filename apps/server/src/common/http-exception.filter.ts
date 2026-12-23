@@ -7,7 +7,9 @@ import {
 } from '@nestjs/common';
 import { ERROR_CODES } from '@testmind/shared';
 import type { Response } from 'express';
+import { loadConfig } from '../config';
 import { logger } from '../logger';
+import { localizeErrorMessage, resolveRequestLocale } from './error-messages';
 import { AppError } from './errors';
 import type { RequestWithContext } from './request';
 
@@ -60,10 +62,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
       );
     }
 
+    const locale = resolveRequestLocale(
+      request.headers as Record<string, string | string[] | undefined>,
+      loadConfig().defaultLocale,
+    );
+
     response.status(status).json({
       error: {
         code,
-        message,
+        message: localizeErrorMessage(message, locale),
         ...(details !== undefined ? { details } : {}),
         requestId: request.requestId,
       },

@@ -11,7 +11,7 @@ import {
   parseOpenApiDocument,
   type RiskProfile,
 } from '@testmind/core';
-import { uuidv7 } from '@testmind/shared';
+import { normalizeLocale, type SupportedLocale, uuidv7 } from '@testmind/shared';
 import { desc, eq, sql } from 'drizzle-orm';
 import { AppError, notFound, validationError } from '../../common/errors';
 import {
@@ -24,6 +24,7 @@ import {
 } from '../../common/git-ssh';
 import { isSshRepoUrl, normalizeGitBranch, normalizeGitRepoUrl } from '../../common/git-url';
 import { fetchTextSafely } from '../../common/safe-fetch';
+import { loadConfig } from '../../config';
 import { DbService } from '../../db/db.service';
 import { apiEndpoints, businessFlows, projects, systemModels } from '../../db/schema';
 import { NetworkProxyService } from '../network-proxy/network-proxy.service';
@@ -97,6 +98,15 @@ const IGNORED_DIRS = new Set([
 ]);
 @Injectable()
 export class SystemModelService {
+  private async resolveContentLocale(projectId: string): Promise<SupportedLocale> {
+    const [project] = await this.db.db
+      .select({ contentLocale: projects.contentLocale })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1);
+    return normalizeLocale(project?.contentLocale) ?? loadConfig().defaultLocale;
+  }
+
   constructor(
     private readonly db: DbService,
     private readonly sshKeys: SshKeysService,
@@ -292,15 +302,22 @@ export class SystemModelService {
           .filter(Boolean)
           .pop()
           ?.replace(/\.git$/, '') ?? 'repository';
+      const locale = await this.resolveContentLocale(projectId);
+      const isEn = locale === 'en-US';
       const specNote =
         analysis.openapiSpecFiles.length > 0
-          ? `，识别到 OpenAPI/Swagger：${analysis.openapiSpecFiles.slice(0, 2).join('、')}`
+          ? isEn
+            ? `; OpenAPI/Swagger detected: ${analysis.openapiSpecFiles.slice(0, 2).join(', ')}`
+            : `，识别到 OpenAPI/Swagger：${analysis.openapiSpecFiles.slice(0, 2).join('、')}`
           : '';
       const stats = analysis.stats;
-      const schemaNote =
-        `请求模型 ${stats.withRequestSchema}/${stats.total}（无请求体 ${stats.requestNone}，待补全 ${stats.requestUnknown}），` +
-        `响应模型 ${stats.withResponseSchema}/${stats.total}（无响应体 ${stats.responseNone}，待补全 ${stats.responseUnknown}）`;
-      const summary = `${repoName}（${branch ?? 'default'}@${commit}）：${endpoints.length} 个接口（高风险 ${riskProfile.high}，中风险 ${riskProfile.medium}，低风险 ${riskProfile.low}；${schemaNote}${specNote}），业务流可通过 AI 生成`;
+      const schemaNote = isEn
+        ? `request models ${stats.withRequestSchema}/${stats.total} (no body ${stats.requestNone}, pending ${stats.requestUnknown}), response models ${stats.withResponseSchema}/${stats.total} (no body ${stats.responseNone}, pending ${stats.responseUnknown})`
+        : `请求模型 ${stats.withRequestSchema}/${stats.total}（无请求体 ${stats.requestNone}，待补全 ${stats.requestUnknown}），` +
+          `响应模型 ${stats.withResponseSchema}/${stats.total}（无响应体 ${stats.responseNone}，待补全 ${stats.responseUnknown}）`;
+      const summary = isEn
+        ? `${repoName} (${branch ?? 'default'}@${commit}): ${endpoints.length} endpoints (high ${riskProfile.high}, medium ${riskProfile.medium}, low ${riskProfile.low}; ${schemaNote}${specNote}); business flows can be generated with AI`
+        : `${repoName}（${branch ?? 'default'}@${commit}）：${endpoints.length} 个接口（高风险 ${riskProfile.high}，中风险 ${riskProfile.medium}，低风险 ${riskProfile.low}；${schemaNote}${specNote}），业务流可通过 AI 生成`;
 
       const saved = await this.saveModel(projectId, userId, {
         title: repoName,
@@ -329,6 +346,7 @@ export class SystemModelService {
       flows: NormalizedFlow[];
       title?: string;
       sourceRef?: string;
+      locale?: SupportedLocale;
     },
   ) {
     const latest = await this.getLatest(projectId);
@@ -339,10 +357,14 @@ export class SystemModelService {
       throw validationError(undefined, '当前项目还没有接口，请先补充接口列表');
     }
     const sourceContext = latest.sourceContext ?? [];
+    const locale = input.locale ?? (await this.resolveContentLocale(projectId));
     return this.saveModel(projectId, userId, {
       title: input.title ?? latest.title,
       apiVersion: latest.apiVersion,
-      summary: `${latest.title}：基于 ${latest.endpoints.length} 个接口由 AI 分析生成 ${input.flows.length} 条业务流`,
+      summary:
+        locale === 'en-US'
+          ? `${latest.title}: AI analyzed ${latest.endpoints.length} endpoints and generated ${input.flows.length} business flows`
+          : `${latest.title}：基于 ${latest.endpoints.length} 个接口由 AI 分析生成 ${input.flows.length} 条业务流`,
       sourceType: 'ai',
       sourceRef: input.sourceRef ?? `ai-flows@model-v${latest.version}`,
       riskProfile: latest.riskProfile,
@@ -385,8 +407,10 @@ export class SystemModelService {
         summary?: string;
       }>;
       sourceRef?: string;
+      locale?: SupportedLocale;
     },
   ): Promise<{ model: SystemModelDetail; updatedCount: number }> {
+    const locale = input.locale ?? (await this.resolveContentLocale(projectId));
     const latest = await this.getLatest(projectId);
     if (!latest) {
       throw validationError(undefined, '请先扫描 Git 仓库、导入 OpenAPI 或手工创建接口');
@@ -470,8 +494,12 @@ export class SystemModelService {
       if (!changed) return base;
       updatedCount += 1;
       const notes = [...(base.analysis?.notes ?? [])];
-      if (!notes.includes('由 AI 结合接口信息与源码补全')) {
-        notes.push('由 AI 结合接口信息与源码补全');
+      const aiNote =
+        locale === 'en-US'
+          ? 'Completed by AI from endpoint info and source code'
+          : '由 AI 结合接口信息与源码补全';
+      if (!notes.includes(aiNote)) {
+        notes.push(aiNote);
       }
       const remainingGaps = (base.analysis?.gaps ?? []).filter((gap) => {
         if (
@@ -518,7 +546,10 @@ export class SystemModelService {
     const saved = await this.saveModel(projectId, userId, {
       title: latest.title,
       apiVersion: latest.apiVersion,
-      summary: `${latest.title}：AI 补全了 ${updatedCount} 个接口的请求参数 / 数据模型`,
+      summary:
+        locale === 'en-US'
+          ? `${latest.title}: AI completed request parameters / data models for ${updatedCount} endpoints`
+          : `${latest.title}：AI 补全了 ${updatedCount} 个接口的请求参数 / 数据模型`,
       sourceType: 'ai',
       sourceRef: input.sourceRef ?? `ai-schemas@model-v${latest.version}`,
       riskProfile: latest.riskProfile,
@@ -550,15 +581,16 @@ export class SystemModelService {
       throw notFound('Project not found');
     }
     const modelId = uuidv7();
+    const locale = await this.resolveContentLocale(projectId);
     await this.db.db.insert(systemModels).values({
       id: modelId,
       projectId,
       version: 1,
       sourceType: 'manual',
       sourceRef: 'manual',
-      title: `${project.name} 接口模型`,
+      title: locale === 'en-US' ? `${project.name} API Model` : `${project.name} 接口模型`,
       apiVersion: '',
-      summary: '手工维护的接口模型',
+      summary: locale === 'en-US' ? 'Manually maintained API model' : '手工维护的接口模型',
       riskProfile: { high: 0, medium: 0, low: 0 },
       schemas: {},
       createdBy: userId,

@@ -23,6 +23,8 @@ import {
   Typography,
 } from 'antd';
 import { useState } from 'react';
+import { GenerationLanguageSelect } from '@/components/GenerationLanguageSelect';
+import { formatDateTime, useI18n } from '@/i18n';
 import {
   environmentsApi,
   type PerfBaseline,
@@ -81,12 +83,6 @@ const TEMPLATE_LABELS: Record<string, string> = {
   soak: '稳定性',
 };
 
-function formatTime(value?: string | null): string {
-  if (!value) return '-';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
-}
-
 function formatPercent(value: number): string {
   return `${((Number(value) || 0) * 100).toFixed(2)}%`;
 }
@@ -111,6 +107,7 @@ function MetricChart({
   color: string;
   unit: string;
 }) {
+  const { t } = useI18n();
   if (!points || points.length === 0) {
     return (
       <Card size="small" title={title}>
@@ -123,7 +120,7 @@ function MetricChart({
             color: 'var(--tm-text-tertiary)',
           }}
         >
-          暂无趋势数据
+          {t('暂无趋势数据')}
         </div>
       </Card>
     );
@@ -150,7 +147,7 @@ function MetricChart({
       title={title}
       extra={
         <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
-          最新 {formatMetric(last, unit)}
+          {t('最新 {value}', { value: formatMetric(last, unit) })}
         </span>
       }
     >
@@ -232,7 +229,9 @@ interface RunFormValues {
 }
 
 export function PerfTab({ projectId, role }: { projectId: string; role: string }) {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
+  const [generateLocale, setGenerateLocale] = useState<'zh-CN' | 'en-US' | ''>('');
   const canEdit = role === 'owner' || role === 'admin' || role === 'member';
   const canDelete = role === 'owner' || role === 'admin';
   const [activeTab, setActiveTab] = useState('scenarios');
@@ -298,10 +297,14 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
         template: values.template,
         ...(values.targetEndpoints?.length ? { targetEndpoints: values.targetEndpoints } : {}),
         ...(values.prompt ? { prompt: values.prompt } : {}),
+        ...(generateLocale ? { locale: generateLocale } : {}),
       }),
     onSuccess: (scenario) => {
-      message.success(`已生成性能场景草稿（v${scenario.version}），请确认后运行`);
+      message.success(
+        t('已生成性能场景草稿（v{version}），请确认后运行', { version: scenario.version }),
+      );
       setGenerateOpen(false);
+      setGenerateLocale('');
       generateForm.resetFields();
       refreshPerf();
     },
@@ -324,7 +327,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
           return { duration, target };
         });
       } catch {
-        throw new Error('负载阶段必须是 JSON 数组，例如 [{"duration":"10s","target":5}]');
+        throw new Error(t('负载阶段必须是 JSON 数组，例如 [{"duration":"10s","target":5}]'));
       }
       const thresholds: Record<string, number> = {};
       if (values.p95Ms !== null && values.p95Ms !== undefined) thresholds.p95Ms = values.p95Ms;
@@ -348,7 +351,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
         : perfApi.createScenario(projectId, body);
     },
     onSuccess: (scenario) => {
-      message.success(`性能场景已保存（v${scenario.version}，状态：草稿）`);
+      message.success(t('性能场景已保存（v{version}，状态：草稿）', { version: scenario.version }));
       setScenarioModalOpen(false);
       setEditingScenario(null);
       refreshPerf();
@@ -359,7 +362,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
   const approveMutation = useMutation({
     mutationFn: (scenarioId: string) => perfApi.approveScenario(projectId, scenarioId),
     onSuccess: () => {
-      message.success('场景已确认，可以运行');
+      message.success(t('场景已确认，可以运行'));
       refreshPerf();
     },
     onError: (error: Error) => message.error(error.message),
@@ -368,7 +371,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
   const archiveScenarioMutation = useMutation({
     mutationFn: (scenarioId: string) => perfApi.archiveScenario(projectId, scenarioId),
     onSuccess: () => {
-      message.success('场景已归档');
+      message.success(t('场景已归档'));
       refreshPerf();
     },
     onError: (error: Error) => message.error(error.message),
@@ -377,7 +380,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
   const deleteScenarioMutation = useMutation({
     mutationFn: (scenarioId: string) => perfApi.deleteScenario(projectId, scenarioId),
     onSuccess: () => {
-      message.success('场景已删除');
+      message.success(t('场景已删除'));
       refreshPerf();
     },
     onError: (error: Error) => message.error(error.message),
@@ -391,7 +394,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
       });
     },
     onSuccess: (run) => {
-      message.success('已创建性能运行');
+      message.success(t('已创建性能运行'));
       setRunTarget(null);
       setActiveTab('runs');
       refreshPerf();
@@ -403,7 +406,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
   const cancelRunMutation = useMutation({
     mutationFn: (runId: string) => perfApi.cancelRun(projectId, runId),
     onSuccess: () => {
-      message.success('已请求取消性能运行');
+      message.success(t('已请求取消性能运行'));
       refreshPerf();
     },
     onError: (error: Error) => message.error(error.message),
@@ -412,7 +415,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
   const retryRunMutation = useMutation({
     mutationFn: (runId: string) => perfApi.retryRun(projectId, runId),
     onSuccess: (run) => {
-      message.success(`已创建重试运行：${run.name}`);
+      message.success(t('已创建重试运行：{name}', { name: run.name }));
       refreshPerf();
       setSelectedRunId(run.id);
     },
@@ -422,7 +425,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
   const interpretMutation = useMutation({
     mutationFn: (runId: string) => perfApi.interpretRun(projectId, runId),
     onSuccess: () => {
-      message.success('AI 解读已更新');
+      message.success(t('AI 解读已更新'));
       refreshPerf();
     },
     onError: (error: Error) => message.error(error.message),
@@ -431,7 +434,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
   const createBaselineMutation = useMutation({
     mutationFn: (runId: string) => perfApi.createBaseline(projectId, runId, {}),
     onSuccess: () => {
-      message.success('已创建待确认基线，请在「基线管理」中确认启用');
+      message.success(t('已创建待确认基线，请在「基线管理」中确认启用'));
       refreshPerf();
     },
     onError: (error: Error) => message.error(error.message),
@@ -440,7 +443,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
   const activateBaselineMutation = useMutation({
     mutationFn: (baselineId: string) => perfApi.activateBaseline(projectId, baselineId),
     onSuccess: () => {
-      message.success('基线已激活，后续运行将与该基线对比');
+      message.success(t('基线已激活，后续运行将与该基线对比'));
       refreshPerf();
     },
     onError: (error: Error) => message.error(error.message),
@@ -449,7 +452,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
   const archiveBaselineMutation = useMutation({
     mutationFn: (baselineId: string) => perfApi.archiveBaseline(projectId, baselineId),
     onSuccess: () => {
-      message.success('基线已归档');
+      message.success(t('基线已归档'));
       refreshPerf();
     },
     onError: (error: Error) => message.error(error.message),
@@ -534,19 +537,21 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
         items={[
           {
             key: 'scenarios',
-            label: `性能场景（${scenarios.length}）`,
+            label: t('性能场景（{count}）', { count: scenarios.length }),
             children: (
               <div>
                 <Space wrap style={{ marginBottom: 16 }}>
                   <Button type="primary" disabled={!canEdit} onClick={openGenerate}>
-                    AI 生成性能场景
+                    {t('AI 生成性能场景')}
                   </Button>
                   <Button disabled={!canEdit} onClick={openCreateScenario}>
-                    新建性能场景
+                    {t('新建性能场景')}
                   </Button>
-                  <Button onClick={() => refreshPerf()}>刷新</Button>
+                  <Button onClick={() => refreshPerf()}>{t('刷新')}</Button>
                   <span style={{ color: 'var(--tm-text-tertiary)' }}>
-                    场景生成后为草稿，确认（approve）后才能运行；编辑内容会生成新版本并需重新确认
+                    {t(
+                      '场景生成后为草稿，确认（approve）后才能运行；编辑内容会生成新版本并需重新确认',
+                    )}
                   </span>
                 </Space>
                 <Table<PerfScenario>
@@ -557,7 +562,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                   scroll={{ x: 1500 }}
                   columns={[
                     {
-                      title: '场景',
+                      title: t('场景'),
                       render: (_, record) => (
                         <div>
                           <div style={{ fontWeight: 600 }}>{record.name}</div>
@@ -568,15 +573,15 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                       ),
                     },
                     {
-                      title: '模板',
+                      title: t('模板'),
                       dataIndex: 'template',
                       width: 100,
                       render: (value: string) => (
-                        <Tag color="purple">{TEMPLATE_LABELS[value] ?? value}</Tag>
+                        <Tag color="purple">{t(TEMPLATE_LABELS[value] ?? value)}</Tag>
                       ),
                     },
                     {
-                      title: '状态',
+                      title: t('状态'),
                       dataIndex: 'status',
                       width: 130,
                       render: (value: string) => {
@@ -584,17 +589,17 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                           label: value,
                           color: 'default',
                         };
-                        return <Tag color={meta.color}>{meta.label}</Tag>;
+                        return <Tag color={meta.color}>{t(meta.label)}</Tag>;
                       },
                     },
                     {
-                      title: '版本',
+                      title: t('版本'),
                       dataIndex: 'version',
                       width: 70,
                       render: (value: number) => <Tag>v{value}</Tag>,
                     },
                     {
-                      title: '目标接口',
+                      title: t('目标接口'),
                       width: 220,
                       render: (_, record) => (
                         <Space wrap size={2}>
@@ -607,22 +612,26 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                       ),
                     },
                     {
-                      title: '负载模型',
+                      title: t('负载模型'),
                       width: 170,
                       render: (_, record) => (
                         <div style={{ fontSize: 12 }}>
                           <div>
-                            最大 {record.loadProfile?.maxVus ?? 0} VU ·{' '}
-                            {record.loadProfile?.totalDurationSec ?? 0}s
+                            {t('最大 {vus} VU · {duration}s', {
+                              vus: record.loadProfile?.maxVus ?? 0,
+                              duration: record.loadProfile?.totalDurationSec ?? 0,
+                            })}
                           </div>
                           <div style={{ color: 'var(--tm-text-tertiary)' }}>
-                            {record.loadProfile?.stages?.length ?? 0} 个阶段
+                            {t('{count} 个阶段', {
+                              count: record.loadProfile?.stages?.length ?? 0,
+                            })}
                           </div>
                         </div>
                       ),
                     },
                     {
-                      title: '阈值',
+                      title: t('阈值'),
                       width: 190,
                       render: (_, record) => (
                         <div style={{ fontSize: 12 }}>
@@ -630,7 +639,11 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                             <Tag>P95&lt;{record.thresholds.p95Ms}ms</Tag>
                           )}
                           {record.thresholds?.errorRate !== undefined && (
-                            <Tag>错误率&lt;{formatPercent(record.thresholds.errorRate)}</Tag>
+                            <Tag>
+                              {t('错误率<{rate}', {
+                                rate: formatPercent(record.thresholds.errorRate),
+                              })}
+                            </Tag>
                           )}
                           {record.thresholds?.rpsMin !== undefined && (
                             <Tag>RPS&gt;{record.thresholds.rpsMin}</Tag>
@@ -639,7 +652,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                       ),
                     },
                     {
-                      title: '来源',
+                      title: t('来源'),
                       dataIndex: 'source',
                       width: 90,
                       render: (value: string) => (
@@ -647,7 +660,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                       ),
                     },
                     {
-                      title: '操作',
+                      title: t('操作'),
                       width: 280,
                       fixed: 'right',
                       render: (_, record) => (
@@ -659,16 +672,16 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                               loading={approveMutation.isPending}
                               onClick={() => approveMutation.mutate(record.id)}
                             >
-                              确认场景
+                              {t('确认场景')}
                             </Button>
                           )}
                           {canEdit && record.status === 'approved' && (
                             <Button type="link" size="small" onClick={() => openRun(record)}>
-                              运行
+                              {t('运行')}
                             </Button>
                           )}
                           <Button type="link" size="small" onClick={() => openEditScenario(record)}>
-                            查看/编辑
+                            {t('查看/编辑')}
                           </Button>
                           {canEdit && record.status !== 'archived' && (
                             <Button
@@ -676,16 +689,16 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                               size="small"
                               onClick={() => archiveScenarioMutation.mutate(record.id)}
                             >
-                              归档
+                              {t('归档')}
                             </Button>
                           )}
                           {canDelete && (
                             <Popconfirm
-                              title="确定删除该性能场景？"
+                              title={t('确定删除该性能场景？')}
                               onConfirm={() => deleteScenarioMutation.mutate(record.id)}
                             >
                               <Button type="link" danger size="small">
-                                删除
+                                {t('删除')}
                               </Button>
                             </Popconfirm>
                           )}
@@ -699,13 +712,13 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
           },
           {
             key: 'runs',
-            label: `性能运行（${runs.length}）`,
+            label: t('性能运行（{count}）', { count: runs.length }),
             children: (
               <div>
                 <Space wrap style={{ marginBottom: 16 }}>
-                  <Button onClick={() => refreshPerf()}>刷新</Button>
+                  <Button onClick={() => refreshPerf()}>{t('刷新')}</Button>
                   <span style={{ color: 'var(--tm-text-tertiary)' }}>
-                    运行由独立 perf 队列 Worker 执行 k6 子进程；阈值不达标会标记为失败
+                    {t('运行由独立 perf 队列 Worker 执行 k6 子进程；阈值不达标会标记为失败')}
                   </span>
                 </Space>
                 <Table<PerfRun>
@@ -716,7 +729,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                   scroll={{ x: 1500 }}
                   columns={[
                     {
-                      title: '运行',
+                      title: t('运行'),
                       render: (_, record) => (
                         <div>
                           <div style={{ fontWeight: 600 }}>{record.name}</div>
@@ -728,24 +741,24 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                       ),
                     },
                     {
-                      title: '状态',
+                      title: t('状态'),
                       dataIndex: 'status',
                       width: 120,
                       render: (value: string) => {
                         const meta = RUN_STATUS_META[value] ?? { label: value, color: 'default' };
-                        return <Tag color={meta.color}>{meta.label}</Tag>;
+                        return <Tag color={meta.color}>{t(meta.label)}</Tag>;
                       },
                     },
                     {
-                      title: '阈值',
+                      title: t('阈值'),
                       width: 90,
                       render: (_, record) =>
                         record.passedThresholds === null ? (
                           '-'
                         ) : record.passedThresholds ? (
-                          <Tag color="green">达标</Tag>
+                          <Tag color="green">{t('达标')}</Tag>
                         ) : (
-                          <Tag color="red">未达标</Tag>
+                          <Tag color="red">{t('未达标')}</Tag>
                         ),
                     },
                     {
@@ -763,7 +776,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                         record.metrics?.totalRequests ? record.metrics.rps : '-',
                     },
                     {
-                      title: '错误率',
+                      title: t('错误率'),
                       width: 90,
                       render: (_, record) =>
                         record.metrics?.totalRequests
@@ -771,7 +784,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                           : '-',
                     },
                     {
-                      title: '基线对比',
+                      title: t('基线对比'),
                       width: 110,
                       render: (_, record) => {
                         const status = record.baselineComparison?.status ?? 'no_baseline';
@@ -779,17 +792,17 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                           label: status,
                           color: 'default',
                         };
-                        return <Tag color={meta.color}>{meta.label}</Tag>;
+                        return <Tag color={meta.color}>{t(meta.label)}</Tag>;
                       },
                     },
                     {
-                      title: '时间',
+                      title: t('时间'),
                       dataIndex: 'createdAt',
                       width: 170,
-                      render: (value: string) => formatTime(value),
+                      render: (value: string) => formatDateTime(value),
                     },
                     {
-                      title: '操作',
+                      title: t('操作'),
                       width: 250,
                       fixed: 'right',
                       render: (_, record) => (
@@ -799,7 +812,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                             size="small"
                             onClick={() => setSelectedRunId(record.id)}
                           >
-                            查看报告
+                            {t('查看报告')}
                           </Button>
                           {canEdit && ['queued', 'running'].includes(record.status) && (
                             <Button
@@ -808,7 +821,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                               size="small"
                               onClick={() => cancelRunMutation.mutate(record.id)}
                             >
-                              取消
+                              {t('取消')}
                             </Button>
                           )}
                           {canEdit && terminalRun && record.status !== 'succeeded' && (
@@ -817,7 +830,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                               size="small"
                               onClick={() => retryRunMutation.mutate(record.id)}
                             >
-                              重试
+                              {t('重试')}
                             </Button>
                           )}
                           {canEdit &&
@@ -828,7 +841,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                                 size="small"
                                 onClick={() => createBaselineMutation.mutate(record.id)}
                               >
-                                设为基线
+                                {t('设为基线')}
                               </Button>
                             )}
                         </Space>
@@ -841,14 +854,16 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
           },
           {
             key: 'baselines',
-            label: `基线管理（${baselines.length}）`,
+            label: t('基线管理（{count}）', { count: baselines.length }),
             children: (
               <div>
                 <Alert
                   type="info"
                   showIcon
                   style={{ marginBottom: 12 }}
-                  message="基线绑定场景版本与环境；新建基线为「待确认」状态，需点击「确认启用基线」后生效；启用新基线会自动归档同场景同环境的旧基线。"
+                  message={t(
+                    '基线绑定场景版本与环境；新建基线为「待确认」状态，需点击「确认启用基线」后生效；启用新基线会自动归档同场景同环境的旧基线。',
+                  )}
                 />
                 <Table<PerfBaseline>
                   rowKey="id"
@@ -858,7 +873,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                   scroll={{ x: 1300 }}
                   columns={[
                     {
-                      title: '基线',
+                      title: t('基线'),
                       render: (_, record) => (
                         <div>
                           <div style={{ fontWeight: 600 }}>{record.name}</div>
@@ -870,7 +885,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                       ),
                     },
                     {
-                      title: '状态',
+                      title: t('状态'),
                       dataIndex: 'status',
                       width: 100,
                       render: (value: string) => {
@@ -878,7 +893,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                           label: value,
                           color: 'default',
                         };
-                        return <Tag color={meta.color}>{meta.label}</Tag>;
+                        return <Tag color={meta.color}>{t(meta.label)}</Tag>;
                       },
                     },
                     {
@@ -893,12 +908,12 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                       render: (_, record) => record.metrics?.rps ?? '-',
                     },
                     {
-                      title: '错误率',
+                      title: t('错误率'),
                       width: 90,
                       render: (_, record) => formatPercent(record.metrics?.errorRate ?? 0),
                     },
                     {
-                      title: '来源运行',
+                      title: t('来源运行'),
                       width: 140,
                       render: (_, record) =>
                         record.runId ? (
@@ -917,30 +932,30 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                         ),
                     },
                     {
-                      title: '创建 / 激活时间',
+                      title: t('创建 / 激活时间'),
                       width: 190,
                       render: (_, record) => (
                         <div style={{ fontSize: 12 }}>
-                          <div>{formatTime(record.createdAt)}</div>
+                          <div>{formatDateTime(record.createdAt)}</div>
                           <div style={{ color: 'var(--tm-text-tertiary)' }}>
-                            {formatTime(record.activatedAt)}
+                            {formatDateTime(record.activatedAt)}
                           </div>
                         </div>
                       ),
                     },
                     {
-                      title: '操作',
+                      title: t('操作'),
                       width: 200,
                       fixed: 'right',
                       render: (_, record) => (
                         <Space size={0}>
                           {canEdit && record.status !== 'active' && (
                             <Popconfirm
-                              title="确认启用该基线？启用后将替代当前激活基线"
+                              title={t('确认启用该基线？启用后将替代当前激活基线')}
                               onConfirm={() => activateBaselineMutation.mutate(record.id)}
                             >
                               <Button type="link" size="small">
-                                确认启用基线
+                                {t('确认启用基线')}
                               </Button>
                             </Popconfirm>
                           )}
@@ -950,7 +965,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                               size="small"
                               onClick={() => archiveBaselineMutation.mutate(record.id)}
                             >
-                              归档
+                              {t('归档')}
                             </Button>
                           )}
                         </Space>
@@ -965,9 +980,12 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
       />
 
       <Modal
-        title="AI 生成性能场景"
+        title={t('AI 生成性能场景')}
         open={generateOpen}
-        onCancel={() => setGenerateOpen(false)}
+        onCancel={() => {
+          setGenerateOpen(false);
+          setGenerateLocale('');
+        }}
         onOk={() => generateForm.submit()}
         confirmLoading={generateMutation.isPending}
         width={720}
@@ -979,13 +997,18 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
           requiredMark={false}
           onFinish={(values) => generateMutation.mutate(values)}
         >
-          <Form.Item label="场景名称（可选）" name="name">
-            <Input maxLength={200} placeholder="留空由 AI/模板生成" />
+          <GenerationLanguageSelect
+            projectId={projectId}
+            value={generateLocale}
+            onChange={setGenerateLocale}
+          />
+          <Form.Item label={t('场景名称（可选）')} name="name">
+            <Input maxLength={200} placeholder={t('留空由 AI/模板生成')} />
           </Form.Item>
-          <Form.Item label="描述（可选）" name="description">
+          <Form.Item label={t('描述（可选）')} name="description">
             <Input.TextArea rows={2} />
           </Form.Item>
-          <Form.Item label="负载模板" name="template" rules={[{ required: true }]}>
+          <Form.Item label={t('负载模板')} name="template" rules={[{ required: true }]}>
             <Select
               options={templates.map((item) => ({
                 value: item.key,
@@ -993,24 +1016,26 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
               }))}
             />
           </Form.Item>
-          <Form.Item label="目标接口（可选，留空自动选择）" name="targetEndpoints">
+          <Form.Item label={t('目标接口（可选，留空自动选择）')} name="targetEndpoints">
             <Select
               mode="multiple"
               allowClear
               showSearch
               optionFilterProp="label"
-              placeholder="选择要压测的接口，如 GET /health"
+              placeholder={t('选择要压测的接口，如 GET /health')}
               options={endpointOptions}
             />
           </Form.Item>
           <Form.Item
-            label="提示词（可选）"
+            label={t('提示词（可选）')}
             name="prompt"
-            extra="不填写时使用系统内置提示词；填写后会在内置提示词基础上进一步引导 AI，不会改变生成结构。"
+            extra={t(
+              '不填写时使用系统内置提示词；填写后会在内置提示词基础上进一步引导 AI，不会改变生成结构。',
+            )}
           >
             <Input.TextArea
               rows={2}
-              placeholder="例如：重点关注登录与查询接口，P95 控制在 300ms 内"
+              placeholder={t('例如：重点关注登录与查询接口，P95 控制在 300ms 内')}
             />
           </Form.Item>
         </Form>
@@ -1018,7 +1043,9 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
 
       <Modal
         title={
-          editingScenario ? `编辑性能场景（当前 v${editingScenario.version}）` : '新建性能场景'
+          editingScenario
+            ? t('编辑性能场景（当前 v{version}）', { version: editingScenario.version })
+            : t('新建性能场景')
         }
         open={scenarioModalOpen}
         onCancel={() => setScenarioModalOpen(false)}
@@ -1034,26 +1061,26 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
           onFinish={(values) => saveScenarioMutation.mutate(values)}
         >
           <Form.Item
-            label="场景名称"
+            label={t('场景名称')}
             name="name"
-            rules={[{ required: true, message: '请输入场景名称' }]}
+            rules={[{ required: true, message: t('请输入场景名称') }]}
           >
             <Input maxLength={200} />
           </Form.Item>
-          <Form.Item label="描述" name="description">
+          <Form.Item label={t('描述')} name="description">
             <Input.TextArea rows={2} />
           </Form.Item>
           <Space size={16} wrap>
-            <Form.Item label="负载模板" name="template" rules={[{ required: true }]}>
+            <Form.Item label={t('负载模板')} name="template" rules={[{ required: true }]}>
               <Select
                 style={{ width: 200 }}
                 options={Object.entries(TEMPLATE_LABELS).map(([value, label]) => ({
                   value,
-                  label,
+                  label: t(label),
                 }))}
               />
             </Form.Item>
-            <Form.Item label="目标接口" name="targetEndpoints" style={{ minWidth: 420 }}>
+            <Form.Item label={t('目标接口')} name="targetEndpoints" style={{ minWidth: 420 }}>
               <Select
                 mode="multiple"
                 allowClear
@@ -1065,37 +1092,37 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
             </Form.Item>
           </Space>
           <Form.Item
-            label='负载阶段（JSON 数组，如 [{"duration":"10s","target":5}]）'
+            label={t('负载阶段（JSON 数组，如 [{"duration":"10s","target":5}]）')}
             name="stagesText"
-            rules={[{ required: true, message: '请输入负载阶段' }]}
+            rules={[{ required: true, message: t('请输入负载阶段') }]}
           >
             <Input.TextArea rows={4} />
           </Form.Item>
           <Space size={16} wrap>
-            <Form.Item label="P95 阈值 (ms)" name="p95Ms">
+            <Form.Item label={t('P95 阈值 (ms)')} name="p95Ms">
               <InputNumber min={1} style={{ width: 140 }} />
             </Form.Item>
-            <Form.Item label="P99 阈值 (ms)" name="p99Ms">
+            <Form.Item label={t('P99 阈值 (ms)')} name="p99Ms">
               <InputNumber min={1} style={{ width: 140 }} />
             </Form.Item>
-            <Form.Item label="错误率阈值 (0-1)" name="errorRate">
+            <Form.Item label={t('错误率阈值 (0-1)')} name="errorRate">
               <InputNumber min={0} max={0.99} step={0.01} style={{ width: 160 }} />
             </Form.Item>
-            <Form.Item label="最小 RPS（可选）" name="rpsMin">
+            <Form.Item label={t('最小 RPS（可选）')} name="rpsMin">
               <InputNumber min={0} style={{ width: 150 }} />
             </Form.Item>
           </Space>
-          <Form.Item label="k6 脚本（可查看/编辑；勾选下方选项可自动重新生成）" name="script">
+          <Form.Item label={t('k6 脚本（可查看/编辑；勾选下方选项可自动重新生成）')} name="script">
             <Input.TextArea rows={10} style={{ fontFamily: 'monospace', fontSize: 12 }} />
           </Form.Item>
           <Form.Item name="regenerateScript" valuePropName="checked">
-            <Checkbox>保存时按负载模型与阈值重新生成 k6 脚本（忽略上方脚本内容）</Checkbox>
+            <Checkbox>{t('保存时按负载模型与阈值重新生成 k6 脚本（忽略上方脚本内容）')}</Checkbox>
           </Form.Item>
         </Form>
       </Modal>
 
       <Modal
-        title={`运行性能场景 — ${runTarget?.name ?? ''}`}
+        title={t('运行性能场景 — {name}', { name: runTarget?.name ?? '' })}
         open={Boolean(runTarget)}
         onCancel={() => setRunTarget(null)}
         onOk={() => runForm.submit()}
@@ -1108,25 +1135,28 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
           requiredMark={false}
           onFinish={(values) => runMutation.mutate(values)}
         >
-          <Form.Item label="运行环境" name="environmentId" rules={[{ required: true }]}>
+          <Form.Item label={t('运行环境')} name="environmentId" rules={[{ required: true }]}>
             <Select
-              placeholder="选择目标环境"
+              placeholder={t('选择目标环境')}
               options={environments.map((env) => ({
                 value: env.id,
-                label: `${env.name} · ${env.baseUrl || '未配置 baseUrl'}`,
+                label: t('{name} · {url}', {
+                  name: env.name,
+                  url: env.baseUrl || t('未配置 baseUrl'),
+                }),
               }))}
             />
           </Form.Item>
           <Alert
             type="info"
             showIcon
-            message="将使用独立 perf 队列由 k6 子进程执行压测；请勿对生产环境进行高并发压测。"
+            message={t('将使用独立 perf 队列由 k6 子进程执行压测；请勿对生产环境进行高并发压测。')}
           />
         </Form>
       </Modal>
 
       <Drawer
-        title={runDetail ? `性能运行报告 — ${runDetail.name}` : '性能运行报告'}
+        title={runDetail ? t('性能运行报告 — {name}', { name: runDetail.name }) : t('性能运行报告')}
         open={Boolean(selectedRunId)}
         onClose={() => setSelectedRunId(null)}
         width={1080}
@@ -1140,7 +1170,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
           <div>
             <Space wrap style={{ marginBottom: 12 }}>
               <Tag color={(RUN_STATUS_META[runDetail.status] ?? { color: 'default' }).color}>
-                {(RUN_STATUS_META[runDetail.status] ?? { label: runDetail.status }).label}
+                {t((RUN_STATUS_META[runDetail.status] ?? { label: runDetail.status }).label)}
               </Tag>
               <Tag>
                 {runDetail.scenarioName} · v{runDetail.scenarioVersion}
@@ -1148,7 +1178,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
               <Tag>{runDetail.environmentName ?? '-'}</Tag>
               {runDetail.passedThresholds !== null && (
                 <Tag color={runDetail.passedThresholds ? 'green' : 'red'}>
-                  阈值{runDetail.passedThresholds ? '达标' : '未达标'}
+                  {t(runDetail.passedThresholds ? '阈值达标' : '阈值未达标')}
                 </Tag>
               )}
               {baselineComparison && (
@@ -1158,14 +1188,15 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                       .color
                   }
                 >
-                  基线对比：
-                  {
-                    (
-                      COMPARISON_STATUS_META[baselineComparison.status] ?? {
-                        label: baselineComparison.status,
-                      }
-                    ).label
-                  }
+                  {t('基线对比：{status}', {
+                    status: t(
+                      (
+                        COMPARISON_STATUS_META[baselineComparison.status] ?? {
+                          label: baselineComparison.status,
+                        }
+                      ).label,
+                    ),
+                  })}
                 </Tag>
               )}
             </Space>
@@ -1176,7 +1207,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                   loading={cancelRunMutation.isPending}
                   onClick={() => cancelRunMutation.mutate(runDetail.id)}
                 >
-                  取消运行
+                  {t('取消运行')}
                 </Button>
               )}
               {canEdit && terminalRun && runDetail.status !== 'succeeded' && (
@@ -1184,7 +1215,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                   loading={retryRunMutation.isPending}
                   onClick={() => retryRunMutation.mutate(runDetail.id)}
                 >
-                  重试
+                  {t('重试')}
                 </Button>
               )}
               {canEdit &&
@@ -1195,7 +1226,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                     loading={createBaselineMutation.isPending}
                     onClick={() => createBaselineMutation.mutate(runDetail.id)}
                   >
-                    设为基线（待确认）
+                    {t('设为基线（待确认）')}
                   </Button>
                 )}
               {canEdit && ['succeeded', 'failed'].includes(runDetail.status) && (
@@ -1203,10 +1234,10 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                   loading={interpretMutation.isPending}
                   onClick={() => interpretMutation.mutate(runDetail.id)}
                 >
-                  重新生成解读
+                  {t('重新生成解读')}
                 </Button>
               )}
-              <Button onClick={() => setScriptOpen(true)}>查看执行脚本</Button>
+              <Button onClick={() => setScriptOpen(true)}>{t('查看执行脚本')}</Button>
             </Space>
 
             {runDetail.error && (
@@ -1215,32 +1246,32 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
 
             <Row gutter={[16, 12]} style={{ marginBottom: 12 }}>
               <Col span={6}>
-                <Statistic title="P95 耗时" value={metrics?.p95Ms ?? 0} suffix="ms" />
+                <Statistic title={t('P95 耗时')} value={metrics?.p95Ms ?? 0} suffix="ms" />
               </Col>
               <Col span={6}>
-                <Statistic title="P99 耗时" value={metrics?.p99Ms ?? 0} suffix="ms" />
+                <Statistic title={t('P99 耗时')} value={metrics?.p99Ms ?? 0} suffix="ms" />
               </Col>
               <Col span={6}>
-                <Statistic title="平均耗时" value={metrics?.avgMs ?? 0} suffix="ms" />
+                <Statistic title={t('平均耗时')} value={metrics?.avgMs ?? 0} suffix="ms" />
               </Col>
               <Col span={6}>
                 <Statistic title="RPS" value={metrics?.rps ?? 0} />
               </Col>
               <Col span={6}>
-                <Statistic title="错误率" value={formatPercent(metrics?.errorRate ?? 0)} />
+                <Statistic title={t('错误率')} value={formatPercent(metrics?.errorRate ?? 0)} />
               </Col>
               <Col span={6}>
-                <Statistic title="总请求数" value={metrics?.totalRequests ?? 0} />
+                <Statistic title={t('总请求数')} value={metrics?.totalRequests ?? 0} />
               </Col>
               <Col span={6}>
-                <Statistic title="最大并发 VU" value={metrics?.maxVus ?? 0} />
+                <Statistic title={t('最大并发 VU')} value={metrics?.maxVus ?? 0} />
               </Col>
               <Col span={6}>
-                <Statistic title="执行耗时" value={metrics?.durationMs ?? 0} suffix="ms" />
+                <Statistic title={t('执行耗时')} value={metrics?.durationMs ?? 0} suffix="ms" />
               </Col>
             </Row>
 
-            <Card size="small" title="基线对比" style={{ marginBottom: 12 }}>
+            <Card size="small" title={t('基线对比')} style={{ marginBottom: 12 }}>
               {baselineComparison?.available ? (
                 <>
                   {baselineComparison.versionMatch === false && (
@@ -1248,7 +1279,13 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                       type="warning"
                       showIcon
                       style={{ marginBottom: 8 }}
-                      message={`当前运行场景版本 v${runDetail.scenarioVersion} 与基线场景版本 v${baselineComparison.baselineScenarioVersion} 不一致，对比仅供参考`}
+                      message={t(
+                        '当前运行场景版本 v{current} 与基线场景版本 v{baseline} 不一致，对比仅供参考',
+                        {
+                          current: runDetail.scenarioVersion,
+                          baseline: baselineComparison.baselineScenarioVersion,
+                        },
+                      )}
                     />
                   )}
                   <Table<PerfBaselineMetricComparison>
@@ -1257,24 +1294,24 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                     pagination={false}
                     dataSource={baselineComparison.metrics ?? []}
                     columns={[
-                      { title: '指标', dataIndex: 'label' },
-                      { title: '基线值', dataIndex: 'baseline' },
-                      { title: '当前值', dataIndex: 'current' },
+                      { title: t('指标'), dataIndex: 'label' },
+                      { title: t('基线值'), dataIndex: 'baseline' },
+                      { title: t('当前值'), dataIndex: 'current' },
                       {
-                        title: '变化',
+                        title: t('变化'),
                         dataIndex: 'deltaPct',
                         render: (value: number | null) =>
                           value === null ? '-' : `${value > 0 ? '+' : ''}${value}%`,
                       },
                       {
-                        title: '结论',
+                        title: t('结论'),
                         dataIndex: 'status',
                         render: (value: string) => {
                           const meta = COMPARISON_STATUS_META[value] ?? {
                             label: value,
                             color: 'default',
                           };
-                          return <Tag color={meta.color}>{meta.label}</Tag>;
+                          return <Tag color={meta.color}>{t(meta.label)}</Tag>;
                         },
                       },
                     ]}
@@ -1282,37 +1319,39 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                 </>
               ) : (
                 <Typography.Text type="secondary">
-                  尚未配置激活基线；可将达标运行设为基线，并在「基线管理」确认启用后进行对比。
+                  {t(
+                    '尚未配置激活基线；可将达标运行设为基线，并在「基线管理」确认启用后进行对比。',
+                  )}
                 </Typography.Text>
               )}
             </Card>
 
-            <Card size="small" title="阈值结果" style={{ marginBottom: 12 }}>
+            <Card size="small" title={t('阈值结果')} style={{ marginBottom: 12 }}>
               <Table<PerfThresholdResult>
                 rowKey={(record) => `${record.metric}-${record.expression}`}
                 size="small"
                 pagination={false}
                 dataSource={runDetail.thresholdResults ?? []}
                 columns={[
-                  { title: '指标', dataIndex: 'metric', width: 180 },
-                  { title: '阈值表达式', dataIndex: 'expression' },
+                  { title: t('指标'), dataIndex: 'metric', width: 180 },
+                  { title: t('阈值表达式'), dataIndex: 'expression' },
                   {
-                    title: '结果',
+                    title: t('结果'),
                     dataIndex: 'passed',
                     width: 90,
                     render: (value: boolean) => (
-                      <Tag color={value ? 'green' : 'red'}>{value ? '达标' : '未达标'}</Tag>
+                      <Tag color={value ? 'green' : 'red'}>{t(value ? '达标' : '未达标')}</Tag>
                     ),
                   },
                 ]}
               />
             </Card>
 
-            <Card size="small" title="指标趋势" style={{ marginBottom: 12 }}>
+            <Card size="small" title={t('指标趋势')} style={{ marginBottom: 12 }}>
               <Row gutter={[12, 12]}>
                 <Col span={12}>
                   <MetricChart
-                    title="RPS（每秒请求数）"
+                    title={t('RPS（每秒请求数）')}
                     points={runDetail.timeSeries ?? []}
                     dataKey="rps"
                     color="#1677ff"
@@ -1321,7 +1360,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                 </Col>
                 <Col span={12}>
                   <MetricChart
-                    title="P95 耗时"
+                    title={t('P95 耗时')}
                     points={runDetail.timeSeries ?? []}
                     dataKey="p95Ms"
                     color="#fa8c16"
@@ -1330,7 +1369,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                 </Col>
                 <Col span={12}>
                   <MetricChart
-                    title="错误率"
+                    title={t('错误率')}
                     points={runDetail.timeSeries ?? []}
                     dataKey="errorRate"
                     color="#f5222d"
@@ -1339,7 +1378,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                 </Col>
                 <Col span={12}>
                   <MetricChart
-                    title="并发 VU"
+                    title={t('并发 VU')}
                     points={runDetail.timeSeries ?? []}
                     dataKey="vus"
                     color="#52c41a"
@@ -1349,7 +1388,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
               </Row>
             </Card>
 
-            <Card size="small" title="AI 解读" style={{ marginBottom: 12 }}>
+            <Card size="small" title={t('AI 解读')} style={{ marginBottom: 12 }}>
               {hasInterpretation ? (
                 <div>
                   <Space wrap style={{ marginBottom: 8 }}>
@@ -1358,18 +1397,26 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                         (VERDICT_META[interpretation.verdict ?? ''] ?? { color: 'default' }).color
                       }
                     >
-                      {
+                      {t(
                         (
                           VERDICT_META[interpretation.verdict ?? ''] ?? {
                             label: interpretation.verdict,
                           }
-                        ).label
-                      }
+                        ).label,
+                      )}
                     </Tag>
-                    <Tag>置信度 {Math.round((interpretation.confidence ?? 0) * 100)}%</Tag>
+                    <Tag>
+                      {t('置信度 {confidence}%', {
+                        confidence: Math.round((interpretation.confidence ?? 0) * 100),
+                      })}
+                    </Tag>
                     <span style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
-                      来源：{interpretation.provider}/{interpretation.model} ·{' '}
-                      {interpretation.promptVersion} · {formatTime(interpretation.generatedAt)}
+                      {t('来源：{provider}/{model} · {promptVersion} · {time}', {
+                        provider: interpretation.provider,
+                        model: interpretation.model,
+                        promptVersion: interpretation.promptVersion,
+                        time: formatDateTime(interpretation.generatedAt),
+                      })}
                     </span>
                   </Space>
                   <Typography.Paragraph>{interpretation.summary}</Typography.Paragraph>
@@ -1378,14 +1425,14 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                       type="warning"
                       showIcon
                       style={{ marginBottom: 8 }}
-                      message="检测到退化或阈值未达标"
+                      message={t('检测到退化或阈值未达标')}
                       description={interpretation.degradation.details}
                     />
                   )}
                   {(interpretation.bottlenecks ?? []).length > 0 && (
                     <div style={{ marginBottom: 8 }}>
                       <Typography.Text strong>
-                        疑似瓶颈（假设，需结合服务端监控确认）
+                        {t('疑似瓶颈（假设，需结合服务端监控确认）')}
                       </Typography.Text>
                       {interpretation.bottlenecks?.map((item) => (
                         <div
@@ -1394,12 +1441,16 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                         >
                           <div>
                             {item.suspected}{' '}
-                            <Tag>置信度 {Math.round((item.confidence ?? 0) * 100)}%</Tag>
+                            <Tag>
+                              {t('置信度 {confidence}%', {
+                                confidence: Math.round((item.confidence ?? 0) * 100),
+                              })}
+                            </Tag>
                           </div>
                           <Space wrap size={4} style={{ marginTop: 4 }}>
                             {(item.evidence ?? []).map((evidence) => (
                               <Tag key={evidence} color="geekblue">
-                                证据：{evidence}
+                                {t('证据：{evidence}', { evidence })}
                               </Tag>
                             ))}
                           </Space>
@@ -1409,7 +1460,7 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                   )}
                   {(interpretation.suggestions ?? []).length > 0 && (
                     <div>
-                      <Typography.Text strong>改进建议</Typography.Text>
+                      <Typography.Text strong>{t('改进建议')}</Typography.Text>
                       {interpretation.suggestions?.map((item) => (
                         <div
                           key={`${item.action}-${(item.evidence ?? []).join('|')}`}
@@ -1417,12 +1468,16 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                         >
                           <div>
                             {item.action}{' '}
-                            <Tag>置信度 {Math.round((item.confidence ?? 0) * 100)}%</Tag>
+                            <Tag>
+                              {t('置信度 {confidence}%', {
+                                confidence: Math.round((item.confidence ?? 0) * 100),
+                              })}
+                            </Tag>
                           </div>
                           <Space wrap size={4} style={{ marginTop: 4 }}>
                             {(item.evidence ?? []).map((evidence) => (
                               <Tag key={evidence} color="geekblue">
-                                证据：{evidence}
+                                {t('证据：{evidence}', { evidence })}
                               </Tag>
                             ))}
                           </Space>
@@ -1433,13 +1488,15 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                 </div>
               ) : (
                 <Typography.Text type="secondary">
-                  运行完成后自动生成 AI 解读（附证据指标与置信度）；也可点击「重新生成解读」。
+                  {t(
+                    '运行完成后自动生成 AI 解读（附证据指标与置信度）；也可点击「重新生成解读」。',
+                  )}
                 </Typography.Text>
               )}
             </Card>
 
             {runDetail.artifacts && Object.keys(runDetail.artifacts).length > 0 && (
-              <Card size="small" title="产物（RustFS）">
+              <Card size="small" title={t('产物（RustFS）')}>
                 <div
                   style={{
                     fontSize: 12,
@@ -1460,10 +1517,10 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
       </Drawer>
 
       <Modal
-        title="执行脚本快照（k6）"
+        title={t('执行脚本快照（k6）')}
         open={scriptOpen}
         onCancel={() => setScriptOpen(false)}
-        footer={<Button onClick={() => setScriptOpen(false)}>关闭</Button>}
+        footer={<Button onClick={() => setScriptOpen(false)}>{t('关闭')}</Button>}
         width={860}
         destroyOnHidden
       >

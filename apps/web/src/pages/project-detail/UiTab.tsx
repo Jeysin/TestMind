@@ -25,6 +25,8 @@ import {
   Tooltip,
 } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
+import { GenerationLanguageSelect } from '@/components/GenerationLanguageSelect';
+import { formatDateTime, useI18n } from '@/i18n';
 import {
   environmentsApi,
   type RunReport,
@@ -114,12 +116,6 @@ const SCENARIO_LABELS: Record<string, string> = {
   smoke: '冒烟',
 };
 
-function formatTime(value?: string | null): string {
-  if (!value) return '-';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
-}
-
 function formatPercent(value?: number): string {
   return `${((Number(value) || 0) * 100).toFixed(2)}%`;
 }
@@ -130,8 +126,10 @@ function formatDuration(ms?: number): string {
   return `${Math.round(value)}ms`;
 }
 
-function locatorLabel(locator?: UiLocatorView | null): string {
-  if (!locator) return '(无)';
+type Translate = (key: string, vars?: Record<string, unknown>) => string;
+
+function locatorLabel(locator: UiLocatorView | null | undefined, t: Translate): string {
+  if (!locator) return t('(无)');
   if (locator.strategy === 'role') {
     return `role=${locator.role ?? '?'}[name="${locator.name ?? ''}"]`;
   }
@@ -185,6 +183,7 @@ function ArtifactImage({
   name: string;
   height?: number;
 }) {
+  const { t } = useI18n();
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
@@ -217,7 +216,7 @@ function ArtifactImage({
           fontSize: 12,
         }}
       >
-        加载截图...
+        {t('加载截图...')}
       </div>
     );
   }
@@ -246,6 +245,7 @@ function KeyImage({
   objectKey: string;
   height?: number;
 }) {
+  const { t } = useI18n();
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
@@ -278,7 +278,7 @@ function KeyImage({
           fontSize: 12,
         }}
       >
-        加载证据截图...
+        {t('加载证据截图...')}
       </div>
     );
   }
@@ -286,7 +286,7 @@ function KeyImage({
     <a href={src} target="_blank" rel="noreferrer">
       <img
         src={src}
-        alt="自愈证据截图"
+        alt={t('自愈证据截图')}
         style={{
           maxWidth: '100%',
           maxHeight: height,
@@ -299,6 +299,7 @@ function KeyImage({
 }
 
 function VerificationTags({ record }: { record: { verification?: UiHealVerificationView } }) {
+  const { t } = useI18n();
   const verification = record.verification;
   if (!verification) return <span style={{ color: 'var(--tm-text-tertiary)' }}>-</span>;
   const items: Array<{ label: string; ok?: boolean }> = [
@@ -311,7 +312,7 @@ function VerificationTags({ record }: { record: { verification?: UiHealVerificat
     <Space size={4} wrap>
       {items.map((item) => (
         <Tag key={item.label} color={item.ok ? 'green' : 'default'}>
-          {item.label}
+          {t(item.label)}
         </Tag>
       ))}
     </Space>
@@ -327,37 +328,45 @@ function HealRecordList({
   resultId: string;
   records: UiHealRecordView[];
 }) {
+  const { t } = useI18n();
   if (!records || records.length === 0) return null;
   return (
     <div style={{ marginTop: 12 }}>
-      <div style={{ fontWeight: 600, marginBottom: 6 }}>自愈记录</div>
+      <div style={{ fontWeight: 600, marginBottom: 6 }}>{t('自愈记录')}</div>
       <Space direction="vertical" size={8} style={{ width: '100%' }}>
         {records.map((record) => {
-          const key = `${record.stepIndex}-${record.layer}-${record.status}-${record.reason ?? ''}-${record.newLocator ? locatorLabel(record.newLocator) : ''}`;
+          const key = `${record.stepIndex}-${record.layer}-${record.status}-${record.reason ?? ''}-${record.newLocator ? locatorLabel(record.newLocator, t) : ''}`;
           const screenshotKey = record.screenshotKey || record.snapshotKey;
           return (
             <Card key={key} size="small" style={{ background: 'var(--tm-bg-subtle)' }}>
               <Space wrap size={6} style={{ marginBottom: 6 }}>
                 <Tag>
-                  步骤 {record.stepIndex + 1} · {stepActionLabel(record.stepAction)}
+                  {t('步骤 {index} · {action}', {
+                    index: record.stepIndex + 1,
+                    action: t(stepActionLabel(record.stepAction)),
+                  })}
                 </Tag>
-                <Tag color={layerColor(record.layer)}>{layerLabel(record.layer)}</Tag>
+                <Tag color={layerColor(record.layer)}>{t(layerLabel(record.layer))}</Tag>
                 <Tag color={HEAL_STATUS_META[record.status]?.color}>
-                  {HEAL_STATUS_META[record.status]?.label ?? record.status}
+                  {t(HEAL_STATUS_META[record.status]?.label ?? record.status)}
                 </Tag>
                 {record.kind && <Tag color="geekblue">{record.kind}</Tag>}
-                {record.confidence > 0 && <Tag>置信度 {record.confidence.toFixed(2)}</Tag>}
-                <Tag>耗时 {formatDuration(record.durationMs)}</Tag>
+                {record.confidence > 0 && (
+                  <Tag>
+                    {t('置信度 {confidence}', { confidence: record.confidence.toFixed(2) })}
+                  </Tag>
+                )}
+                <Tag>{t('耗时 {duration}', { duration: formatDuration(record.durationMs) })}</Tag>
               </Space>
               <div style={{ marginBottom: 6 }}>
                 {record.newLocator ? (
                   <span>
-                    <code>{locatorLabel(record.oldLocator)}</code> →{' '}
-                    <code style={{ color: '#1677ff' }}>{locatorLabel(record.newLocator)}</code>
+                    <code>{locatorLabel(record.oldLocator, t)}</code> →{' '}
+                    <code style={{ color: '#1677ff' }}>{locatorLabel(record.newLocator, t)}</code>
                   </span>
                 ) : (
                   <span>
-                    {record.oldLocator ? <code>{locatorLabel(record.oldLocator)}</code> : null}
+                    {record.oldLocator ? <code>{locatorLabel(record.oldLocator, t)}</code> : null}
                   </span>
                 )}
               </div>
@@ -371,20 +380,28 @@ function HealRecordList({
                   type="warning"
                   showIcon
                   style={{ marginBottom: 6 }}
-                  message={`护栏：${record.guardrail}（断言/步骤变更必须人工确认）`}
+                  message={t('护栏：{guardrail}（断言/步骤变更必须人工确认）', {
+                    guardrail: record.guardrail,
+                  })}
                 />
               )}
               <Space wrap size={12}>
                 <VerificationTags record={record} />
                 {(record.provider || record.model) && (
                   <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
-                    来源：{record.provider ?? '-'} / {record.model ?? '-'}
+                    {t('来源：{provider} / {model}', {
+                      provider: record.provider ?? '-',
+                      model: record.model ?? '-',
+                    })}
                   </span>
                 )}
                 {record.attempts && record.attempts.length > 0 && (
                   <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
-                    尝试层级：
-                    {record.attempts.map((item) => `L${item.layer}:${item.status}`).join(' → ')}
+                    {t('尝试层级：{attempts}', {
+                      attempts: record.attempts
+                        .map((item) => `L${item.layer}:${item.status}`)
+                        .join(' → '),
+                    })}
                   </span>
                 )}
               </Space>
@@ -402,6 +419,7 @@ function HealRecordList({
 }
 
 function UiResultCard({ projectId, result }: { projectId: string; result: RunResult }) {
+  const { t } = useI18n();
   const response = (result.response ?? {}) as Record<string, unknown>;
   const files = ((result.artifacts as { files?: Record<string, string> })?.files ?? {}) as Record<
     string,
@@ -428,12 +446,12 @@ function UiResultCard({ projectId, result }: { projectId: string; result: RunRes
               result.status === 'passed' ? 'green' : result.status === 'failed' ? 'red' : 'orange'
             }
           >
-            {result.status === 'passed' ? '通过' : result.status === 'failed' ? '失败' : '错误'}
+            {t(result.status === 'passed' ? '通过' : result.status === 'failed' ? '失败' : '错误')}
           </Tag>
-          {result.healed && <Tag color="cyan">已自愈</Tag>}
+          {result.healed && <Tag color="cyan">{t('已自愈')}</Tag>}
           {platform !== 'web' && (
             <Tag color={PLATFORM_META[platform]?.color}>
-              {PLATFORM_META[platform]?.label ?? platform}
+              {t(PLATFORM_META[platform]?.label ?? platform)}
             </Tag>
           )}
           <Tag>v{result.caseVersion}</Tag>
@@ -453,9 +471,11 @@ function UiResultCard({ projectId, result }: { projectId: string; result: RunRes
             wordBreak: 'break-all',
           }}
         >
-          桌面应用：{platform === 'electron' ? 'Electron' : 'Windows 原生'}
-          {appTitle ? ` · 应用 ${appTitle}` : ''}
-          {windowTitle ? ` · 窗口 ${windowTitle}` : ''}
+          {t('桌面应用：{platform}', {
+            platform: platform === 'electron' ? 'Electron' : t('Windows 原生'),
+          })}
+          {appTitle ? ` · ${t('应用 {title}', { title: appTitle })}` : ''}
+          {windowTitle ? ` · ${t('窗口 {title}', { title: windowTitle })}` : ''}
         </div>
       ) : (
         (finalUrl || pageTitle) && (
@@ -467,8 +487,9 @@ function UiResultCard({ projectId, result }: { projectId: string; result: RunRes
               wordBreak: 'break-all',
             }}
           >
-            最终页面：{pageTitle ? `${pageTitle} · ` : ''}
-            {finalUrl}
+            {t('最终页面：{page}', {
+              page: `${pageTitle ? `${pageTitle} · ` : ''}${finalUrl}`,
+            })}
           </div>
         )
       )}
@@ -481,12 +502,12 @@ function UiResultCard({ projectId, result }: { projectId: string; result: RunRes
           scroll={{ x: 860 }}
           columns={[
             {
-              title: '步骤',
+              title: t('步骤'),
               width: 220,
               render: (_value, record) => (
                 <Space size={4} wrap>
                   <Tag>{record.index + 1}</Tag>
-                  <span>{stepActionLabel(record.action)}</span>
+                  <span>{t(stepActionLabel(record.action))}</span>
                   {record.description && (
                     <span style={{ color: 'var(--tm-text-secondary)', fontSize: 12 }}>
                       {record.description}
@@ -496,31 +517,33 @@ function UiResultCard({ projectId, result }: { projectId: string; result: RunRes
               ),
             },
             {
-              title: '结果',
+              title: t('结果'),
               width: 140,
               render: (_value, record) => (
                 <Space size={4} wrap>
                   <Tag color={record.status === 'passed' ? 'green' : 'red'}>
-                    {record.status === 'passed' ? '通过' : '失败'}
+                    {t(record.status === 'passed' ? '通过' : '失败')}
                   </Tag>
                   {record.healed && record.healLayer && (
-                    <Tag color={layerColor(record.healLayer)}>L{record.healLayer} 自愈</Tag>
+                    <Tag color={layerColor(record.healLayer)}>
+                      {t('L{layer} 自愈', { layer: record.healLayer })}
+                    </Tag>
                   )}
                 </Space>
               ),
             },
             {
-              title: '耗时',
+              title: t('耗时'),
               width: 80,
               render: (_value, record) => formatDuration(record.durationMs),
             },
             {
-              title: '定位器',
+              title: t('定位器'),
               width: 240,
               render: (_value, record) => {
-                const target = record.target ? locatorLabel(record.target) : '';
+                const target = record.target ? locatorLabel(record.target, t) : '';
                 const effective = record.effectiveLocator
-                  ? locatorLabel(record.effectiveLocator)
+                  ? locatorLabel(record.effectiveLocator, t)
                   : '';
                 if (!target && !effective) return '-';
                 if (effective && target && effective !== target) {
@@ -540,20 +563,24 @@ function UiResultCard({ projectId, result }: { projectId: string; result: RunRes
               },
             },
             {
-              title: '预期 / 实际',
+              title: t('预期 / 实际'),
               width: 180,
               render: (_value, record) => {
                 if (record.expected == null && record.actual == null) return '-';
                 return (
                   <span style={{ fontSize: 12 }}>
-                    {record.expected != null && <div>预期：{String(record.expected)}</div>}
-                    {record.actual != null && <div>实际：{String(record.actual)}</div>}
+                    {record.expected != null && (
+                      <div>{t('预期：{value}', { value: String(record.expected) })}</div>
+                    )}
+                    {record.actual != null && (
+                      <div>{t('实际：{value}', { value: String(record.actual) })}</div>
+                    )}
                   </span>
                 );
               },
             },
             {
-              title: '错误',
+              title: t('错误'),
               render: (_value, record) => record.error ?? '-',
             },
           ]}
@@ -564,14 +591,18 @@ function UiResultCard({ projectId, result }: { projectId: string; result: RunRes
           type="warning"
           showIcon
           style={{ marginTop: 10 }}
-          message="以下变更建议被护栏拦截，需人工确认（不会自动修改断言或步骤）"
+          message={t('以下变更建议被护栏拦截，需人工确认（不会自动修改断言或步骤）')}
           description={
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               {suggestions.map((item) => (
                 <li key={`${item.stepIndex}-${item.kind}-${item.reason}`}>
-                  步骤 {item.stepIndex + 1}（{item.kind === 'assertion' ? '断言' : '步骤'}）：
-                  {item.reason}
-                  {item.suggestedValue !== undefined && `（建议值：${item.suggestedValue}）`}
+                  {t('步骤 {index}（{kind}）：{reason}', {
+                    index: item.stepIndex + 1,
+                    kind: item.kind === 'assertion' ? t('断言') : t('步骤'),
+                    reason: item.reason,
+                  })}
+                  {item.suggestedValue !== undefined &&
+                    t('（建议值：{value}）', { value: item.suggestedValue })}
                 </li>
               ))}
             </ul>
@@ -581,7 +612,7 @@ function UiResultCard({ projectId, result }: { projectId: string; result: RunRes
       <HealRecordList projectId={projectId} resultId={result.id} records={healRecords} />
       {fileNames.length > 0 && (
         <div style={{ marginTop: 12 }}>
-          <div style={{ fontWeight: 600, marginBottom: 6 }}>运行产物</div>
+          <div style={{ fontWeight: 600, marginBottom: 6 }}>{t('运行产物')}</div>
           <Space wrap size={8}>
             {fileNames.map((name) => (
               <Button
@@ -626,6 +657,7 @@ function RunDetailDrawer({
   open: boolean;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const reportQuery = useQuery({
     queryKey: ['ui-run-report', projectId, runId],
     queryFn: () => runsApi.report(projectId, runId as string),
@@ -637,7 +669,7 @@ function RunDetailDrawer({
   });
   const report = reportQuery.data;
   return (
-    <Drawer title="UI 运行报告" width={980} open={open} onClose={onClose} destroyOnHidden>
+    <Drawer title={t('UI 运行报告')} width={980} open={open} onClose={onClose} destroyOnHidden>
       {reportQuery.isLoading && (
         <div style={{ padding: 32, textAlign: 'center' }}>
           <Spin />
@@ -649,22 +681,27 @@ function RunDetailDrawer({
       {report && (
         <>
           <Descriptions size="small" column={3} style={{ marginBottom: 12 }}>
-            <Descriptions.Item label="运行名称">{report.run.name}</Descriptions.Item>
-            <Descriptions.Item label="状态">
+            <Descriptions.Item label={t('运行名称')}>{report.run.name}</Descriptions.Item>
+            <Descriptions.Item label={t('状态')}>
               <Tag color={RUN_STATUS_META[report.run.status]?.color}>
-                {RUN_STATUS_META[report.run.status]?.label ?? report.run.status}
+                {t(RUN_STATUS_META[report.run.status]?.label ?? report.run.status)}
               </Tag>
             </Descriptions.Item>
-            <Descriptions.Item label="通过率">
-              {formatPercent(report.summary.passRate)}（{report.summary.passed}/
-              {report.summary.total}）
+            <Descriptions.Item label={t('通过率')}>
+              {t('{rate}（{passed}/{total}）', {
+                rate: formatPercent(report.summary.passRate),
+                passed: report.summary.passed,
+                total: report.summary.total,
+              })}
             </Descriptions.Item>
-            <Descriptions.Item label="环境">{report.run.environmentName ?? '-'}</Descriptions.Item>
-            <Descriptions.Item label="耗时">
+            <Descriptions.Item label={t('环境')}>
+              {report.run.environmentName ?? '-'}
+            </Descriptions.Item>
+            <Descriptions.Item label={t('耗时')}>
               {formatDuration(report.summary.durationMs)}
             </Descriptions.Item>
-            <Descriptions.Item label="开始时间">
-              {formatTime(report.run.startedAt)}
+            <Descriptions.Item label={t('开始时间')}>
+              {formatDateTime(report.run.startedAt)}
             </Descriptions.Item>
           </Descriptions>
           {report.run.error && (
@@ -672,7 +709,7 @@ function RunDetailDrawer({
           )}
           {report.results.length === 0 && (
             <Empty
-              description={report.run.status === 'running' ? '正在执行 UI 用例...' : '暂无结果'}
+              description={t(report.run.status === 'running' ? '正在执行 UI 用例...' : '暂无结果')}
             />
           )}
           {report.results.map((result) => (
@@ -685,17 +722,20 @@ function RunDetailDrawer({
 }
 
 function MetricsCards({ metrics }: { metrics?: UiMetrics }) {
+  const { t } = useI18n();
   if (!metrics) return null;
   return (
     <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
       <Col xs={12} md={6} xl={3}>
         <Card size="small">
           <Statistic
-            title="UI 用例"
+            title={t('UI 用例')}
             value={metrics.uiCaseCount}
             suffix={
               metrics.desktopCaseCount !== undefined ? (
-                <span style={{ fontSize: 12 }}>桌面 {metrics.desktopCaseCount}</span>
+                <span style={{ fontSize: 12 }}>
+                  {t('桌面 {count}', { count: metrics.desktopCaseCount })}
+                </span>
               ) : undefined
             }
           />
@@ -704,21 +744,25 @@ function MetricsCards({ metrics }: { metrics?: UiMetrics }) {
       <Col xs={12} md={6} xl={3}>
         <Card size="small">
           <Statistic
-            title="自愈尝试"
+            title={t('自愈尝试')}
             value={metrics.healAttempts}
-            suffix={<span style={{ fontSize: 12 }}>成功 {metrics.healedEvents}</span>}
+            suffix={
+              <span style={{ fontSize: 12 }}>
+                {t('成功 {count}', { count: metrics.healedEvents })}
+              </span>
+            }
           />
         </Card>
       </Col>
       <Col xs={12} md={6} xl={3}>
         <Card size="small">
-          <Statistic title="自愈成功率" value={formatPercent(metrics.healSuccessRate)} />
+          <Statistic title={t('自愈成功率')} value={formatPercent(metrics.healSuccessRate)} />
         </Card>
       </Col>
       <Col xs={12} md={6} xl={3}>
         <Card size="small">
           <Statistic
-            title="误修复率"
+            title={t('误修复率')}
             value={formatPercent(metrics.misRepairRate)}
             valueStyle={{ color: metrics.misRepairRate > 0 ? '#cf1322' : undefined }}
           />
@@ -726,25 +770,25 @@ function MetricsCards({ metrics }: { metrics?: UiMetrics }) {
       </Col>
       <Col xs={12} md={6} xl={3}>
         <Card size="small">
-          <Statistic title="平均自愈耗时" value={metrics.avgHealDurationMs} suffix="ms" />
+          <Statistic title={t('平均自愈耗时')} value={metrics.avgHealDurationMs} suffix="ms" />
         </Card>
       </Col>
       <Col xs={12} md={6} xl={3}>
         <Card size="small">
           <Statistic
-            title="flaky / 需维护"
+            title={t('flaky / 需维护')}
             value={`${metrics.flakyCases} / ${metrics.needsMaintenanceCases}`}
           />
         </Card>
       </Col>
       <Col xs={12} md={6} xl={3}>
         <Card size="small">
-          <Statistic title="待确认建议" value={metrics.pendingProposals} />
+          <Statistic title={t('待确认建议')} value={metrics.pendingProposals} />
         </Card>
       </Col>
       <Col xs={12} md={6} xl={3}>
         <Card size="small">
-          <Statistic title="护栏拦截" value={metrics.guardrailBlocked} />
+          <Statistic title={t('护栏拦截')} value={metrics.guardrailBlocked} />
         </Card>
       </Col>
     </Row>
@@ -764,7 +808,9 @@ function GenerateCasesModal({
   environments: Array<{ id: string; name: string; baseUrl: string }>;
   platform: UiPlatformView;
 }) {
+  const { t } = useI18n();
   const [form] = Form.useForm();
+  const [generateLocale, setGenerateLocale] = useState<'zh-CN' | 'en-US' | ''>('');
   const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: (values: {
@@ -772,10 +818,24 @@ function GenerateCasesModal({
       prompt?: string;
       environmentId?: string;
       includePageContext?: boolean;
-    }) => uiApi.generateCases(projectId, { ...values, platform }),
+    }) =>
+      uiApi.generateCases(projectId, {
+        ...values,
+        platform,
+        ...(generateLocale ? { locale: generateLocale } : {}),
+      }),
     onSuccess: (data) => {
+      const source = data.source === 'ai' ? 'AI' : t('确定性 fixture');
       message.success(
-        `已生成 ${data.items.length} 条 UI 用例（来源：${data.source === 'ai' ? 'AI' : '确定性 fixture'}${data.pageContextUsed ? '，已使用页面上下文' : ''}）`,
+        data.pageContextUsed
+          ? t('已生成 {count} 条 UI 用例（来源：{source}，已使用页面上下文）', {
+              count: data.items.length,
+              source,
+            })
+          : t('已生成 {count} 条 UI 用例（来源：{source}）', {
+              count: data.items.length,
+              source,
+            }),
       );
       if (data.warnings && data.warnings.length > 0) {
         message.warning(data.warnings[0]);
@@ -783,18 +843,22 @@ function GenerateCasesModal({
       queryClient.invalidateQueries({ queryKey: ['ui-cases', projectId, platform] });
       queryClient.invalidateQueries({ queryKey: ['ui-metrics', projectId] });
       form.resetFields();
+      setGenerateLocale('');
       onClose();
     },
     onError: (error: Error) => message.error(error.message),
   });
   return (
     <Modal
-      title="AI 生成 UI 用例"
+      title={t('AI 生成 UI 用例')}
       open={open}
-      onCancel={onClose}
+      onCancel={() => {
+        setGenerateLocale('');
+        onClose();
+      }}
       destroyOnHidden
-      okText="开始生成"
-      cancelText="取消"
+      okText={t('开始生成')}
+      cancelText={t('取消')}
       confirmLoading={mutation.isPending}
       onOk={() => form.submit()}
     >
@@ -804,23 +868,31 @@ function GenerateCasesModal({
         initialValues={{ includePageContext: true }}
         onFinish={(values) => mutation.mutate(values)}
       >
+        <GenerationLanguageSelect
+          projectId={projectId}
+          value={generateLocale}
+          onChange={setGenerateLocale}
+        />
         {platform === 'web' ? (
           <>
-            <Form.Item name="name" label="用例名称前缀（可选）">
-              <Input placeholder="例如：登录核心流程" maxLength={200} />
+            <Form.Item name="name" label={t('用例名称前缀（可选）')}>
+              <Input placeholder={t('例如：登录核心流程')} maxLength={200} />
             </Form.Item>
-            <Form.Item name="environmentId" label="环境（可选，用于采集页面上下文）">
+            <Form.Item name="environmentId" label={t('环境（可选，用于采集页面上下文）')}>
               <Select
                 allowClear
-                placeholder="默认使用第一个环境"
+                placeholder={t('默认使用第一个环境')}
                 options={environments.map((item) => ({
-                  label: `${item.name}（${item.baseUrl || '未配置 baseUrl'}）`,
+                  label: t('{name}（{url}）', {
+                    name: item.name,
+                    url: item.baseUrl || t('未配置 baseUrl'),
+                  }),
                   value: item.id,
                 }))}
               />
             </Form.Item>
             <Form.Item name="includePageContext" valuePropName="checked">
-              <Checkbox>采集环境首页的可访问性树作为 AI 生成上下文</Checkbox>
+              <Checkbox>{t('采集环境首页的可访问性树作为 AI 生成上下文')}</Checkbox>
             </Form.Item>
           </>
         ) : (
@@ -829,26 +901,33 @@ function GenerateCasesModal({
               type="info"
               showIcon
               style={{ marginBottom: 12 }}
-              message={`当前生成平台：${platform === 'electron' ? 'Electron 桌面应用' : 'Windows 原生桌面应用'}`}
-              description="桌面用例基于接口模型与桌面控件树约定生成（role / name / automationId / switchWindow / assertWindow）；未配置模型或 AI 不合规时回退确定性 fixture。应用入口可通过环境变量 APP_PATH 覆盖。"
+              message={t('当前生成平台：{platform}', {
+                platform:
+                  platform === 'electron' ? t('Electron 桌面应用') : t('Windows 原生桌面应用'),
+              })}
+              description={t(
+                '桌面用例基于接口模型与桌面控件树约定生成（role / name / automationId / switchWindow / assertWindow）；未配置模型或 AI 不合规时回退确定性 fixture。应用入口可通过环境变量 APP_PATH 覆盖。',
+              )}
             />
-            <Form.Item name="name" label="用例名称前缀（可选）">
-              <Input placeholder="例如：桌面登录核心流程" maxLength={200} />
+            <Form.Item name="name" label={t('用例名称前缀（可选）')}>
+              <Input placeholder={t('例如：桌面登录核心流程')} maxLength={200} />
             </Form.Item>
           </>
         )}
         <Form.Item
           name="prompt"
-          label="提示词（可选）"
-          extra="不填写时使用系统内置提示词；填写后会在内置提示词基础上进一步引导 AI，不会改变生成结构。"
+          label={t('提示词（可选）')}
+          extra={t(
+            '不填写时使用系统内置提示词；填写后会在内置提示词基础上进一步引导 AI，不会改变生成结构。',
+          )}
         >
           <Input.TextArea
             rows={3}
             maxLength={2000}
             placeholder={
               platform === 'web'
-                ? '例如：重点覆盖登录与待办核心 CRUD 流程，使用中文语义定位器'
-                : '例如：重点覆盖登录、待办 CRUD 与多窗口切换流程'
+                ? t('例如：重点覆盖登录与待办核心 CRUD 流程，使用中文语义定位器')
+                : t('例如：重点覆盖登录、待办 CRUD 与多窗口切换流程')
             }
           />
         </Form.Item>
@@ -874,6 +953,7 @@ function RunCaseModal({
   environments: Array<{ id: string; name: string; baseUrl: string }>;
   onCreated: (runId: string) => void;
 }) {
+  const { t } = useI18n();
   const [form] = Form.useForm();
   const queryClient = useQueryClient();
   useEffect(() => {
@@ -887,7 +967,7 @@ function RunCaseModal({
         ...(values.environmentId ? { environmentId: values.environmentId } : {}),
       }),
     onSuccess: (run) => {
-      message.success('已创建 UI 运行');
+      message.success(t('已创建 UI 运行'));
       queryClient.invalidateQueries({ queryKey: ['ui-runs', projectId] });
       queryClient.invalidateQueries({ queryKey: ['ui-cases', projectId] });
       onClose();
@@ -901,21 +981,24 @@ function RunCaseModal({
       open={open}
       onCancel={onClose}
       destroyOnHidden
-      okText="开始运行"
-      cancelText="取消"
+      okText={t('开始运行')}
+      cancelText={t('取消')}
       confirmLoading={mutation.isPending}
       onOk={() => form.submit()}
     >
       <Form form={form} layout="vertical" onFinish={(values) => mutation.mutate(values)}>
         <Form.Item
           name="environmentId"
-          label="运行环境"
-          rules={[{ required: true, message: '请选择环境' }]}
+          label={t('运行环境')}
+          rules={[{ required: true, message: t('请选择环境') }]}
         >
           <Select
-            placeholder="选择环境（baseUrl 为被测 Web 应用地址）"
+            placeholder={t('选择环境（baseUrl 为被测 Web 应用地址）')}
             options={environments.map((item) => ({
-              label: `${item.name}（${item.baseUrl || '未配置 baseUrl'}）`,
+              label: t('{name}（{url}）', {
+                name: item.name,
+                url: item.baseUrl || t('未配置 baseUrl'),
+              }),
               value: item.id,
             }))}
           />
@@ -942,6 +1025,7 @@ function CasesPane({
   platform: UiPlatformView;
   onOpenRun: (runId: string) => void;
 }) {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const [generateOpen, setGenerateOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -953,7 +1037,7 @@ function CasesPane({
         ? uiApi.approveCase(projectId, caseId)
         : uiApi.archiveCase(projectId, caseId),
     onSuccess: () => {
-      message.success('用例状态已更新');
+      message.success(t('用例状态已更新'));
       queryClient.invalidateQueries({ queryKey: ['ui-cases', projectId] });
     },
     onError: (error: Error) => message.error(error.message),
@@ -961,7 +1045,7 @@ function CasesPane({
   const deleteMutation = useMutation({
     mutationFn: (caseId: string) => uiApi.deleteCase(projectId, caseId),
     onSuccess: () => {
-      message.success('UI 用例已删除');
+      message.success(t('UI 用例已删除'));
       queryClient.invalidateQueries({ queryKey: ['ui-cases', projectId] });
       queryClient.invalidateQueries({ queryKey: ['ui-metrics', projectId] });
     },
@@ -978,7 +1062,7 @@ function CasesPane({
       <Space wrap style={{ marginBottom: 12 }}>
         {canEdit && (
           <Button type="primary" onClick={() => setGenerateOpen(true)}>
-            AI 生成 UI 用例
+            {t('AI 生成 UI 用例')}
           </Button>
         )}
         {canEdit && (
@@ -988,12 +1072,12 @@ function CasesPane({
               setEditorOpen(true);
             }}
           >
-            新建 UI 用例
+            {t('新建 UI 用例')}
           </Button>
         )}
         {canEdit && runnableIds.length > 0 && (
-          <Button onClick={() => setRunTarget({ ids: runnableIds, title: '运行全部 UI 用例' })}>
-            运行全部用例
+          <Button onClick={() => setRunTarget({ ids: runnableIds, title: t('运行全部 UI 用例') })}>
+            {t('运行全部用例')}
           </Button>
         )}
       </Space>
@@ -1005,7 +1089,7 @@ function CasesPane({
         scroll={{ x: 1200 }}
         columns={[
           {
-            title: '用例名称',
+            title: t('用例名称'),
             dataIndex: 'name',
             width: 260,
             render: (_value, record) => (
@@ -1018,70 +1102,72 @@ function CasesPane({
                 )}
                 <Space size={4} wrap style={{ marginTop: 4 }}>
                   <Tag color={CASE_STATUS_META[record.status]?.color}>
-                    {CASE_STATUS_META[record.status]?.label ?? record.status}
+                    {t(CASE_STATUS_META[record.status]?.label ?? record.status)}
                   </Tag>
                   {record.platform && record.platform !== 'web' && (
                     <Tag color={PLATFORM_META[record.platform]?.color}>
-                      {PLATFORM_META[record.platform]?.label ?? record.platform}
+                      {t(PLATFORM_META[record.platform]?.label ?? record.platform)}
                     </Tag>
                   )}
-                  <Tag>{scenarioLabel(record.scenario)}</Tag>
+                  <Tag>{t(scenarioLabel(record.scenario))}</Tag>
                   <Tag>v{record.version}</Tag>
-                  <Tag>{record.steps?.length ?? 0} 步</Tag>
+                  <Tag>{t('{count} 步', { count: record.steps?.length ?? 0 })}</Tag>
                   <Tag color={HEALTH_META[record.uiHealthStatus]?.color}>
-                    {HEALTH_META[record.uiHealthStatus]?.label ?? record.uiHealthStatus}
+                    {t(HEALTH_META[record.uiHealthStatus]?.label ?? record.uiHealthStatus)}
                   </Tag>
                 </Space>
               </div>
             ),
           },
           {
-            title: '启动路径',
+            title: t('启动路径'),
             dataIndex: 'path',
             width: 120,
             render: (value: string) => <code>{value}</code>,
           },
           {
-            title: '自愈统计',
+            title: t('自愈统计'),
             width: 180,
             render: (_value, record) => (
               <span style={{ fontSize: 12 }}>
-                累计自愈 {record.healCount ?? 0} 次
+                {t('累计自愈 {count} 次', { count: record.healCount ?? 0 })}
                 <br />
-                连续自愈 {record.consecutiveHealCount ?? 0} 次
+                {t('连续自愈 {count} 次', { count: record.consecutiveHealCount ?? 0 })}
                 {record.lastHealedAt && (
                   <>
                     <br />
-                    最近：{formatTime(record.lastHealedAt)}
+                    {t('最近：{time}', { time: formatDateTime(record.lastHealedAt) })}
                   </>
                 )}
               </span>
             ),
           },
           {
-            title: '最近运行',
+            title: t('最近运行'),
             width: 180,
             render: (_value, record) =>
               record.lastRunStatus ? (
                 <span style={{ fontSize: 12 }}>
                   <Tag color={record.lastRunStatus === 'passed' ? 'green' : 'red'}>
-                    {record.lastRunStatus === 'passed'
-                      ? '通过'
-                      : record.lastRunStatus === 'failed'
-                        ? '失败'
-                        : record.lastRunStatus === 'error'
-                          ? '错误'
-                          : record.lastRunStatus}
+                    {t(
+                      record.lastRunStatus === 'passed'
+                        ? '通过'
+                        : record.lastRunStatus === 'failed'
+                          ? '失败'
+                          : record.lastRunStatus === 'error'
+                            ? '错误'
+                            : record.lastRunStatus,
+                    )}
                   </Tag>
                   <br />
-                  {formatTime(record.lastVerifiedAt)}
+                  {formatDateTime(record.lastVerifiedAt)}
                 </span>
               ) : (
-                <span style={{ color: 'var(--tm-text-tertiary)' }}>未运行</span>
+                <span style={{ color: 'var(--tm-text-tertiary)' }}>{t('未运行')}</span>
               ),
           },
           {
-            title: '操作',
+            title: t('操作'),
             width: 280,
             fixed: 'right',
             render: (_value, record) => (
@@ -1090,9 +1176,9 @@ function CasesPane({
                   <Button
                     type="primary"
                     size="small"
-                    onClick={() => setRunTarget({ ids: [record.id], title: '运行 UI 用例' })}
+                    onClick={() => setRunTarget({ ids: [record.id], title: t('运行 UI 用例') })}
                   >
-                    运行
+                    {t('运行')}
                   </Button>
                 )}
                 {canEdit && (
@@ -1103,7 +1189,7 @@ function CasesPane({
                       setEditorOpen(true);
                     }}
                   >
-                    编辑
+                    {t('编辑')}
                   </Button>
                 )}
                 {canEdit && record.status === 'draft' && (
@@ -1111,7 +1197,7 @@ function CasesPane({
                     size="small"
                     onClick={() => statusMutation.mutate({ caseId: record.id, action: 'approve' })}
                   >
-                    采纳
+                    {t('采纳')}
                   </Button>
                 )}
                 {canEdit && record.status !== 'archived' && (
@@ -1119,16 +1205,16 @@ function CasesPane({
                     size="small"
                     onClick={() => statusMutation.mutate({ caseId: record.id, action: 'archive' })}
                   >
-                    归档
+                    {t('归档')}
                   </Button>
                 )}
                 {canDelete && (
                   <Popconfirm
-                    title="确认删除该 UI 用例？"
+                    title={t('确认删除该 UI 用例？')}
                     onConfirm={() => deleteMutation.mutate(record.id)}
                   >
                     <Button size="small" danger>
-                      删除
+                      {t('删除')}
                     </Button>
                   </Popconfirm>
                 )}
@@ -1159,7 +1245,7 @@ function CasesPane({
         open={Boolean(runTarget)}
         onClose={() => setRunTarget(null)}
         caseIds={runTarget?.ids ?? []}
-        title={runTarget?.title ?? '运行 UI 用例'}
+        title={runTarget?.title ?? t('运行 UI 用例')}
         environments={environments}
         onCreated={onOpenRun}
       />
@@ -1174,6 +1260,7 @@ function RunsPane({
   projectId: string;
   onOpenRun: (runId: string) => void;
 }) {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const runsQuery = useQuery({
     queryKey: ['ui-runs', projectId],
@@ -1188,7 +1275,7 @@ function RunsPane({
   const cancelMutation = useMutation({
     mutationFn: (runId: string) => runsApi.cancel(projectId, runId),
     onSuccess: () => {
-      message.success('已取消运行');
+      message.success(t('已取消运行'));
       queryClient.invalidateQueries({ queryKey: ['ui-runs', projectId] });
     },
     onError: (error: Error) => message.error(error.message),
@@ -1196,7 +1283,7 @@ function RunsPane({
   const retryMutation = useMutation({
     mutationFn: (runId: string) => runsApi.retry(projectId, runId),
     onSuccess: (run) => {
-      message.success('已重新创建 UI 运行');
+      message.success(t('已重新创建 UI 运行'));
       queryClient.invalidateQueries({ queryKey: ['ui-runs', projectId] });
       onOpenRun(run.id);
     },
@@ -1209,54 +1296,61 @@ function RunsPane({
       dataSource={runsQuery.data?.items ?? []}
       pagination={false}
       columns={[
-        { title: '运行名称', dataIndex: 'name' },
+        { title: t('运行名称'), dataIndex: 'name' },
         {
-          title: '状态',
+          title: t('状态'),
           dataIndex: 'status',
           width: 110,
           render: (value: string) => (
             <Tag color={RUN_STATUS_META[value]?.color}>
-              {RUN_STATUS_META[value]?.label ?? value}
+              {t(RUN_STATUS_META[value]?.label ?? value)}
             </Tag>
           ),
         },
         {
-          title: '结果',
+          title: t('结果'),
           width: 200,
           render: (_value, record) => {
             const stats = (record.stats ?? {}) as Record<string, number>;
             return (
               <span style={{ fontSize: 12 }}>
-                通过 {stats.passed ?? 0} / 失败 {stats.failed ?? 0} / 错误 {stats.errors ?? 0}
+                {t('通过 {passed} / 失败 {failed} / 错误 {errors}', {
+                  passed: stats.passed ?? 0,
+                  failed: stats.failed ?? 0,
+                  errors: stats.errors ?? 0,
+                })}
                 <br />
-                用例 {stats.total ?? 0} · 耗时 {formatDuration(stats.durationMs)}
+                {t('用例 {total} · 耗时 {duration}', {
+                  total: stats.total ?? 0,
+                  duration: formatDuration(stats.durationMs),
+                })}
               </span>
             );
           },
         },
-        { title: '触发', dataIndex: 'trigger', width: 90 },
+        { title: t('触发'), dataIndex: 'trigger', width: 90 },
         {
-          title: '创建时间',
+          title: t('创建时间'),
           dataIndex: 'createdAt',
           width: 170,
-          render: (value: string) => formatTime(value),
+          render: (value: string) => formatDateTime(value),
         },
         {
-          title: '操作',
+          title: t('操作'),
           width: 220,
           render: (_value, record) => (
             <Space size={4} wrap>
               <Button size="small" type="primary" onClick={() => onOpenRun(record.id)}>
-                查看报告
+                {t('查看报告')}
               </Button>
               {['queued', 'running'].includes(record.status) && (
                 <Button size="small" onClick={() => cancelMutation.mutate(record.id)}>
-                  取消
+                  {t('取消')}
                 </Button>
               )}
               {['failed', 'cancelled'].includes(record.status) && (
                 <Button size="small" onClick={() => retryMutation.mutate(record.id)}>
-                  重试
+                  {t('重试')}
                 </Button>
               )}
             </Space>
@@ -1268,6 +1362,7 @@ function RunsPane({
 }
 
 function ProposalsPane({ projectId }: { projectId: string }) {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<string>('pending');
   const proposalsQuery = useQuery({
@@ -1278,7 +1373,9 @@ function ProposalsPane({ projectId }: { projectId: string }) {
   const acceptMutation = useMutation({
     mutationFn: (proposalId: string) => uiApi.acceptProposal(projectId, proposalId),
     onSuccess: (data) => {
-      message.success(`已应用自愈建议，用例版本更新为 v${data.case.version}`);
+      message.success(
+        t('已应用自愈建议，用例版本更新为 v{version}', { version: data.case.version }),
+      );
       queryClient.invalidateQueries({ queryKey: ['ui-proposals', projectId] });
       queryClient.invalidateQueries({ queryKey: ['ui-cases', projectId] });
       queryClient.invalidateQueries({ queryKey: ['ui-metrics', projectId] });
@@ -1288,7 +1385,7 @@ function ProposalsPane({ projectId }: { projectId: string }) {
   const rejectMutation = useMutation({
     mutationFn: (proposalId: string) => uiApi.rejectProposal(projectId, proposalId),
     onSuccess: () => {
-      message.success('已拒绝该自愈建议');
+      message.success(t('已拒绝该自愈建议'));
       queryClient.invalidateQueries({ queryKey: ['ui-proposals', projectId] });
       queryClient.invalidateQueries({ queryKey: ['ui-metrics', projectId] });
     },
@@ -1297,16 +1394,16 @@ function ProposalsPane({ projectId }: { projectId: string }) {
   return (
     <>
       <Space style={{ marginBottom: 12 }}>
-        <span>状态筛选：</span>
+        <span>{t('状态筛选：')}</span>
         <Select
           value={statusFilter}
           style={{ width: 140 }}
           onChange={setStatusFilter}
           options={[
-            { label: '待确认', value: 'pending' },
-            { label: '已应用', value: 'applied' },
-            { label: '已拒绝', value: 'rejected' },
-            { label: '全部', value: 'all' },
+            { label: t('待确认'), value: 'pending' },
+            { label: t('已应用'), value: 'applied' },
+            { label: t('已拒绝'), value: 'rejected' },
+            { label: t('全部'), value: 'all' },
           ]}
         />
       </Space>
@@ -1318,42 +1415,45 @@ function ProposalsPane({ projectId }: { projectId: string }) {
         scroll={{ x: 1300 }}
         columns={[
           {
-            title: '类型',
+            title: t('类型'),
             dataIndex: 'kind',
             width: 190,
             render: (value: string, record) => (
               <Space direction="vertical" size={2}>
                 <Tag color={PROPOSAL_KIND_META[value]?.color}>
-                  {PROPOSAL_KIND_META[value]?.label ?? value}
+                  {t(PROPOSAL_KIND_META[value]?.label ?? value)}
                 </Tag>
-                {record.autoApplied && <Tag color="blue">策略自动应用</Tag>}
+                {record.autoApplied && <Tag color="blue">{t('策略自动应用')}</Tag>}
               </Space>
             ),
           },
           {
-            title: '用例 / 步骤',
+            title: t('用例 / 步骤'),
             width: 220,
             render: (_value, record) => (
               <div>
-                <div style={{ fontWeight: 600 }}>{record.caseName ?? '(用例已删除)'}</div>
+                <div style={{ fontWeight: 600 }}>{record.caseName ?? t('(用例已删除)')}</div>
                 <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
-                  步骤 {record.stepIndex + 1} · {stepActionLabel(record.stepAction)}
+                  {t('步骤 {index} · {action}', {
+                    index: record.stepIndex + 1,
+                    action: t(stepActionLabel(record.stepAction)),
+                  })}
                 </div>
               </div>
             ),
           },
           {
-            title: '建议内容',
+            title: t('建议内容'),
             render: (_value, record) => {
               const proposed = record.proposedChange ?? {};
               if (record.kind === 'locator') {
                 return (
                   <div style={{ fontSize: 12 }}>
                     <code style={{ color: 'var(--tm-text-tertiary)' }}>
-                      {locatorLabel(record.oldLocator)}
+                      {locatorLabel(record.oldLocator, t)}
                     </code>
                     <br />→{' '}
-                    <code style={{ color: '#1677ff' }}>{locatorLabel(record.newLocator)}</code>
+                    <code style={{ color: '#1677ff' }}>{locatorLabel(record.newLocator, t)}</code>
                     <div style={{ color: 'var(--tm-text-secondary)', marginTop: 4 }}>
                       {record.rationale}
                     </div>
@@ -1365,12 +1465,14 @@ function ProposalsPane({ projectId }: { projectId: string }) {
                   <div style={{ fontSize: 12 }}>
                     {typeof proposed.previous === 'string' && (
                       <div>
-                        原期望：<code>{proposed.previous}</code>
+                        {t('原期望：')}
+                        <code>{proposed.previous}</code>
                       </div>
                     )}
                     {typeof proposed.expected === 'string' && (
                       <div>
-                        建议期望：<code style={{ color: '#1677ff' }}>{proposed.expected}</code>
+                        {t('建议期望：')}
+                        <code style={{ color: '#1677ff' }}>{proposed.expected}</code>
                       </div>
                     )}
                     <div style={{ color: 'var(--tm-text-secondary)', marginTop: 4 }}>
@@ -1383,45 +1485,49 @@ function ProposalsPane({ projectId }: { projectId: string }) {
             },
           },
           {
-            title: '层级 / 置信度',
+            title: t('层级 / 置信度'),
             width: 150,
             render: (_value, record) => (
               <Space direction="vertical" size={2}>
-                <Tag color={layerColor(record.layer)}>{layerLabel(record.layer)}</Tag>
-                <span style={{ fontSize: 12 }}>置信度 {record.confidence.toFixed(2)}</span>
-                {record.verified && <Tag color="green">已验证</Tag>}
+                <Tag color={layerColor(record.layer)}>{t(layerLabel(record.layer))}</Tag>
+                <span style={{ fontSize: 12 }}>
+                  {t('置信度 {confidence}', { confidence: record.confidence.toFixed(2) })}
+                </span>
+                {record.verified && <Tag color="green">{t('已验证')}</Tag>}
               </Space>
             ),
           },
           {
-            title: '状态',
+            title: t('状态'),
             dataIndex: 'status',
             width: 100,
             render: (value: string) => (
               <Tag color={PROPOSAL_STATUS_META[value]?.color}>
-                {PROPOSAL_STATUS_META[value]?.label ?? value}
+                {t(PROPOSAL_STATUS_META[value]?.label ?? value)}
               </Tag>
             ),
           },
           {
-            title: '创建时间',
+            title: t('创建时间'),
             dataIndex: 'createdAt',
             width: 170,
-            render: (value: string) => formatTime(value),
+            render: (value: string) => formatDateTime(value),
           },
           {
-            title: '操作',
+            title: t('操作'),
             width: 200,
             fixed: 'right',
             render: (_value, record) => {
               if (record.status !== 'pending') {
                 return (
                   <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
-                    {record.reviewedAt ? `处理于 ${formatTime(record.reviewedAt)}` : '-'}
+                    {record.reviewedAt
+                      ? t('处理于 {time}', { time: formatDateTime(record.reviewedAt) })
+                      : '-'}
                     {record.reviewNote && (
                       <>
                         <br />
-                        备注：{record.reviewNote}
+                        {t('备注：{note}', { note: record.reviewNote })}
                       </>
                     )}
                   </span>
@@ -1434,28 +1540,28 @@ function ProposalsPane({ projectId }: { projectId: string }) {
                     <Popconfirm
                       title={
                         record.kind === 'assertion'
-                          ? '确认按建议修改用例断言期望值？'
-                          : '确认应用该定位器修复建议？'
+                          ? t('确认按建议修改用例断言期望值？')
+                          : t('确认应用该定位器修复建议？')
                       }
                       onConfirm={() => acceptMutation.mutate(record.id)}
                     >
                       <Button size="small" type="primary" loading={acceptMutation.isPending}>
-                        接受
+                        {t('接受')}
                       </Button>
                     </Popconfirm>
                   ) : (
-                    <Tooltip title="步骤变更需在用例编辑器中人工修改">
+                    <Tooltip title={t('步骤变更需在用例编辑器中人工修改')}>
                       <Button size="small" disabled>
-                        接受
+                        {t('接受')}
                       </Button>
                     </Tooltip>
                   )}
                   <Popconfirm
-                    title="确认拒绝该自愈建议？"
+                    title={t('确认拒绝该自愈建议？')}
                     onConfirm={() => rejectMutation.mutate(record.id)}
                   >
                     <Button size="small" danger loading={rejectMutation.isPending}>
-                      拒绝
+                      {t('拒绝')}
                     </Button>
                   </Popconfirm>
                 </Space>
@@ -1469,6 +1575,7 @@ function ProposalsPane({ projectId }: { projectId: string }) {
 }
 
 function HealEventsPane({ projectId, cases }: { projectId: string; cases: UiCaseItem[] }) {
+  const { t } = useI18n();
   const eventsQuery = useQuery({
     queryKey: ['ui-heal-events', projectId],
     queryFn: () => uiApi.listHealEvents(projectId, { limit: 100 }),
@@ -1489,13 +1596,13 @@ function HealEventsPane({ projectId, cases }: { projectId: string; cases: UiCase
         scroll={{ x: 1300 }}
         columns={[
           {
-            title: '时间',
+            title: t('时间'),
             dataIndex: 'createdAt',
             width: 165,
-            render: (value: string) => formatTime(value),
+            render: (value: string) => formatDateTime(value),
           },
           {
-            title: '用例 / 步骤',
+            title: t('用例 / 步骤'),
             width: 220,
             render: (_value, record) => (
               <div>
@@ -1503,38 +1610,41 @@ function HealEventsPane({ projectId, cases }: { projectId: string; cases: UiCase
                   {record.caseId ? (caseNameById.get(record.caseId) ?? record.caseId) : '-'}
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
-                  步骤 {record.stepIndex + 1} · {stepActionLabel(record.stepAction)}
+                  {t('步骤 {index} · {action}', {
+                    index: record.stepIndex + 1,
+                    action: t(stepActionLabel(record.stepAction)),
+                  })}
                 </div>
               </div>
             ),
           },
           {
-            title: '层级',
+            title: t('层级'),
             dataIndex: 'layer',
             width: 130,
-            render: (value: number) => <Tag color={layerColor(value)}>{layerLabel(value)}</Tag>,
+            render: (value: number) => <Tag color={layerColor(value)}>{t(layerLabel(value))}</Tag>,
           },
           {
-            title: '状态',
+            title: t('状态'),
             dataIndex: 'status',
             width: 100,
             render: (value: string) => (
               <Tag color={HEAL_STATUS_META[value]?.color}>
-                {HEAL_STATUS_META[value]?.label ?? value}
+                {t(HEAL_STATUS_META[value]?.label ?? value)}
               </Tag>
             ),
           },
           {
-            title: '定位器变更',
+            title: t('定位器变更'),
             render: (_value, record) => (
               <div style={{ fontSize: 12 }}>
                 {record.newLocator ? (
                   <>
                     <code style={{ color: 'var(--tm-text-tertiary)' }}>
-                      {locatorLabel(record.oldLocator)}
+                      {locatorLabel(record.oldLocator, t)}
                     </code>
                     <br />→{' '}
-                    <code style={{ color: '#1677ff' }}>{locatorLabel(record.newLocator)}</code>
+                    <code style={{ color: '#1677ff' }}>{locatorLabel(record.newLocator, t)}</code>
                   </>
                 ) : (
                   <span>{record.reason}</span>
@@ -1548,12 +1658,12 @@ function HealEventsPane({ projectId, cases }: { projectId: string; cases: UiCase
             ),
           },
           {
-            title: '验证',
+            title: t('验证'),
             width: 190,
             render: (_value, record) => <VerificationTags record={record} />,
           },
           {
-            title: '置信度 / 耗时',
+            title: t('置信度 / 耗时'),
             width: 120,
             render: (_value, record) => (
               <span style={{ fontSize: 12 }}>
@@ -1564,12 +1674,12 @@ function HealEventsPane({ projectId, cases }: { projectId: string; cases: UiCase
             ),
           },
           {
-            title: '证据',
+            title: t('证据'),
             width: 100,
             render: (_value, record) =>
               record.screenshotKey ? (
                 <Button size="small" onClick={() => setEvidenceKey(record.screenshotKey)}>
-                  查看截图
+                  {t('查看截图')}
                 </Button>
               ) : (
                 '-'
@@ -1578,7 +1688,7 @@ function HealEventsPane({ projectId, cases }: { projectId: string; cases: UiCase
         ]}
       />
       <Modal
-        title="自愈证据截图"
+        title={t('自愈证据截图')}
         open={Boolean(evidenceKey)}
         footer={null}
         width={760}
@@ -1592,6 +1702,7 @@ function HealEventsPane({ projectId, cases }: { projectId: string; cases: UiCase
 }
 
 export function UiTab({ projectId, role }: { projectId: string; role: string }) {
+  const { t } = useI18n();
   const [activeKey, setActiveKey] = useState('cases');
   const [platform, setPlatform] = useState<UiPlatformView>('web');
   const [drawerRunId, setDrawerRunId] = useState<string | null>(null);
@@ -1612,18 +1723,22 @@ export function UiTab({ projectId, role }: { projectId: string; role: string }) 
   return (
     <div>
       <Space wrap style={{ marginBottom: 12 }} align="center">
-        <span style={{ fontWeight: 600 }}>运行平台：</span>
+        <span style={{ fontWeight: 600 }}>{t('运行平台：')}</span>
         <Segmented
           value={platform}
           onChange={(value) => setPlatform(value as UiPlatformView)}
-          options={PLATFORM_OPTIONS}
+          options={PLATFORM_OPTIONS.map((item) => ({ ...item, label: t(item.label) }))}
         />
         <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
           {platform === 'web'
-            ? 'Playwright Chromium 执行，支持截图/录屏/Trace 与三层自愈'
+            ? t('Playwright Chromium 执行，支持截图/录屏/Trace 与三层自愈')
             : platform === 'electron'
-              ? 'Playwright Electron 执行（需在 Worker 主机安装 Electron 与应用），支持多窗口、截图/录屏/Trace 与三层自愈'
-              : '通过独立 Windows Agent（FlaUI/UIA3）执行 Windows 原生应用，支持控件树快照脱敏、多窗口与三层自愈'}
+              ? t(
+                  'Playwright Electron 执行（需在 Worker 主机安装 Electron 与应用），支持多窗口、截图/录屏/Trace 与三层自愈',
+                )
+              : t(
+                  '通过独立 Windows Agent（FlaUI/UIA3）执行 Windows 原生应用，支持控件树快照脱敏、多窗口与三层自愈',
+                )}
         </span>
       </Space>
       <MetricsCards metrics={metricsQuery.data} />
@@ -1633,7 +1748,7 @@ export function UiTab({ projectId, role }: { projectId: string; role: string }) 
         items={[
           {
             key: 'cases',
-            label: 'UI 用例',
+            label: t('UI 用例'),
             children: (
               <CasesPane
                 projectId={projectId}
@@ -1648,19 +1763,19 @@ export function UiTab({ projectId, role }: { projectId: string; role: string }) 
           },
           {
             key: 'runs',
-            label: 'UI 运行记录',
+            label: t('UI 运行记录'),
             children: (
               <RunsPane projectId={projectId} onOpenRun={(runId) => setDrawerRunId(runId)} />
             ),
           },
           {
             key: 'proposals',
-            label: '自愈建议',
+            label: t('自愈建议'),
             children: <ProposalsPane projectId={projectId} />,
           },
           {
             key: 'events',
-            label: '自愈记录',
+            label: t('自愈记录'),
             children: <HealEventsPane projectId={projectId} cases={cases} />,
           },
         ]}

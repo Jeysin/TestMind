@@ -4,6 +4,7 @@ import { history } from '@umijs/max';
 import { Alert, Button, Form, Input, message, Typography } from 'antd';
 import { useEffect } from 'react';
 import { AuthShell } from '@/components/AuthShell';
+import { getLocale, syncUserLocale, translate, useI18n } from '@/i18n';
 import { authApi } from '@/services/api';
 import { setSession } from '@/services/http';
 import styles from '../auth.module.css';
@@ -15,6 +16,7 @@ interface SetupForm {
 }
 
 export default function SetupPage() {
+  const { t } = useI18n();
   const statusQuery = useQuery({
     queryKey: ['auth', 'setup-status'],
     queryFn: authApi.setupStatus,
@@ -30,7 +32,8 @@ export default function SetupPage() {
     mutationFn: authApi.setup,
     onSuccess: (session) => {
       setSession(session);
-      message.success('初始化完成，已登录为管理员');
+      syncUserLocale(session.user.locale);
+      message.success(translate(getLocale(), '初始化完成，已登录为管理员'));
       history.replace('/workbench');
     },
     onError: (error: Error) => {
@@ -43,23 +46,24 @@ export default function SetupPage() {
       <div className={styles.formHead}>
         <span className={styles.formBadge}>FIRST RUN · SETUP</span>
         <Typography.Title level={3} className={styles.formTitle}>
-          初始化管理员账号
+          {t('初始化管理员账号')}
         </Typography.Title>
         <Typography.Paragraph className={styles.formSubtitle}>
-          创建实例的首个管理员，开始搭建团队的测试资产。
+          {t('创建实例的首个管理员，开始搭建团队的测试资产。')}
         </Typography.Paragraph>
       </div>
       <div className={styles.setupIntro}>
-        创建管理员后：创建项目 → 接入 OpenAPI 或 Git 仓库 → 生成测试计划与用例 → 运行套件 →
-        查看测试报告。
+        {t(
+          '创建管理员后：创建项目 → 接入 OpenAPI 或 Git 仓库 → 生成测试计划与用例 → 运行套件 → 查看测试报告。',
+        )}
       </div>
       {statusQuery.data && !statusQuery.data.setupRequired ? (
         <Alert
           type="info"
-          message="系统已完成初始化"
+          message={t('系统已完成初始化')}
           action={
             <Button size="small" onClick={() => history.replace('/login')}>
-              去登录
+              {t('去登录')}
             </Button>
           }
         />
@@ -69,20 +73,24 @@ export default function SetupPage() {
           onFinish={(values) => setupMutation.mutate(values)}
           requiredMark={false}
         >
-          <Form.Item label="姓名" name="name" rules={[{ required: true, message: '请输入姓名' }]}>
+          <Form.Item
+            label={t('姓名')}
+            name="name"
+            rules={[{ required: true, message: t('请输入姓名') }]}
+          >
             <Input
               size="large"
               prefix={<UserOutlined />}
-              placeholder="例如：张三"
+              placeholder={t('例如：张三')}
               autoComplete="name"
             />
           </Form.Item>
           <Form.Item
-            label="邮箱"
+            label={t('邮箱')}
             name="email"
             rules={[
-              { required: true, message: '请输入邮箱' },
-              { type: 'email', message: '邮箱格式不正确' },
+              { required: true, message: t('请输入邮箱') },
+              { type: 'email', message: t('邮箱格式不正确') },
             ]}
           >
             <Input
@@ -93,22 +101,22 @@ export default function SetupPage() {
             />
           </Form.Item>
           <Form.Item
-            label="密码"
+            label={t('密码')}
             name="password"
             rules={[
-              { required: true, message: '请输入密码' },
-              { min: 8, message: '密码至少 8 位' },
+              { required: true, message: t('请输入密码') },
+              { min: 8, message: t('密码至少 8 位') },
             ]}
           >
             <Input.Password
               size="large"
               prefix={<LockOutlined />}
-              placeholder="至少 8 位"
+              placeholder={t('至少 8 位')}
               autoComplete="new-password"
             />
           </Form.Item>
           <Button type="primary" htmlType="submit" block loading={setupMutation.isPending}>
-            创建管理员并登录
+            {t('创建管理员并登录')}
           </Button>
         </Form>
       )}

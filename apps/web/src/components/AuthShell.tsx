@@ -7,6 +7,7 @@ import {
 } from '@ant-design/icons';
 import { Tooltip } from 'antd';
 import type { ReactNode } from 'react';
+import { useI18n } from '@/i18n';
 import { isDarkMode, useThemeMode } from '@/theme';
 import styles from '../pages/auth.module.css';
 import { BrandLockup } from './BrandLogo';
@@ -30,6 +31,7 @@ const FEATURES = [
 ];
 
 export function AuthShell({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
   const { mode, toggle } = useThemeMode();
   const dark = isDarkMode(mode);
 
@@ -45,13 +47,14 @@ export function AuthShell({ children }: { children: ReactNode }) {
               AI-NATIVE TEST ASSET PLATFORM
             </span>
             <h1 className={styles.headline}>
-              让测试资产
+              {t('让测试资产')}
               <br />
-              <span className={styles.headlineAccent}>随代码一起进化</span>
+              <span className={styles.headlineAccent}>{t('随代码一起进化')}</span>
             </h1>
             <p className={styles.lead}>
-              接入 OpenAPI 与 Git 仓库，沉淀可演进的接口模型；AI
-              生成测试计划、用例与性能场景，一次编排、全链路执行、结果回流自愈。
+              {t(
+                '接入 OpenAPI 与 Git 仓库，沉淀可演进的接口模型；AI 生成测试计划、用例与性能场景，一次编排、全链路执行、结果回流自愈。',
+              )}
             </p>
 
             <ul className={styles.features}>
@@ -59,8 +62,8 @@ export function AuthShell({ children }: { children: ReactNode }) {
                 <li key={feature.title} className={styles.feature}>
                   <span className={styles.featureIcon}>{feature.icon}</span>
                   <span className={styles.featureText}>
-                    <span className={styles.featureTitle}>{feature.title}</span>
-                    <span className={styles.featureDesc}>{feature.desc}</span>
+                    <span className={styles.featureTitle}>{t(feature.title)}</span>
+                    <span className={styles.featureDesc}>{t(feature.desc)}</span>
                   </span>
                 </li>
               ))}
@@ -84,11 +87,11 @@ export function AuthShell({ children }: { children: ReactNode }) {
 
       <main className={styles.panel}>
         <div className={styles.panelTop}>
-          <Tooltip title={dark ? '切换到浅色模式' : '切换到深色模式'}>
+          <Tooltip title={dark ? t('切换到浅色模式') : t('切换到深色模式')}>
             <button
               type="button"
               className={styles.themeBtn}
-              aria-label="切换主题"
+              aria-label={t('切换主题')}
               onClick={toggle}
             >
               {dark ? <SunOutlined /> : <MoonOutlined />}
@@ -97,7 +100,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
         </div>
         <div className={styles.panelBody}>
           <div className={styles.formCard}>{children}</div>
-          <div className={styles.panelFoot}>TestMind · 开源 AI 原生测试资产平台</div>
+          <div className={styles.panelFoot}>{t('TestMind · 开源 AI 原生测试资产平台')}</div>
         </div>
       </main>
     </div>

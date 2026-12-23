@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input, Modal, message, Popconfirm, Space, Table, Tag } from 'antd';
 import { useState } from 'react';
+import { useI18n } from '@/i18n';
 import { dataSetsApi, type TestDataSet } from '@/services/api';
 import { AiGenerateButton } from './AiGenerateButton';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
@@ -12,6 +13,7 @@ interface DataSetFormValues {
 }
 
 export function DataSetsTab({ projectId, role }: { projectId: string; role: string }) {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const canEdit = role === 'owner' || role === 'admin' || role === 'member';
   const [editing, setEditing] = useState<TestDataSet | null>(null);
@@ -46,7 +48,7 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
         }
         rows = parsed as Array<Record<string, unknown>>;
       } catch {
-        throw new Error('数据集内容必须是 JSON 对象数组，例如 [{"statusFilter":"open"}]');
+        throw new Error(t('数据集内容必须是 JSON 对象数组，例如 [{"statusFilter":"open"}]'));
       }
       const body = { name: values.name, description: values.description ?? '', rows };
       return editing
@@ -54,7 +56,7 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
         : dataSetsApi.create(projectId, body);
     },
     onSuccess: () => {
-      message.success(editing ? '数据集已更新' : '数据集已创建');
+      message.success(editing ? t('数据集已更新') : t('数据集已创建'));
       setModalOpen(false);
       setEditing(null);
       refresh();
@@ -65,7 +67,7 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
   const deleteMutation = useMutation({
     mutationFn: (dataSetId: string) => dataSetsApi.remove(projectId, dataSetId),
     onSuccess: () => {
-      message.success('数据集已删除');
+      message.success(t('数据集已删除'));
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
@@ -91,22 +93,29 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
     <div>
       <Space style={{ marginBottom: 16 }} wrap>
         <Button type="primary" disabled={!canEdit} onClick={openCreate}>
-          新建数据集
+          {t('新建数据集')}
         </Button>
         <AiGenerateButton
-          label="AI 生成测试数据"
-          title="AI 生成测试数据"
-          description="AI 将结合接口参数与现有用例生成可复用的测试数据集；你可以补充需要覆盖的字段或业务场景。"
+          projectId={projectId}
+          label={t('AI 生成测试数据')}
+          title={t('AI 生成测试数据')}
+          description={t(
+            'AI 将结合接口参数与现有用例生成可复用的测试数据集；你可以补充需要覆盖的字段或业务场景。',
+          )}
           disabled={!canEdit || hasActiveTask}
           loading={createTask.isPending}
-          onGenerate={(prompt) =>
-            createTask.mutate({ type: 'test_data_sets', ...(prompt ? { prompt } : {}) })
+          onGenerate={(prompt, locale) =>
+            createTask.mutate({
+              type: 'test_data_sets',
+              ...(prompt ? { prompt } : {}),
+              ...(locale ? { locale } : {}),
+            })
           }
         />
         <span style={{ color: 'var(--tm-text-tertiary)' }}>
-          数据集行中的字段可在用例请求中通过 {'{{字段名}}'} 引用，每行迭代执行一次
+          {t('数据集行中的字段可在用例请求中通过 {{字段名}} 引用，每行迭代执行一次')}
         </span>
-        {hasActiveTask && <Tag color="processing">生成中...</Tag>}
+        {hasActiveTask && <Tag color="processing">{t('生成中...')}</Tag>}
       </Space>
 
       <Table<TestDataSet>
@@ -115,15 +124,17 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
         dataSource={dataSetsQuery.data?.items ?? []}
         pagination={false}
         columns={[
-          { title: '名称', dataIndex: 'name' },
-          { title: '描述', dataIndex: 'description', ellipsis: true },
+          { title: t('名称'), dataIndex: 'name' },
+          { title: t('描述'), dataIndex: 'description', ellipsis: true },
           {
-            title: '数据行数',
+            title: t('数据行数'),
             width: 100,
-            render: (_, record) => <Tag>{record.rows?.length ?? 0} 行</Tag>,
+            render: (_, record) => (
+              <Tag>{t('{count} 行', { count: record.rows?.length ?? 0 })}</Tag>
+            ),
           },
           {
-            title: '字段',
+            title: t('字段'),
             render: (_, record) => {
               const keys = new Set<string>();
               for (const row of record.rows ?? []) {
@@ -138,12 +149,12 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
                   ))}
                 </Space>
               ) : (
-                <span style={{ color: 'var(--tm-text-tertiary)' }}>无字段</span>
+                <span style={{ color: 'var(--tm-text-tertiary)' }}>{t('无字段')}</span>
               );
             },
           },
           {
-            title: '操作',
+            title: t('操作'),
             width: 150,
             render: (_, record) => (
               <Space size={0}>
@@ -153,15 +164,15 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
                   disabled={!canEdit}
                   onClick={() => openEdit(record)}
                 >
-                  编辑
+                  {t('编辑')}
                 </Button>
                 {canEdit && (
                   <Popconfirm
-                    title="确定删除该数据集？"
+                    title={t('确定删除该数据集？')}
                     onConfirm={() => deleteMutation.mutate(record.id)}
                   >
                     <Button type="link" danger size="small">
-                      删除
+                      {t('删除')}
                     </Button>
                   </Popconfirm>
                 )}
@@ -172,7 +183,7 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
       />
 
       <Modal
-        title={editing ? '编辑数据集' : '新建数据集'}
+        title={editing ? t('编辑数据集') : t('新建数据集')}
         open={modalOpen}
         onCancel={() => setModalOpen(false)}
         onOk={() => form.submit()}
@@ -187,19 +198,19 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
           onFinish={(values) => saveMutation.mutate(values)}
         >
           <Form.Item
-            label="名称"
+            label={t('名称')}
             name="name"
-            rules={[{ required: true, message: '请输入数据集名称' }]}
+            rules={[{ required: true, message: t('请输入数据集名称') }]}
           >
             <Input maxLength={200} />
           </Form.Item>
-          <Form.Item label="描述" name="description">
+          <Form.Item label={t('描述')} name="description">
             <Input.TextArea rows={2} />
           </Form.Item>
           <Form.Item
-            label="数据行（JSON 对象数组）"
+            label={t('数据行（JSON 对象数组）')}
             name="rowsText"
-            rules={[{ required: true, message: '请输入数据行' }]}
+            rules={[{ required: true, message: t('请输入数据行') }]}
           >
             <Input.TextArea rows={10} />
           </Form.Item>

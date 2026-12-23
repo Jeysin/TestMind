@@ -1,0 +1,76 @@
+export const enAuth: Record<string, string> = {
+  // login
+  登录成功: 'Signed in successfully',
+  '登录 TestMind': 'Sign in to TestMind',
+  '登录你的测试资产平台，让每一次代码变更都有测试兜底。':
+    'Sign in to your test asset platform so every code change is backed by tests.',
+  系统尚未初始化: 'System not initialized',
+  '请先创建第一个管理员账号。': 'Please create the first admin account first.',
+  去初始化: 'Set up now',
+  请输入邮箱: 'Please enter your email',
+  邮箱格式不正确: 'Invalid email format',
+  请输入密码: 'Please enter your password',
+  登录: 'Sign in',
+  '开源 AI 原生测试资产平台 · 接口 / 性能 / UI 全链路质量工程':
+    'Open-source AI-native test asset platform · Full-stack quality engineering for API / performance / UI',
+
+  // setup
+  '初始化完成，已登录为管理员': 'Setup complete. Signed in as admin',
+  初始化管理员账号: 'Set up admin account',
+  '创建实例的首个管理员，开始搭建团队的测试资产。':
+    "Create the instance's first admin and start building your team's test assets.",
+  '创建管理员后：创建项目 → 接入 OpenAPI 或 Git 仓库 → 生成测试计划与用例 → 运行套件 → 查看测试报告。':
+    'After creating the admin: create a project → connect OpenAPI or a Git repository → generate test plans and cases → run suites → view test reports.',
+  系统已完成初始化: 'System already initialized',
+  去登录: 'Go to sign in',
+  请输入姓名: 'Please enter your name',
+  '例如：张三': 'e.g. John Doe',
+  '密码至少 8 位': 'Password must be at least 8 characters',
+  '至少 8 位': 'At least 8 characters',
+  创建管理员并登录: 'Create admin and sign in',
+
+  // share-runs
+  断言: 'Assertion',
+  结果: 'Result',
+  通过: 'Passed',
+  预期: 'Expected',
+  实际: 'Actual',
+  说明: 'Message',
+  请求快照: 'Request snapshot',
+  响应快照: 'Response snapshot',
+  分享链接无效或已撤销: 'Share link is invalid or revoked',
+  只读分享报告: 'Read-only shared report',
+  'TestMind 运行报告': 'TestMind run report',
+  '{name} · 生成于 {time}': '{name} · Generated at {time}',
+  通过率: 'Pass rate',
+  '通过 / 失败 / 错误': 'Passed / Failed / Errors',
+  总耗时: 'Total duration',
+  '用例 / 迭代': 'Cases / Iterations',
+  '{cases} 条 / {iterations} 轮': '{cases} cases / {iterations} iterations',
+  接口覆盖率: 'Endpoint coverage',
+  套件: 'Suite',
+  开始时间: 'Started at',
+  失败原因汇总: 'Failure summary',
+  '关联缺陷（共 {total} · 未关闭 {open} · 已关闭 {closed}）':
+    'Linked defects ({total} total · {open} open · {closed} closed)',
+  编号: 'ID',
+  严重级别: 'Severity',
+  '执行结果（{count}）': 'Execution results ({count})',
+  用例: 'Case',
+  '{type} 断言失败': '{type} assertion failed',
+  耗时: 'Duration',
+  失败原因: 'Failure reason',
+
+  // defect status / severity labels used in shared report
+  处理中: 'In progress',
+  已修复: 'Fixed',
+  已验证: 'Verified',
+  已关闭: 'Closed',
+  已拒绝: 'Rejected',
+  已重新打开: 'Reopened',
+  阻断: 'Blocker',
+  严重: 'Critical',
+  主要: 'Major',
+  次要: 'Minor',
+  轻微: 'Trivial',
+};

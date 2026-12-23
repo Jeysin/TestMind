@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { type UserSummary, uuidv7 } from '@testmind/shared';
+import { normalizeLocale, type SupportedLocale, type UserSummary, uuidv7 } from '@testmind/shared';
 import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import { notFound, validationError } from '../../common/errors';
 import { normalizeGitBranch, normalizeGitRepoUrl } from '../../common/git-url';
+import { loadConfig } from '../../config';
 import { DbService } from '../../db/db.service';
 import {
   apiEndpoints,
@@ -56,7 +57,31 @@ function emptySyncInfo(): ProjectSyncInfo {
 
 @Injectable()
 export class ProjectsService {
+  private readonly defaultLocale = loadConfig().defaultLocale;
+
   constructor(private readonly db: DbService) {}
+
+  /** Effective content language: project setting, otherwise instance default. */
+  resolveContentLocale(projectContentLocale: string | null | undefined): SupportedLocale {
+    return normalizeLocale(projectContentLocale) ?? this.defaultLocale;
+  }
+
+  /** Resolves the effective content language for AI generation in a project. */
+  async getEffectiveContentLocale(projectId: string): Promise<SupportedLocale> {
+    const [row] = await this.db.db
+      .select({ contentLocale: projects.contentLocale })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1);
+    return this.resolveContentLocale(row?.contentLocale);
+  }
+
+  private withLocale<T extends { contentLocale?: string | null }>(project: T) {
+    return {
+      ...project,
+      effectiveContentLocale: this.resolveContentLocale(project.contentLocale),
+    };
+  }
 
   /**
    * Derives a project's sync status from repository linkage and change-sync events so users can
@@ -205,6 +230,7 @@ export class ProjectsService {
           gitSyncError: projects.gitSyncError,
           gitSyncAt: projects.gitSyncAt,
           modelConfigId: projects.modelConfigId,
+          contentLocale: projects.contentLocale,
           createdBy: projects.createdBy,
           createdAt: projects.createdAt,
           updatedAt: projects.updatedAt,
@@ -222,7 +248,7 @@ export class ProjectsService {
     return {
       items: rows.map((row) => {
         const sync = syncMap.get(row.id) ?? emptySyncInfo();
-        return { ...row, syncStatus: sync.status, sync };
+        return this.withLocale({ ...row, syncStatus: sync.status, sync });
       }),
       total,
     };
@@ -247,6 +273,7 @@ export class ProjectsService {
       repoUrl?: string;
       repoBranch?: string;
       modelConfigId?: string | null;
+      contentLocale?: SupportedLocale | null;
     },
   ) {
     if (input.modelConfigId) {
@@ -264,6 +291,7 @@ export class ProjectsService {
         repoUrl,
         repoBranch,
         modelConfigId: input.modelConfigId ?? null,
+        contentLocale: input.contentLocale ?? null,
         createdBy: user.id,
       })
       .returning();
@@ -275,7 +303,7 @@ export class ProjectsService {
     });
     const syncMap = await this.computeSyncForProjects([project]);
     const sync = syncMap.get(projectId) ?? emptySyncInfo();
-    return { ...project, role: 'owner' as const, syncStatus: sync.status, sync };
+    return this.withLocale({ ...project, role: 'owner' as const, syncStatus: sync.status, sync });
   }
 
   async getById(projectId: string) {
@@ -288,6 +316,10 @@ export class ProjectsService {
       throw notFound('Project not found');
     }
     return project;
+  }
+
+  async getDetail(projectId: string) {
+    return this.withLocale(await this.getById(projectId));
   }
 
   private async modelConfigView(modelConfigId: string | null) {
@@ -468,7 +500,7 @@ export class ProjectsService {
     const defaultModelConfig = defaultModelRows[0] ?? null;
 
     return {
-      project: { ...project, syncStatus: sync.status },
+      project: this.withLocale({ ...project, syncStatus: sync.status }),
       sync,
       counts: {
         members: Number(membersRows[0]?.value ?? 0),
@@ -508,6 +540,7 @@ export class ProjectsService {
       repoUrl?: string;
       repoBranch?: string;
       modelConfigId?: string | null;
+      contentLocale?: SupportedLocale | null;
     },
   ) {
     const existing = await this.getById(projectId);
@@ -535,12 +568,13 @@ export class ProjectsService {
         ...(repoBranch !== undefined ? { repoBranch } : {}),
         ...(repoChanged ? { gitSyncStatus: 'never', gitSyncError: '', gitSyncAt: null } : {}),
         ...(input.modelConfigId !== undefined ? { modelConfigId: input.modelConfigId } : {}),
+        ...(input.contentLocale !== undefined ? { contentLocale: input.contentLocale } : {}),
         updatedAt: new Date(),
       })
       .where(eq(projects.id, projectId))
       .returning();
     const syncMap = await this.computeSyncForProjects([updated]);
     const sync = syncMap.get(projectId) ?? emptySyncInfo();
-    return { ...updated, syncStatus: sync.status, sync };
+    return this.withLocale({ ...updated, syncStatus: sync.status, sync });
   }
 }

@@ -15,6 +15,7 @@ import {
   Tag,
 } from 'antd';
 import { useState } from 'react';
+import { formatDateTime, useI18n } from '@/i18n';
 import { type InstanceUser, usersApi } from '@/services/api';
 import { getStoredUser } from '@/services/http';
 
@@ -26,6 +27,7 @@ interface UserFormValues {
 }
 
 export default function MembersPage() {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const currentUser = getStoredUser();
   const isAdmin = currentUser?.role === 'admin';
@@ -41,7 +43,7 @@ export default function MembersPage() {
   const createMutation = useMutation({
     mutationFn: (values: UserFormValues) => usersApi.create(values),
     onSuccess: () => {
-      message.success('用户已创建，可使用该账号登录');
+      message.success(t('用户已创建，可使用该账号登录'));
       setModalOpen(false);
       form.resetFields();
       queryClient.invalidateQueries({ queryKey: ['instance-users'] });
@@ -51,12 +53,12 @@ export default function MembersPage() {
 
   return (
     <PageContainer
-      title="成员管理"
-      subTitle="管理实例账号；项目内角色与成员请在项目概览中添加"
+      title={t('成员管理')}
+      subTitle={t('管理实例账号；项目内角色与成员请在项目概览中添加')}
       extra={
         isAdmin ? (
           <Button type="primary" onClick={() => setModalOpen(true)}>
-            新建用户
+            {t('新建用户')}
           </Button>
         ) : null
       }
@@ -66,54 +68,54 @@ export default function MembersPage() {
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message="仅实例管理员可查看和管理全部成员"
-          description="你可以在「项目管理」中进入自己参与的项目，在项目概览中管理项目成员。"
+          message={t('仅实例管理员可查看和管理全部成员')}
+          description={t('你可以在「项目管理」中进入自己参与的项目，在项目概览中管理项目成员。')}
         />
       )}
       {currentUser && (
-        <Card size="small" title="当前账号" style={{ marginBottom: 16 }}>
+        <Card size="small" title={t('当前账号')} style={{ marginBottom: 16 }}>
           <Descriptions size="small" column={3}>
-            <Descriptions.Item label="姓名">{currentUser.name}</Descriptions.Item>
-            <Descriptions.Item label="邮箱">{currentUser.email}</Descriptions.Item>
-            <Descriptions.Item label="实例角色">
+            <Descriptions.Item label={t('姓名')}>{currentUser.name}</Descriptions.Item>
+            <Descriptions.Item label={t('邮箱')}>{currentUser.email}</Descriptions.Item>
+            <Descriptions.Item label={t('实例角色')}>
               <Tag color={currentUser.role === 'admin' ? 'gold' : 'default'}>
-                {currentUser.role === 'admin' ? '实例管理员' : '普通用户'}
+                {currentUser.role === 'admin' ? t('实例管理员') : t('普通用户')}
               </Tag>
             </Descriptions.Item>
           </Descriptions>
         </Card>
       )}
       {isAdmin && (
-        <Card title="实例用户">
+        <Card title={t('实例用户')}>
           <Table<InstanceUser>
             rowKey="id"
             loading={usersQuery.isLoading}
             dataSource={usersQuery.data?.items ?? []}
             pagination={false}
             columns={[
-              { title: '姓名', dataIndex: 'name' },
-              { title: '邮箱', dataIndex: 'email' },
+              { title: t('姓名'), dataIndex: 'name' },
+              { title: t('邮箱'), dataIndex: 'email' },
               {
-                title: '实例角色',
+                title: t('实例角色'),
                 dataIndex: 'role',
                 width: 130,
                 render: (value: string) => (
                   <Tag color={value === 'admin' ? 'gold' : 'default'}>
-                    {value === 'admin' ? '实例管理员' : '普通用户'}
+                    {value === 'admin' ? t('实例管理员') : t('普通用户')}
                   </Tag>
                 ),
               },
               {
-                title: '参与项目数',
+                title: t('参与项目数'),
                 dataIndex: 'projectCount',
                 width: 120,
                 render: (value?: number) => value ?? 0,
               },
               {
-                title: '创建时间',
+                title: t('创建时间'),
                 dataIndex: 'createdAt',
                 width: 190,
-                render: (value: string) => new Date(value).toLocaleString(),
+                render: (value: string) => formatDateTime(value),
               },
             ]}
           />
@@ -121,7 +123,7 @@ export default function MembersPage() {
       )}
 
       <Modal
-        title="新建用户"
+        title={t('新建用户')}
         open={modalOpen}
         onCancel={() => setModalOpen(false)}
         onOk={() => form.submit()}
@@ -135,39 +137,43 @@ export default function MembersPage() {
           initialValues={{ role: 'user' }}
           onFinish={(values) => createMutation.mutate(values)}
         >
-          <Form.Item label="姓名" name="name" rules={[{ required: true, message: '请输入姓名' }]}>
+          <Form.Item
+            label={t('姓名')}
+            name="name"
+            rules={[{ required: true, message: t('请输入姓名') }]}
+          >
             <Input maxLength={80} />
           </Form.Item>
           <Form.Item
-            label="邮箱"
+            label={t('邮箱')}
             name="email"
             rules={[
-              { required: true, message: '请输入邮箱' },
-              { type: 'email', message: '邮箱格式不正确' },
+              { required: true, message: t('请输入邮箱') },
+              { type: 'email', message: t('邮箱格式不正确') },
             ]}
           >
             <Input placeholder="user@example.com" />
           </Form.Item>
           <Form.Item
-            label="初始密码"
+            label={t('初始密码')}
             name="password"
             rules={[
-              { required: true, message: '请输入初始密码' },
-              { min: 8, message: '密码至少 8 位' },
+              { required: true, message: t('请输入初始密码') },
+              { min: 8, message: t('密码至少 8 位') },
             ]}
           >
             <Input.Password autoComplete="new-password" />
           </Form.Item>
-          <Form.Item label="实例角色" name="role" rules={[{ required: true }]}>
+          <Form.Item label={t('实例角色')} name="role" rules={[{ required: true }]}>
             <Select
               options={[
-                { value: 'user', label: '普通用户' },
-                { value: 'admin', label: '实例管理员' },
+                { value: 'user', label: t('普通用户') },
+                { value: 'admin', label: t('实例管理员') },
               ]}
             />
           </Form.Item>
           <Space size={8}>
-            <Tag>创建后可在项目概览中通过邮箱添加为项目成员</Tag>
+            <Tag>{t('创建后可在项目概览中通过邮箱添加为项目成员')}</Tag>
           </Space>
         </Form>
       </Modal>

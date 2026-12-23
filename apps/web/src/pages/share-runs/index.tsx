@@ -3,6 +3,7 @@ import { useParams } from '@umijs/max';
 import { Alert, Button, Card, Descriptions, Result, Space, Spin, Table, Tag } from 'antd';
 import { BrandMark } from '@/components/BrandLogo';
 import { DEFECT_SEVERITY_META, DEFECT_STATUS_META } from '@/constants/defects';
+import { formatDateTime, useI18n } from '@/i18n';
 import type {
   AssertionResultView,
   DefectReportItem,
@@ -28,12 +29,6 @@ const RESULT_COLORS: Record<string, string> = {
   error: 'orange',
 };
 
-function formatTime(value?: string | null): string {
-  if (!value) return '-';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
-}
-
 function formatValue(value: unknown): string {
   if (value === undefined) return '-';
   if (typeof value === 'string') return value;
@@ -45,6 +40,7 @@ function formatValue(value: unknown): string {
 }
 
 function ShareResultDetail({ result }: { result: RunResult }) {
+  const { t } = useI18n();
   return (
     <div>
       {result.error && <Alert type="error" message={result.error} style={{ marginBottom: 12 }} />}
@@ -55,31 +51,31 @@ function ShareResultDetail({ result }: { result: RunResult }) {
         dataSource={result.assertions ?? []}
         style={{ marginBottom: 12 }}
         columns={[
-          { title: '断言', dataIndex: 'type', width: 120 },
+          { title: t('断言'), dataIndex: 'type', width: 120 },
           {
-            title: '结果',
+            title: t('结果'),
             dataIndex: 'passed',
             width: 70,
             render: (value: boolean) => (
-              <Tag color={value ? 'green' : 'red'}>{value ? '通过' : '失败'}</Tag>
+              <Tag color={value ? 'green' : 'red'}>{value ? t('通过') : t('失败')}</Tag>
             ),
           },
           {
-            title: '预期',
+            title: t('预期'),
             dataIndex: 'expected',
             render: (value: unknown) => formatValue(value),
           },
           {
-            title: '实际',
+            title: t('实际'),
             dataIndex: 'actual',
             render: (value: unknown) => formatValue(value),
           },
-          { title: '说明', dataIndex: 'message' },
+          { title: t('说明'), dataIndex: 'message' },
         ]}
       />
       <Space align="start" size={12} wrap>
         <div style={{ width: 420 }}>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>请求快照</div>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>{t('请求快照')}</div>
           <pre
             style={{
               margin: 0,
@@ -94,7 +90,7 @@ function ShareResultDetail({ result }: { result: RunResult }) {
           </pre>
         </div>
         <div style={{ width: 420 }}>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>响应快照</div>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>{t('响应快照')}</div>
           <pre
             style={{
               margin: 0,
@@ -114,6 +110,7 @@ function ShareResultDetail({ result }: { result: RunResult }) {
 }
 
 export default function ShareRunPage() {
+  const { t } = useI18n();
   const { token } = useParams<{ token: string }>();
   const reportQuery = useQuery({
     queryKey: ['public-run', token],
@@ -134,7 +131,7 @@ export default function ShareRunPage() {
     return (
       <Result
         status="404"
-        title="分享链接无效或已撤销"
+        title={t('分享链接无效或已撤销')}
         subTitle={(reportQuery.error as Error)?.message}
       />
     );
@@ -154,46 +151,56 @@ export default function ShareRunPage() {
             <BrandMark size={24} />
             <span>TestMind</span>
             <span className={styles.brandDivider} />
-            <span>只读分享报告</span>
+            <span>{t('只读分享报告')}</span>
           </div>
-          <h1 className={styles.title}>TestMind 运行报告</h1>
+          <h1 className={styles.title}>{t('TestMind 运行报告')}</h1>
           <p className={styles.subtitle}>
-            {report.run.name} · 生成于 {formatTime(report.generatedAt)}
+            {t('{name} · 生成于 {time}', {
+              name: report.run.name,
+              time: formatDateTime(report.generatedAt),
+            })}
           </p>
         </div>
         <div className={styles.actions}>
-          <Tag color={statusMeta.color}>{statusMeta.label}</Tag>
+          <Tag color={statusMeta.color}>{t(statusMeta.label)}</Tag>
           <span className={styles.passRate}>
-            {Math.round((report.summary.passRate ?? 0) * 100)}%<small>通过率</small>
+            {Math.round((report.summary.passRate ?? 0) * 100)}%<small>{t('通过率')}</small>
           </span>
-          <Button onClick={() => window.location.reload()}>刷新</Button>
+          <Button onClick={() => window.location.reload()}>{t('刷新')}</Button>
         </div>
       </header>
 
       <Card>
         <Descriptions size="small" column={3}>
-          <Descriptions.Item label="状态">
-            <Tag color={statusMeta.color}>{statusMeta.label}</Tag>
+          <Descriptions.Item label={t('状态')}>
+            <Tag color={statusMeta.color}>{t(statusMeta.label)}</Tag>
           </Descriptions.Item>
-          <Descriptions.Item label="通过率">
+          <Descriptions.Item label={t('通过率')}>
             {Math.round((report.summary.passRate ?? 0) * 100)}%
           </Descriptions.Item>
-          <Descriptions.Item label="通过 / 失败 / 错误">
+          <Descriptions.Item label={t('通过 / 失败 / 错误')}>
             <Tag color="green">{report.summary.passed}</Tag>
             <Tag color="red">{report.summary.failed}</Tag>
             <Tag color="orange">{report.summary.errors}</Tag>
           </Descriptions.Item>
-          <Descriptions.Item label="总耗时">{report.summary.durationMs}ms</Descriptions.Item>
-          <Descriptions.Item label="用例 / 迭代">
-            {report.summary.cases} 条 / {report.summary.iterations} 轮
+          <Descriptions.Item label={t('总耗时')}>{report.summary.durationMs}ms</Descriptions.Item>
+          <Descriptions.Item label={t('用例 / 迭代')}>
+            {t('{cases} 条 / {iterations} 轮', {
+              cases: report.summary.cases,
+              iterations: report.summary.iterations,
+            })}
           </Descriptions.Item>
-          <Descriptions.Item label="接口覆盖率">
+          <Descriptions.Item label={t('接口覆盖率')}>
             {report.summary.endpointCoverage.covered}/{report.summary.endpointCoverage.total}（
             {Math.round((report.summary.endpointCoverage.ratio ?? 0) * 100)}%）
           </Descriptions.Item>
-          <Descriptions.Item label="套件">{report.run.suiteName ?? '-'}</Descriptions.Item>
-          <Descriptions.Item label="环境">{report.run.environmentName ?? '-'}</Descriptions.Item>
-          <Descriptions.Item label="开始时间">{formatTime(report.run.startedAt)}</Descriptions.Item>
+          <Descriptions.Item label={t('套件')}>{report.run.suiteName ?? '-'}</Descriptions.Item>
+          <Descriptions.Item label={t('环境')}>
+            {report.run.environmentName ?? '-'}
+          </Descriptions.Item>
+          <Descriptions.Item label={t('开始时间')}>
+            {formatDateTime(report.run.startedAt)}
+          </Descriptions.Item>
         </Descriptions>
       </Card>
 
@@ -201,7 +208,7 @@ export default function ShareRunPage() {
         <Alert
           type="error"
           showIcon
-          message="失败原因汇总"
+          message={t('失败原因汇总')}
           description={
             <Space wrap>
               {report.summary.failureReasons.map((item) => (
@@ -217,7 +224,11 @@ export default function ShareRunPage() {
       {report.defects && report.defects.total > 0 && (
         <Card
           size="small"
-          title={`关联缺陷（共 ${report.defects.total} · 未关闭 ${report.defects.open} · 已关闭 ${report.defects.closed}）`}
+          title={t('关联缺陷（共 {total} · 未关闭 {open} · 已关闭 {closed}）', {
+            total: report.defects.total,
+            open: report.defects.open,
+            closed: report.defects.closed,
+          })}
         >
           <Table<DefectReportItem>
             rowKey="id"
@@ -225,24 +236,24 @@ export default function ShareRunPage() {
             pagination={false}
             dataSource={report.defects.items}
             columns={[
-              { title: '编号', dataIndex: 'code', width: 90 },
-              { title: '标题', dataIndex: 'title', ellipsis: true },
+              { title: t('编号'), dataIndex: 'code', width: 90 },
+              { title: t('标题'), dataIndex: 'title', ellipsis: true },
               {
-                title: '状态',
+                title: t('状态'),
                 dataIndex: 'status',
                 width: 100,
                 render: (value: DefectStatus) => {
                   const meta = DEFECT_STATUS_META[value] ?? { label: value, color: 'default' };
-                  return <Tag color={meta.color}>{meta.label}</Tag>;
+                  return <Tag color={meta.color}>{t(meta.label)}</Tag>;
                 },
               },
               {
-                title: '严重级别',
+                title: t('严重级别'),
                 dataIndex: 'severity',
                 width: 100,
                 render: (value: DefectSeverity) => {
                   const meta = DEFECT_SEVERITY_META[value] ?? { label: value, color: 'default' };
-                  return <Tag color={meta.color}>{meta.label}</Tag>;
+                  return <Tag color={meta.color}>{t(meta.label)}</Tag>;
                 },
               },
             ]}
@@ -250,7 +261,7 @@ export default function ShareRunPage() {
         </Card>
       )}
 
-      <Card title={`执行结果（${report.results.length}）`}>
+      <Card title={t('执行结果（{count}）', { count: report.results.length })}>
         <Table<RunResult>
           rowKey="id"
           size="small"
@@ -259,7 +270,7 @@ export default function ShareRunPage() {
           expandable={{ expandedRowRender: (record) => <ShareResultDetail result={record} /> }}
           columns={[
             {
-              title: '结果',
+              title: t('结果'),
               dataIndex: 'status',
               width: 80,
               render: (value: string) => (
@@ -267,7 +278,7 @@ export default function ShareRunPage() {
               ),
             },
             {
-              title: '用例',
+              title: t('用例'),
               render: (_, record) => (
                 <div>
                   <div>
@@ -281,13 +292,13 @@ export default function ShareRunPage() {
               ),
             },
             {
-              title: '耗时',
+              title: t('耗时'),
               dataIndex: 'durationMs',
               width: 90,
               render: (value: number) => `${value}ms`,
             },
             {
-              title: '失败原因',
+              title: t('失败原因'),
               width: 280,
               render: (_, record) => {
                 if (record.error)
@@ -296,7 +307,7 @@ export default function ShareRunPage() {
                 return (
                   <span style={{ color: 'var(--tm-danger)', fontSize: 12 }}>
                     {record.failedAssertions
-                      .map((item) => item.message ?? `${item.type} 断言失败`)
+                      .map((item) => item.message ?? t('{type} 断言失败', { type: item.type }))
                       .join('; ')}
                   </span>
                 );

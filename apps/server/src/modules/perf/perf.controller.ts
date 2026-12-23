@@ -10,7 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { UserSummary } from '@testmind/shared';
+import { SUPPORTED_LOCALES, type UserSummary } from '@testmind/shared';
 import { z } from 'zod';
 import { CurrentUser, RequireRole } from '../../common/auth.decorators';
 import { paginated, parsePagination } from '../../common/pagination';
@@ -38,6 +38,7 @@ const generateSchema = z.object({
   template: templateSchema.optional(),
   targetEndpoints: z.array(z.string().min(1).max(300)).max(50).optional(),
   prompt: z.string().max(2000).optional(),
+  locale: z.enum(SUPPORTED_LOCALES).optional(),
 });
 
 const createScenarioSchema = z.object({

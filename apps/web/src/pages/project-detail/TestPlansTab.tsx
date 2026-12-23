@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input, InputNumber, Modal, message, Select, Space, Table, Tag } from 'antd';
 import { useState } from 'react';
+import { useI18n } from '@/i18n';
 import { systemModelApi, type TestPlan, testPlansApi } from '@/services/api';
 import { AiGenerateButton } from './AiGenerateButton';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
@@ -22,6 +23,7 @@ interface PlanFormValues {
 }
 
 export function TestPlansTab({ projectId, role }: { projectId: string; role: string }) {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const canEdit = role === 'owner' || role === 'admin' || role === 'member';
   const [editing, setEditing] = useState<TestPlan | null>(null);
@@ -84,7 +86,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
         : testPlansApi.create(projectId, payload);
     },
     onSuccess: () => {
-      message.success(editing ? '测试计划已保存' : '测试计划已创建');
+      message.success(editing ? t('测试计划已保存') : t('测试计划已创建'));
       setModalOpen(false);
       setEditing(null);
       refresh();
@@ -98,7 +100,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
         ? testPlansApi.approve(projectId, planId)
         : testPlansApi.archive(projectId, planId),
     onSuccess: () => {
-      message.success('测试计划状态已更新');
+      message.success(t('测试计划状态已更新'));
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
@@ -111,7 +113,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
       name: '',
       summary: '',
       riskLevel: 'medium',
-      approach: '手工创建',
+      approach: t('手工创建'),
       scenariosText: '',
       notesText: '',
       excludedText: '',
@@ -145,20 +147,29 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
     <div>
       <Space wrap style={{ marginBottom: 16 }}>
         <Button type="primary" disabled={!canEdit} onClick={openCreate}>
-          新建测试计划
+          {t('新建测试计划')}
         </Button>
         <AiGenerateButton
-          label="AI 生成测试计划"
-          title="AI 生成测试计划"
-          description="AI 将基于当前系统模型生成风险驱动的接口测试计划；你可以补充关注重点或约束。"
+          projectId={projectId}
+          label={t('AI 生成测试计划')}
+          title={t('AI 生成测试计划')}
+          description={t(
+            'AI 将基于当前系统模型生成风险驱动的接口测试计划；你可以补充关注重点或约束。',
+          )}
           disabled={!canEdit || !hasModel || hasActiveTask}
           loading={createTask.isPending}
-          onGenerate={(prompt) =>
-            createTask.mutate({ type: 'test_plan', ...(prompt ? { prompt } : {}) })
+          onGenerate={(prompt, locale) =>
+            createTask.mutate({
+              type: 'test_plan',
+              ...(prompt ? { prompt } : {}),
+              ...(locale ? { locale } : {}),
+            })
           }
         />
-        {!hasModel && <Tag>请先在「接口列表」中扫描 Git 仓库 / 导入 OpenAPI / 手工新建接口</Tag>}
-        {hasActiveTask && <Tag color="processing">生成中...</Tag>}
+        {!hasModel && (
+          <Tag>{t('请先在「接口列表」中扫描 Git 仓库 / 导入 OpenAPI / 手工新建接口')}</Tag>
+        )}
+        {hasActiveTask && <Tag color="processing">{t('生成中...')}</Tag>}
       </Space>
       <Table<TestPlan>
         rowKey="id"
@@ -166,33 +177,37 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
         dataSource={plansQuery.data?.items ?? []}
         pagination={false}
         columns={[
-          { title: '计划名称', dataIndex: 'name' },
+          { title: t('计划名称'), dataIndex: 'name' },
           {
-            title: '风险等级',
+            title: t('风险等级'),
             dataIndex: 'riskLevel',
             width: 100,
             render: (value: string) => <Tag color={RISK_COLORS[value]}>{value}</Tag>,
           },
           {
-            title: '状态',
+            title: t('状态'),
             dataIndex: 'status',
             width: 100,
             render: (value: string) => (
               <Tag
                 color={value === 'approved' ? 'green' : value === 'archived' ? 'default' : 'blue'}
               >
-                {value === 'approved' ? '已确认' : value === 'archived' ? '已归档' : '草稿'}
+                {value === 'approved'
+                  ? t('已确认')
+                  : value === 'archived'
+                    ? t('已归档')
+                    : t('草稿')}
               </Tag>
             ),
           },
           {
-            title: '覆盖接口',
+            title: t('覆盖接口'),
             width: 100,
             render: (_, record) => record.scope.endpoints?.length ?? 0,
           },
-          { title: '摘要', dataIndex: 'summary', ellipsis: true },
+          { title: t('摘要'), dataIndex: 'summary', ellipsis: true },
           {
-            title: '操作',
+            title: t('操作'),
             width: 240,
             render: (_, record) => (
               <Space>
@@ -202,7 +217,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                   disabled={!canEdit}
                   onClick={() => openEdit(record)}
                 >
-                  查看 / 编辑
+                  {t('查看 / 编辑')}
                 </Button>
                 {record.status !== 'approved' && (
                   <Button
@@ -211,7 +226,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                     disabled={!canEdit}
                     onClick={() => statusMutation.mutate({ planId: record.id, action: 'approve' })}
                   >
-                    确认
+                    {t('确认')}
                   </Button>
                 )}
                 {record.status !== 'archived' && (
@@ -221,7 +236,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                     disabled={!canEdit}
                     onClick={() => statusMutation.mutate({ planId: record.id, action: 'archive' })}
                   >
-                    归档
+                    {t('归档')}
                   </Button>
                 )}
               </Space>
@@ -231,7 +246,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
       />
 
       <Modal
-        title={editing ? '编辑测试计划' : '新建测试计划'}
+        title={editing ? t('编辑测试计划') : t('新建测试计划')}
         open={modalOpen}
         onCancel={() => {
           setModalOpen(false);
@@ -249,17 +264,17 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           onFinish={(values) => saveMutation.mutate(values)}
         >
           <Form.Item
-            label="计划名称"
+            label={t('计划名称')}
             name="name"
-            rules={[{ required: true, message: '请输入名称' }]}
+            rules={[{ required: true, message: t('请输入名称') }]}
           >
             <Input maxLength={200} />
           </Form.Item>
-          <Form.Item label="摘要" name="summary">
+          <Form.Item label={t('摘要')} name="summary">
             <Input.TextArea rows={2} />
           </Form.Item>
           <Space size={16} wrap>
-            <Form.Item label="风险等级" name="riskLevel" rules={[{ required: true }]}>
+            <Form.Item label={t('风险等级')} name="riskLevel" rules={[{ required: true }]}>
               <Select
                 style={{ width: 140 }}
                 options={[
@@ -269,30 +284,30 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                 ]}
               />
             </Form.Item>
-            <Form.Item label="最低通过率" name="minPassRate">
+            <Form.Item label={t('最低通过率')} name="minPassRate">
               <InputNumber min={0} max={1} step={0.05} />
             </Form.Item>
-            <Form.Item label="最低覆盖率" name="minCoverage">
+            <Form.Item label={t('最低覆盖率')} name="minCoverage">
               <InputNumber min={0} max={1} step={0.05} />
             </Form.Item>
-            <Form.Item label="高风险最大失败数" name="maxHighRiskFailures">
+            <Form.Item label={t('高风险最大失败数')} name="maxHighRiskFailures">
               <InputNumber min={0} />
             </Form.Item>
           </Space>
-          <Form.Item label="测试策略" name="approach" rules={[{ required: true }]}>
+          <Form.Item label={t('测试策略')} name="approach" rules={[{ required: true }]}>
             <Input.TextArea rows={2} />
           </Form.Item>
-          <Form.Item label="覆盖场景（逗号分隔）" name="scenariosText">
+          <Form.Item label={t('覆盖场景（逗号分隔）')} name="scenariosText">
             <Input />
           </Form.Item>
-          <Form.Item label="策略说明（每行一条）" name="notesText">
-            <Input.TextArea rows={3} placeholder="可选：补充测试策略注意事项" />
+          <Form.Item label={t('策略说明（每行一条）')} name="notesText">
+            <Input.TextArea rows={3} placeholder={t('可选：补充测试策略注意事项')} />
           </Form.Item>
-          <Form.Item label="覆盖接口（每行一个，METHOD /path）" name="endpointsText">
+          <Form.Item label={t('覆盖接口（每行一个，METHOD /path）')} name="endpointsText">
             <Input.TextArea rows={6} />
           </Form.Item>
-          <Form.Item label="排除接口（每行一个，METHOD /path）" name="excludedText">
-            <Input.TextArea rows={4} placeholder="可选：不纳入本次测试计划的接口" />
+          <Form.Item label={t('排除接口（每行一个，METHOD /path）')} name="excludedText">
+            <Input.TextArea rows={4} placeholder={t('可选：不纳入本次测试计划的接口')} />
           </Form.Item>
         </Form>
       </Modal>

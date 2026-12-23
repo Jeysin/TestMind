@@ -1,3 +1,5 @@
+import { DEFAULT_LOCALE, resolveLocale, type SupportedLocale } from '@testmind/shared';
+
 export interface StorageConfig {
   endpoint: string;
   region: string;
@@ -45,6 +47,8 @@ export interface AppConfig {
   windowsAgentUrl: string;
   windowsAgentToken: string;
   electronPath: string;
+  /** Instance-wide fallback language for UI and project content. */
+  defaultLocale: SupportedLocale;
 }
 
 export function getDatabaseUrl(): string {
@@ -109,5 +113,6 @@ export function loadConfig(): AppConfig {
     windowsAgentUrl: process.env.WINDOWS_AGENT_URL ?? 'http://127.0.0.1:8765',
     windowsAgentToken: process.env.WINDOWS_AGENT_TOKEN ?? '',
     electronPath: process.env.ELECTRON_PATH ?? '',
+    defaultLocale: resolveLocale(process.env.INSTANCE_DEFAULT_LOCALE, DEFAULT_LOCALE),
   };
 }

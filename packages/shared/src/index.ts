@@ -1,5 +1,17 @@
+import type { SupportedLocale } from './locale';
+
 export const APP_NAME = 'TestMind';
 export const APP_VERSION = '0.1.0';
+
+export {
+  DEFAULT_LOCALE,
+  isSupportedLocale,
+  matchAcceptLanguage,
+  normalizeLocale,
+  resolveLocale,
+  SUPPORTED_LOCALES,
+  type SupportedLocale,
+} from './locale';
 
 export const QUEUE_NAMES = {
   ai: 'ai',
@@ -76,6 +88,8 @@ export interface UserSummary {
   email: string;
   name: string;
   role: 'admin' | 'user';
+  /** Personal UI language preference; null means "not set" (follow browser then instance default). */
+  locale?: SupportedLocale | null;
 }
 
 /**

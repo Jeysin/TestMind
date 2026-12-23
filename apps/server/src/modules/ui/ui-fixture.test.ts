@@ -33,6 +33,18 @@ describe('ui fixture generation', () => {
     expect(crud?.rationale).toContain('Todo API');
   });
 
+  it('localizes readable text for English while keeping UI locators unchanged', () => {
+    const zh = buildFixtureUiCases(model, 'zh-CN');
+    const en = buildFixtureUiCases(model, 'en-US');
+    expect(zh[0]?.name).toBe('登录核心流程');
+    expect(en[0]?.name).toBe('Core Login Flow');
+    expect(en[0]?.steps[1]?.description).toBe('Fill in email');
+    expect(en[0]?.steps[1]?.target).toEqual(zh[0]?.steps[1]?.target);
+    expect(en[1]?.steps.map((step) => step.target)).toEqual(
+      zh[1]?.steps.map((step) => step.target),
+    );
+  });
+
   it('normalizes valid AI drafts and rejects css / no-assertion / invalid drafts', () => {
     const valid = normalizeAiUiCase({
       name: '登录并创建待办',

@@ -20,6 +20,7 @@ export class UsersService {
         email: users.email,
         name: users.name,
         role: users.role,
+        locale: users.locale,
         createdAt: users.createdAt,
       })
       .from(users)
@@ -42,6 +43,7 @@ export class UsersService {
         email: users.email,
         name: users.name,
         role: users.role,
+        locale: users.locale,
         createdAt: users.createdAt,
       })
       .from(users)

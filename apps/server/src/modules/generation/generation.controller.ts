@@ -13,7 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { UserSummary } from '@testmind/shared';
+import { SUPPORTED_LOCALES, type UserSummary } from '@testmind/shared';
 import { Observable } from 'rxjs';
 import { z } from 'zod';
 import { CurrentUser, RequireRole } from '../../common/auth.decorators';
@@ -34,6 +34,7 @@ const createTaskSchema = z.object({
   planId: z.string().uuid().optional(),
   modelId: z.string().uuid().optional(),
   prompt: z.string().max(2000).optional(),
+  locale: z.enum(SUPPORTED_LOCALES).optional(),
 });
 
 const createPlanSchema = z.object({

@@ -49,6 +49,26 @@ describe('fixture generator', () => {
     }
   });
 
+  it('localizes human-readable fixture content while keeping technical fields unchanged', () => {
+    const model = loadTodoModel();
+    const zhPlan = generateFixtureTestPlan(model, 'zh-CN');
+    const enPlan = generateFixtureTestPlan(model, 'en-US');
+    expect(zhPlan.name).toContain('测试计划');
+    expect(enPlan.name).toContain('Test Plan');
+    expect(zhPlan.strategy.approach).toContain('风险优先');
+    expect(enPlan.strategy.approach).toContain('Risk-first');
+    expect(enPlan.scope.endpoints).toEqual(zhPlan.scope.endpoints);
+
+    const zhCases = generateFixtureApiCases(model, { locale: 'zh-CN' });
+    const enCases = generateFixtureApiCases(model, { locale: 'en-US' });
+    expect(zhCases[0]?.title).toContain('正向用例');
+    expect(enCases[0]?.title).toContain('positive case');
+    expect(enCases[0]?.method).toBe(zhCases[0]?.method);
+    expect(enCases[0]?.path).toBe(zhCases[0]?.path);
+    expect(enCases[0]?.scenario).toBe(zhCases[0]?.scenario);
+    expect(enCases[0]?.request.pathParams).toEqual(zhCases[0]?.request.pathParams);
+  });
+
   it('extracts JSON from fenced or wrapped responses', () => {
     expect(extractJson<{ a: number }>('```json\n{"a":1}\n```')).toEqual({ a: 1 });
     expect(extractJson<{ ok: boolean }>('prefix {"ok":true} suffix')).toEqual({ ok: true });

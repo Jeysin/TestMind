@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
-import { GlobalController } from './global.controller';
+import { GlobalController, MetaController } from './global.controller';
 import { GlobalService } from './global.service';
 
 @Module({
-  controllers: [GlobalController],
+  controllers: [GlobalController, MetaController],
   providers: [GlobalService],
 })
 export class GlobalModule {}

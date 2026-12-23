@@ -186,8 +186,10 @@ export function buildFixtureProposal(
   currentCase: CaseSnapshotLike,
   changes: OpenApiChange[],
   reasons: string[],
-  options: { needsReview?: boolean } = {},
+  options: { needsReview?: boolean; locale?: string | null } = {},
 ): FixtureProposalResult {
+  const isEn = typeof options.locale === 'string' && options.locale.toLowerCase().startsWith('en');
+  const sep = isEn ? '; ' : '；';
   const proposed = JSON.parse(JSON.stringify(currentCase)) as CaseSnapshotLike;
   const request = (
     proposed.request && typeof proposed.request === 'object' ? proposed.request : {}
@@ -413,20 +415,32 @@ export function buildFixtureProposal(
   }
 
   if (notes.length === 0) {
-    notes.push(...(reasons.length > 0 ? reasons : ['根据接口变更同步用例']));
+    notes.push(
+      ...(reasons.length > 0
+        ? reasons
+        : [isEn ? 'Sync case with API changes' : '根据接口变更同步用例']),
+    );
   }
   addTag(proposed, 'change-sync');
   if (options.needsReview) addTag(proposed, 'needs-review');
-  appendNote(proposed, `[变更同步] ${notes.join('；')}`);
+  appendNote(
+    proposed,
+    `${isEn ? '[Change sync]' : '[变更同步]'} ${isEn ? notes.join(sep) : notes.join(sep)}`,
+  );
   if (assertions.length > 0) proposed.assertions = assertions;
   const relevantCount = relevant.length || changes.length;
-  const rationale =
-    reasons.length > 0
-      ? `根据 ${relevantCount} 项变更生成更新建议：${reasons.join('；')}`
+  const rationale = isEn
+    ? reasons.length > 0
+      ? `Update suggestions generated from ${relevantCount} changes: ${reasons.join(sep)}`
+      : `Update suggestions generated from ${relevantCount} API changes`
+    : reasons.length > 0
+      ? `根据 ${relevantCount} 项变更生成更新建议：${reasons.join(sep)}`
       : `根据 ${relevantCount} 项接口变更生成更新建议`;
   return {
     rationale,
-    changeSummary: `变更同步：${reasons[0] ?? notes[0] ?? '适配接口变更'}`,
+    changeSummary: isEn
+      ? `Change sync: ${reasons[0] ?? notes[0] ?? 'Adapt to API changes'}`
+      : `变更同步：${reasons[0] ?? notes[0] ?? '适配接口变更'}`,
     proposedCase: proposed,
   };
 }
@@ -435,7 +449,9 @@ export function buildNewCaseProposal(
   endpoint: DiffEndpoint,
   schemas: Record<string, unknown>,
   reason: string,
+  locale?: string | null,
 ): FixtureProposalResult & { title: string } {
+  const isEn = typeof locale === 'string' && locale.toLowerCase().startsWith('en');
   const method = endpoint.method.toUpperCase();
   const path = endpoint.path;
   const pathParams: Record<string, string> = {};
@@ -472,7 +488,7 @@ export function buildNewCaseProposal(
     }
   }
   const proposedCase: CaseSnapshotLike = {
-    name: `${method} ${path} - 新增接口覆盖`,
+    name: isEn ? `${method} ${path} - New endpoint coverage` : `${method} ${path} - 新增接口覆盖`,
     description: reason,
     method,
     path,
@@ -487,9 +503,11 @@ export function buildNewCaseProposal(
     source: 'ai',
   };
   return {
-    title: `新增用例：${method} ${path}`,
+    title: isEn ? `New case: ${method} ${path}` : `新增用例：${method} ${path}`,
     rationale: reason,
-    changeSummary: `变更同步新增用例：${method} ${path}`,
+    changeSummary: isEn
+      ? `Change sync new case: ${method} ${path}`
+      : `变更同步新增用例：${method} ${path}`,
     proposedCase,
   };
 }

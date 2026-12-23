@@ -7,6 +7,7 @@ import {
   type UiStep,
   validateUiCaseDefinition,
 } from '@testmind/runner-ui-web';
+import { normalizeLocale } from '@testmind/shared';
 
 export interface UiCaseDraft {
   name: string;
@@ -127,8 +128,7 @@ export function normalizeAiUiCase(raw: unknown): UiCaseDraft | null {
     variables: normalizeVariables(record.variables),
     tags: ['ui_web', scenario],
     confidence: clampConfidence(record.confidence),
-    rationale:
-      typeof record.rationale === 'string' ? record.rationale.trim().slice(0, 2000) : 'AI 生成',
+    rationale: typeof record.rationale === 'string' ? record.rationale.trim().slice(0, 2000) : '',
     source: 'ai',
   };
   const validation = validateUiCaseDefinition(draft);
@@ -140,7 +140,9 @@ export function normalizeAiUiCase(raw: unknown): UiCaseDraft | null {
  * Deterministic fixture for Web core journeys (login, CRUD, critical path).
  * Targets the conventional accessible names used by the bundled sample web app.
  */
-export function buildFixtureUiCases(model: UiModelLike): UiCaseDraft[] {
+export function buildFixtureUiCases(model: UiModelLike, locale?: string | null): UiCaseDraft[] {
+  const en = normalizeLocale(locale) === 'en-US';
+  const pick = (zh: string, enText: string) => (en ? enText : zh);
   const endpointRefs = model.endpoints.map(
     (endpoint) => `${endpoint.method.toUpperCase()} ${endpoint.path}`,
   );
@@ -155,32 +157,38 @@ export function buildFixtureUiCases(model: UiModelLike): UiCaseDraft[] {
   const hasTodo = endpointRefs.some((ref) => /todo/i.test(ref));
   const variables = { email: 'demo@example.com', password: 'demo-password' };
   const loginSteps: UiStep[] = [
-    { action: 'goto', path: '/login', description: '打开登录页' },
+    { action: 'goto', path: '/login', description: pick('打开登录页', 'Open the login page') },
     {
       action: 'fill',
-      description: '填写邮箱',
+      description: pick('填写邮箱', 'Fill in email'),
       target: { strategy: 'label', value: '邮箱' },
       value: '{{email}}',
     },
     {
       action: 'fill',
-      description: '填写密码',
+      description: pick('填写密码', 'Fill in password'),
       target: { strategy: 'label', value: '密码' },
       value: '{{password}}',
     },
     {
       action: 'click',
-      description: '点击登录按钮',
+      description: pick('点击登录按钮', 'Click the login button'),
       target: { strategy: 'role', role: 'button', name: '登录' },
     },
   ];
-  const flowSummary = flowNames.length > 0 ? flowNames.join('、') : '核心业务流';
+  const flowSummary =
+    flowNames.length > 0
+      ? flowNames.join(en ? ', ' : '、')
+      : pick('核心业务流', 'core business flows');
   const cases: UiCaseDraft[] = [];
 
   if (hasAuth || hasTodo) {
     cases.push({
-      name: '登录核心流程',
-      description: '验证邮箱密码登录后进入待办主页并显示标题',
+      name: pick('登录核心流程', 'Core Login Flow'),
+      description: pick(
+        '验证邮箱密码登录后进入待办主页并显示标题',
+        'Verify email/password login lands on the todo home page and shows the heading',
+      ),
       path: '/login',
       scenario: 'login',
       platform: 'web',
@@ -188,13 +196,13 @@ export function buildFixtureUiCases(model: UiModelLike): UiCaseDraft[] {
         ...loginSteps,
         {
           action: 'assertUrl',
-          description: '登录后跳转到待办页',
+          description: pick('登录后跳转到待办页', 'Redirect to the todo page after login'),
           expected: '/todos',
           match: 'contains',
         },
         {
           action: 'assertText',
-          description: '显示待办页标题',
+          description: pick('显示待办页标题', 'Show the todo page heading'),
           target: { strategy: 'role', role: 'heading', name: '待办事项' },
           expected: '待办事项',
         },
@@ -202,15 +210,21 @@ export function buildFixtureUiCases(model: UiModelLike): UiCaseDraft[] {
       variables,
       tags: ['ui_web', 'login'],
       confidence: 0.72,
-      rationale: `基于系统画像 ${model.title} v${model.version}（${flowSummary}）生成登录核心流程，使用语义定位器（label/role）。`,
+      rationale: pick(
+        `基于系统画像 ${model.title} v${model.version}（${flowSummary}）生成登录核心流程，使用语义定位器（label/role）。`,
+        `Generated the core login flow from system model ${model.title} v${model.version} (${flowSummary}) using semantic locators (label/role).`,
+      ),
       source: 'fixture',
     });
   }
 
   if (hasWrite || hasTodo) {
     cases.push({
-      name: '新增并完成待办（核心 CRUD）',
-      description: '登录后新增待办、标记完成并删除，覆盖核心 CRUD 流程',
+      name: pick('新增并完成待办（核心 CRUD）', 'Create and Complete Todo (Core CRUD)'),
+      description: pick(
+        '登录后新增待办、标记完成并删除，覆盖核心 CRUD 流程',
+        'After login, create a todo, mark it complete and delete it, covering the core CRUD flow',
+      ),
       path: '/login',
       scenario: 'crud',
       platform: 'web',
@@ -218,63 +232,78 @@ export function buildFixtureUiCases(model: UiModelLike): UiCaseDraft[] {
         ...loginSteps,
         {
           action: 'fill',
-          description: '输入待办内容',
+          description: pick('输入待办内容', 'Enter todo content'),
           target: { strategy: 'placeholder', value: '添加待办' },
           value: '学习 TestMind',
         },
         {
           action: 'click',
-          description: '点击添加按钮',
+          description: pick('点击添加按钮', 'Click the add button'),
           target: { strategy: 'role', role: 'button', name: '添加' },
         },
         {
           action: 'assertText',
-          description: '列表中出现新增待办',
+          description: pick('列表中出现新增待办', 'The new todo appears in the list'),
           target: { strategy: 'text', value: '学习 TestMind' },
           expected: '学习 TestMind',
         },
         {
           action: 'click',
-          description: '点击完成按钮',
+          description: pick('点击完成按钮', 'Click the complete button'),
           target: { strategy: 'role', role: 'button', name: '完成 学习 TestMind' },
         },
         {
           action: 'assertText',
-          description: '待办状态变为已完成',
+          description: pick('待办状态变为已完成', 'Todo status becomes completed'),
           target: { strategy: 'text', value: '已完成' },
           expected: '已完成',
         },
         {
           action: 'click',
-          description: '点击删除按钮',
+          description: pick('点击删除按钮', 'Click the delete button'),
           target: { strategy: 'role', role: 'button', name: '删除 学习 TestMind' },
         },
         {
           action: 'assertHidden',
-          description: '待办已从列表移除',
+          description: pick('待办已从列表移除', 'Todo is removed from the list'),
           target: { strategy: 'text', value: '学习 TestMind' },
         },
       ],
       variables,
       tags: ['ui_web', 'crud'],
       confidence: 0.68,
-      rationale: `基于系统画像 ${model.title} v${model.version} 的写接口与业务流（${flowSummary}）生成核心 CRUD 流程，使用语义定位器（label/placeholder/role/text）。`,
+      rationale: pick(
+        `基于系统画像 ${model.title} v${model.version} 的写接口与业务流（${flowSummary}）生成核心 CRUD 流程，使用语义定位器（label/placeholder/role/text）。`,
+        `Generated the core CRUD flow from write endpoints and business flows (${flowSummary}) of system model ${model.title} v${model.version} using semantic locators (label/placeholder/role/text).`,
+      ),
       source: 'fixture',
     });
   }
 
   cases.push({
-    name: '未登录访问待办页跳转登录',
-    description: '验证未登录访问受保护页面时自动重定向到登录页',
+    name: pick('未登录访问待办页跳转登录', 'Unauthenticated Todo Access Redirects to Login'),
+    description: pick(
+      '验证未登录访问受保护页面时自动重定向到登录页',
+      'Verify accessing a protected page without login redirects to the login page',
+    ),
     path: '/todos',
     scenario: 'critical_path',
     platform: 'web',
     steps: [
-      { action: 'goto', path: '/todos', description: '未登录直接访问待办页' },
-      { action: 'assertUrl', description: '重定向到登录页', expected: '/login', match: 'contains' },
+      {
+        action: 'goto',
+        path: '/todos',
+        description: pick('未登录直接访问待办页', 'Visit the todo page without login'),
+      },
+      {
+        action: 'assertUrl',
+        description: pick('重定向到登录页', 'Redirect to the login page'),
+        expected: '/login',
+        match: 'contains',
+      },
       {
         action: 'assertText',
-        description: '显示登录页标题',
+        description: pick('显示登录页标题', 'Show the login page heading'),
         target: { strategy: 'role', role: 'heading', name: '登录' },
         expected: '登录',
       },
@@ -282,7 +311,10 @@ export function buildFixtureUiCases(model: UiModelLike): UiCaseDraft[] {
     variables: {},
     tags: ['ui_web', 'critical_path'],
     confidence: 0.7,
-    rationale: `基于系统画像 ${model.title} v${model.version} 的鉴权接口生成关键路径守卫用例。`,
+    rationale: pick(
+      `基于系统画像 ${model.title} v${model.version} 的鉴权接口生成关键路径守卫用例。`,
+      `Generated the critical-path guard case from auth endpoints of system model ${model.title} v${model.version}.`,
+    ),
     source: 'fixture',
   });
 

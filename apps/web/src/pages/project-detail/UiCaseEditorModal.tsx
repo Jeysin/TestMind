@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Col, Form, Input, Modal, message, Row, Select } from 'antd';
 import { useEffect } from 'react';
+import { translate, useI18n } from '@/i18n';
 import { type UiCaseItem, type UiStepView, uiApi } from '@/services/api';
 
 export type UiPlatformView = 'web' | 'electron' | 'windows';
@@ -11,72 +12,72 @@ export const PLATFORM_OPTIONS: Array<{ label: string; value: UiPlatformView }> =
   { label: 'Windows 原生', value: 'windows' },
 ];
 
-const DEFAULT_STEPS: UiStepView[] = [
-  { action: 'goto', path: '/login', description: '打开登录页' },
-  {
-    action: 'click',
-    description: '点击登录',
-    target: { strategy: 'role', role: 'button', name: '登录' },
-  },
-  { action: 'assertUrl', expected: '/todos', match: 'contains' },
-];
+type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
-const DEFAULT_ELECTRON_STEPS: UiStepView[] = [
-  {
-    action: 'fill',
-    description: '填写邮箱',
-    target: { strategy: 'label', value: '邮箱' },
-    value: '{{email}}',
-  },
-  {
-    action: 'fill',
-    description: '填写密码',
-    target: { strategy: 'label', value: '密码' },
-    value: '{{password}}',
-  },
-  {
-    action: 'click',
-    description: '点击登录',
-    target: { strategy: 'role', role: 'button', name: '登录' },
-  },
-  {
-    action: 'assertText',
-    description: '显示待办页标题',
-    target: { strategy: 'role', role: 'heading', name: '待办事项' },
-    expected: '待办事项',
-  },
-];
-
-const DEFAULT_WINDOWS_STEPS: UiStepView[] = [
-  {
-    action: 'fill',
-    description: '填写邮箱',
-    target: { strategy: 'role', role: 'edit', name: '邮箱' },
-    value: '{{email}}',
-  },
-  {
-    action: 'fill',
-    description: '填写密码',
-    target: { strategy: 'role', role: 'edit', name: '密码' },
-    value: '{{password}}',
-  },
-  {
-    action: 'click',
-    description: '点击登录',
-    target: { strategy: 'role', role: 'button', name: '登录' },
-  },
-  {
-    action: 'assertText',
-    description: '显示待办页标题',
-    target: { strategy: 'role', role: 'text', name: '待办事项' },
-    expected: '待办事项',
-  },
-];
-
-function defaultStepsForPlatform(platform: string): UiStepView[] {
-  if (platform === 'electron') return DEFAULT_ELECTRON_STEPS;
-  if (platform === 'windows') return DEFAULT_WINDOWS_STEPS;
-  return DEFAULT_STEPS;
+function defaultStepsForPlatform(platform: string, t: Translate): UiStepView[] {
+  if (platform === 'electron') {
+    return [
+      {
+        action: 'fill',
+        description: t('填写邮箱'),
+        target: { strategy: 'label', value: t('邮箱') },
+        value: '{{email}}',
+      },
+      {
+        action: 'fill',
+        description: t('填写密码'),
+        target: { strategy: 'label', value: t('密码') },
+        value: '{{password}}',
+      },
+      {
+        action: 'click',
+        description: t('点击登录'),
+        target: { strategy: 'role', role: 'button', name: t('登录') },
+      },
+      {
+        action: 'assertText',
+        description: t('显示待办页标题'),
+        target: { strategy: 'role', role: 'heading', name: t('待办事项') },
+        expected: t('待办事项'),
+      },
+    ];
+  }
+  if (platform === 'windows') {
+    return [
+      {
+        action: 'fill',
+        description: t('填写邮箱'),
+        target: { strategy: 'role', role: 'edit', name: t('邮箱') },
+        value: '{{email}}',
+      },
+      {
+        action: 'fill',
+        description: t('填写密码'),
+        target: { strategy: 'role', role: 'edit', name: t('密码') },
+        value: '{{password}}',
+      },
+      {
+        action: 'click',
+        description: t('点击登录'),
+        target: { strategy: 'role', role: 'button', name: t('登录') },
+      },
+      {
+        action: 'assertText',
+        description: t('显示待办页标题'),
+        target: { strategy: 'role', role: 'text', name: t('待办事项') },
+        expected: t('待办事项'),
+      },
+    ];
+  }
+  return [
+    { action: 'goto', path: '/login', description: t('打开登录页') },
+    {
+      action: 'click',
+      description: t('点击登录'),
+      target: { strategy: 'role', role: 'button', name: t('登录') },
+    },
+    { action: 'assertUrl', expected: '/todos', match: 'contains' },
+  ];
 }
 
 export function CaseEditorModal({
@@ -92,6 +93,7 @@ export function CaseEditorModal({
   caseItem: UiCaseItem | null;
   platform: UiPlatformView;
 }) {
+  const { t, locale } = useI18n();
   const [form] = Form.useForm();
   const queryClient = useQueryClient();
   useEffect(() => {
@@ -105,10 +107,15 @@ export function CaseEditorModal({
       platform: formPlatform,
       tags: caseItem?.tags ?? [],
       variablesJson: JSON.stringify(caseItem?.request?.variables ?? {}, null, 2),
-      stepsJson: JSON.stringify(caseItem?.steps ?? defaultStepsForPlatform(formPlatform), null, 2),
+      stepsJson: JSON.stringify(
+        caseItem?.steps ??
+          defaultStepsForPlatform(formPlatform, (key, vars) => translate(locale, key, vars)),
+        null,
+        2,
+      ),
       changeSummary: '',
     });
-  }, [open, caseItem, platform, form]);
+  }, [open, caseItem, platform, form, locale]);
   const watchedPlatform = Form.useWatch('platform', form) as string | undefined;
   const effectivePlatform = watchedPlatform || caseItem?.platform || platform;
   const mutation = useMutation({
@@ -128,14 +135,14 @@ export function CaseEditorModal({
       try {
         steps = JSON.parse(values.stepsJson) as UiStepView[];
       } catch {
-        throw new Error('步骤 JSON 解析失败，请检查格式');
+        throw new Error(t('步骤 JSON 解析失败，请检查格式'));
       }
       try {
         variables = values.variablesJson?.trim()
           ? (JSON.parse(values.variablesJson) as Record<string, string>)
           : {};
       } catch {
-        throw new Error('变量 JSON 解析失败，请检查格式');
+        throw new Error(t('变量 JSON 解析失败，请检查格式'));
       }
       const body = {
         name: values.name,
@@ -154,7 +161,11 @@ export function CaseEditorModal({
       return uiApi.createCase(projectId, body);
     },
     onSuccess: (data) => {
-      message.success(caseItem ? `已保存 UI 用例（v${data.version}）` : '已创建 UI 用例');
+      message.success(
+        caseItem
+          ? t('已保存 UI 用例（v{version}）', { version: data.version })
+          : t('已创建 UI 用例'),
+      );
       queryClient.invalidateQueries({ queryKey: ['ui-cases', projectId] });
       queryClient.invalidateQueries({ queryKey: ['ui-metrics', projectId] });
       queryClient.invalidateQueries({ queryKey: ['project', projectId, 'test-cases'] });
@@ -164,13 +175,13 @@ export function CaseEditorModal({
   });
   return (
     <Modal
-      title={caseItem ? '编辑 UI 用例' : '新建 UI 用例'}
+      title={caseItem ? t('编辑 UI 用例') : t('新建 UI 用例')}
       open={open}
       width={780}
       onCancel={onClose}
       destroyOnHidden
-      okText="保存"
-      cancelText="取消"
+      okText={t('保存')}
+      cancelText={t('取消')}
       confirmLoading={mutation.isPending}
       onOk={() => form.submit()}
     >
@@ -179,21 +190,23 @@ export function CaseEditorModal({
           <Col span={10}>
             <Form.Item
               name="name"
-              label="用例名称"
-              rules={[{ required: true, message: '请输入用例名称' }]}
+              label={t('用例名称')}
+              rules={[{ required: true, message: t('请输入用例名称') }]}
             >
               <Input maxLength={300} />
             </Form.Item>
           </Col>
           <Col span={5}>
-            <Form.Item name="platform" label="平台">
-              <Select options={PLATFORM_OPTIONS} />
+            <Form.Item name="platform" label={t('平台')}>
+              <Select
+                options={PLATFORM_OPTIONS.map((item) => ({ ...item, label: t(item.label) }))}
+              />
             </Form.Item>
           </Col>
           <Col span={5}>
             <Form.Item
               name="path"
-              label={effectivePlatform === 'web' ? '启动路径' : '应用入口（APP_PATH 可覆盖）'}
+              label={effectivePlatform === 'web' ? t('启动路径') : t('应用入口（APP_PATH 可覆盖）')}
             >
               <Input
                 placeholder={
@@ -207,42 +220,44 @@ export function CaseEditorModal({
             </Form.Item>
           </Col>
           <Col span={4}>
-            <Form.Item name="scenario" label="场景">
+            <Form.Item name="scenario" label={t('场景')}>
               <Select
                 options={[
-                  { label: '登录流程', value: 'login' },
-                  { label: '核心 CRUD', value: 'crud' },
-                  { label: '关键路径', value: 'critical_path' },
-                  { label: '冒烟', value: 'smoke' },
+                  { label: t('登录流程'), value: 'login' },
+                  { label: t('核心 CRUD'), value: 'crud' },
+                  { label: t('关键路径'), value: 'critical_path' },
+                  { label: t('冒烟'), value: 'smoke' },
                 ]}
               />
             </Form.Item>
           </Col>
         </Row>
-        <Form.Item name="description" label="描述">
+        <Form.Item name="description" label={t('描述')}>
           <Input maxLength={2000} />
         </Form.Item>
-        <Form.Item name="tags" label="标签">
-          <Select mode="tags" placeholder="输入标签后回车，如 smoke / ui_web / regression" />
+        <Form.Item name="tags" label={t('标签')}>
+          <Select mode="tags" placeholder={t('输入标签后回车，如 smoke / ui_web / regression')} />
         </Form.Item>
-        <Form.Item name="variablesJson" label="变量（JSON）">
+        <Form.Item name="variablesJson" label={t('变量（JSON）')}>
           <Input.TextArea rows={3} style={{ fontFamily: 'monospace', fontSize: 12 }} />
         </Form.Item>
         <Form.Item
           name="stepsJson"
           label={
             effectivePlatform === 'web'
-              ? '步骤（JSON，语义定位器：role / label / placeholder / text / testid）'
+              ? t('步骤（JSON，语义定位器：role / label / placeholder / text / testid）')
               : effectivePlatform === 'electron'
-                ? '步骤（JSON，Electron 复用 Web 语义定位器，支持 switchWindow / assertWindow）'
-                : '步骤（JSON，Windows 控件树定位器：role / name / automationId / text，支持 switchWindow / assertWindow）'
+                ? t('步骤（JSON，Electron 复用 Web 语义定位器，支持 switchWindow / assertWindow）')
+                : t(
+                    '步骤（JSON，Windows 控件树定位器：role / name / automationId / text，支持 switchWindow / assertWindow）',
+                  )
           }
-          rules={[{ required: true, message: '请输入步骤 JSON' }]}
+          rules={[{ required: true, message: t('请输入步骤 JSON') }]}
         >
           <Input.TextArea rows={14} style={{ fontFamily: 'monospace', fontSize: 12 }} />
         </Form.Item>
-        <Form.Item name="changeSummary" label="变更说明">
-          <Input maxLength={500} placeholder="可选：描述本次修改原因，将记录在版本历史中" />
+        <Form.Item name="changeSummary" label={t('变更说明')}>
+          <Input maxLength={500} placeholder={t('可选：描述本次修改原因，将记录在版本历史中')} />
         </Form.Item>
       </Form>
     </Modal>

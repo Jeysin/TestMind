@@ -13,7 +13,7 @@ import { Alert, Button, Empty, Input, Pagination, Segmented, Skeleton } from 'an
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { CreateProjectModal } from '@/components/CreateProjectModal';
 import { ProjectSyncTag } from '@/components/ProjectSyncTag';
-import { t } from '@/i18n';
+import { formatDateTime, useI18n } from '@/i18n';
 import { projectsApi } from '@/services/api';
 import styles from './projects.module.css';
 
@@ -61,18 +61,6 @@ function markTone(id: string): string {
   return MARK_TONES[sum % MARK_TONES.length];
 }
 
-function formatUpdated(value?: string | null): string {
-  if (!value) return '-';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '-';
-  return date.toLocaleString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
 function shortRepoUrl(url: string): string {
   return url.replace(/^https?:\/\//, '').replace(/\.git$/, '');
 }
@@ -83,6 +71,7 @@ function resolveInitialFilter(search: string): FilterKey {
 }
 
 export default function ProjectsPage() {
+  const { t } = useI18n();
   const location = useLocation();
   const [createOpen, setCreateOpen] = useState(false);
   const [keyword, setKeyword] = useState('');
@@ -156,11 +145,11 @@ export default function ProjectsPage() {
         <Alert
           type="error"
           showIcon
-          message="项目列表加载失败"
+          message={t('项目列表加载失败')}
           description={(projectsQuery.error as Error)?.message}
           action={
             <Button size="small" onClick={() => void projectsQuery.refetch()}>
-              重试
+              {t('重试')}
             </Button>
           }
         />
@@ -185,14 +174,18 @@ export default function ProjectsPage() {
           <div className={styles.emptyIcon}>
             <RocketOutlined />
           </div>
-          <h2 className={styles.emptyTitle}>{t('projects.empty.title')}</h2>
-          <p className={styles.emptyDesc}>{t('projects.empty.desc')}</p>
+          <h2 className={styles.emptyTitle}>{t('还没有项目')}</h2>
+          <p className={styles.emptyDesc}>
+            {t(
+              '按以下步骤开始你的第一次测试：创建项目 → 接入 OpenAPI / Git → 生成用例 → 运行并查看报告',
+            )}
+          </p>
           <ol className={styles.flow}>
             {FLOW_STEPS.map((step, index) => (
               <Fragment key={step}>
                 <li className={styles.flowItem}>
                   <span className={styles.flowIndex}>{String(index + 1).padStart(2, '0')}</span>
-                  {step}
+                  {t(step)}
                 </li>
                 {index < FLOW_STEPS.length - 1 && (
                   <li aria-hidden="true" className={styles.flowSep} />
@@ -206,7 +199,7 @@ export default function ProjectsPage() {
             icon={<PlusOutlined />}
             onClick={() => setCreateOpen(true)}
           >
-            {t('projects.empty.create')}
+            {t('创建第一个项目')}
           </Button>
         </div>
       );
@@ -220,7 +213,7 @@ export default function ProjectsPage() {
               className={styles.search}
               allowClear
               prefix={<SearchOutlined />}
-              placeholder="搜索项目名称、描述或 Git 仓库"
+              placeholder={t('搜索项目名称、描述或 Git 仓库')}
               value={keyword}
               onChange={(event) => {
                 setKeyword(event.target.value);
@@ -239,7 +232,7 @@ export default function ProjectsPage() {
                   label: (
                     <span className={styles.segLabel}>
                       <i className={`${styles.segDot} ${styles.segDotAll}`} />
-                      全部 {stats.total}
+                      {t('全部 {count}', { count: stats.total })}
                     </span>
                   ),
                 },
@@ -248,7 +241,7 @@ export default function ProjectsPage() {
                   label: (
                     <span className={styles.segLabel}>
                       <i className={`${styles.segDot} ${styles.segDotSynced}`} />
-                      已同步 {stats.synced}
+                      {t('已同步 {count}', { count: stats.synced })}
                     </span>
                   ),
                 },
@@ -257,7 +250,7 @@ export default function ProjectsPage() {
                   label: (
                     <span className={styles.segLabel}>
                       <i className={`${styles.segDot} ${styles.segDotPending}`} />
-                      待处理 {stats.attention}
+                      {t('待处理 {count}', { count: stats.attention })}
                     </span>
                   ),
                 },
@@ -266,7 +259,7 @@ export default function ProjectsPage() {
                   label: (
                     <span className={styles.segLabel}>
                       <i className={`${styles.segDot} ${styles.segDotUnlinked}`} />
-                      未接入 {stats.unlinked}
+                      {t('未接入 {count}', { count: stats.unlinked })}
                     </span>
                   ),
                 },
@@ -274,13 +267,16 @@ export default function ProjectsPage() {
             />
           </div>
           <span className={styles.count}>
-            共 {filtered.length} 个项目{safePage > 1 ? ` · 第 ${safePage} / ${totalPages} 页` : ''}
+            {t('共 {count} 个项目', { count: filtered.length })}
+            {safePage > 1
+              ? t(' · 第 {page} / {totalPages} 页', { page: safePage, totalPages })
+              : ''}
           </span>
         </div>
 
         {filtered.length === 0 ? (
           <div className={styles.emptyFiltered}>
-            <Empty description="没有符合筛选条件的项目">
+            <Empty description={t('没有符合筛选条件的项目')}>
               <Button
                 onClick={() => {
                   setKeyword('');
@@ -288,7 +284,7 @@ export default function ProjectsPage() {
                   setPage(1);
                 }}
               >
-                重置筛选
+                {t('重置筛选')}
               </Button>
             </Empty>
           </div>
@@ -317,20 +313,22 @@ export default function ProjectsPage() {
                       </span>
                       <span className={styles.cardMeta}>
                         <span className={styles.roleChip}>
-                          {ROLE_LABELS[project.role ?? ''] ?? '成员'}
+                          {t(ROLE_LABELS[project.role ?? ''] ?? '成员')}
                         </span>
-                        <span>更新于 {formatUpdated(project.updatedAt)}</span>
+                        <span>
+                          {t('更新于 {time}', { time: formatDateTime(project.updatedAt) })}
+                        </span>
                       </span>
                     </span>
                     <ArrowRightOutlined className={styles.cardArrow} />
                   </div>
 
                   <p className={styles.cardDesc}>
-                    {project.description || '暂无项目描述，进入项目可补充项目信息。'}
+                    {project.description || t('暂无项目描述，进入项目可补充项目信息。')}
                   </p>
 
                   <div className={styles.cardFooter}>
-                    <span className={styles.repo} title={project.repoUrl || '未配置仓库'}>
+                    <span className={styles.repo} title={project.repoUrl || t('未配置仓库')}>
                       {project.repoUrl ? (
                         <>
                           <BranchesOutlined className={styles.repoIcon} />
@@ -339,7 +337,7 @@ export default function ProjectsPage() {
                       ) : (
                         <>
                           <LinkOutlined className={styles.repoIcon} />
-                          <span>未配置 Git 仓库</span>
+                          <span>{t('未配置 Git 仓库')}</span>
                         </>
                       )}
                     </span>
@@ -371,11 +369,11 @@ export default function ProjectsPage() {
       <div className={styles.page}>
         <div className={styles.pageHead}>
           <div className={styles.pageHeadTitle}>
-            <h1 className={styles.title}>项目管理</h1>
-            <span className={styles.subtitle}>管理被测系统、代码同步状态与测试资产</span>
+            <h1 className={styles.title}>{t('项目管理')}</h1>
+            <span className={styles.subtitle}>{t('管理被测系统、代码同步状态与测试资产')}</span>
           </div>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
-            创建项目
+            {t('创建项目')}
           </Button>
         </div>
 

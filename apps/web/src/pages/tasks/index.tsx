@@ -21,12 +21,15 @@ import {
   Typography,
 } from 'antd';
 import { useDeferredValue, useMemo, useState } from 'react';
+import { formatDateTime, useI18n } from '@/i18n';
 import {
   type GenerationTask,
   type GlobalGenerationTask,
   generationApi,
   globalApi,
 } from '@/services/api';
+
+type Translate = (key: string, vars?: Record<string, unknown>) => string;
 
 const TASK_TYPE_LABEL: Record<GenerationTask['type'], string> = {
   test_plan: '生成测试计划',
@@ -55,13 +58,8 @@ const TASK_STATUS_OPTIONS = Object.entries(TASK_STATUS_META).map(([value, meta])
   label: meta.label,
 }));
 
-function formatTime(value: string | null | undefined): string {
-  if (!value) return '-';
-  return new Date(value).toLocaleString('zh-CN', { hour12: false });
-}
-
-function displayError(error: string | null | undefined): string {
-  if (!error) return '任务执行失败，未返回具体失败原因';
+function displayError(error: string | null | undefined, t: Translate): string {
+  if (!error) return t('任务执行失败，未返回具体失败原因');
   const cleaned = error
     .replace(/<[^>]*>/g, ' ')
     .replace(/\s+/g, ' ')
@@ -69,41 +67,59 @@ function displayError(error: string | null | undefined): string {
   return cleaned || error;
 }
 
-function taskResultSummary(record: GenerationTask): string {
-  if (record.status === 'pending') return '等待执行';
-  if (record.status === 'running') return record.stage || '执行中';
-  if (record.status === 'cancelled') return '任务已取消';
-  if (record.status === 'failed') return displayError(record.error);
+function taskResultSummary(record: GenerationTask, t: Translate): string {
+  if (record.status === 'pending') return t('等待执行');
+  if (record.status === 'running') return record.stage || t('执行中');
+  if (record.status === 'cancelled') return t('任务已取消');
+  if (record.status === 'failed') return displayError(record.error, t);
   const result = record.result ?? {};
   if (record.type === 'test_plan' && result.planId) {
-    return `计划已生成（${result.riskLevel ?? '-'}）`;
+    return t('计划已生成（{riskLevel}）', { riskLevel: result.riskLevel ?? '-' });
   }
   if (record.type === 'api_cases') {
-    return `生成 ${result.generatedCount ?? 0} / 采纳候选 ${result.savedCount ?? 0} / 拒绝 ${result.rejectedCount ?? 0}`;
+    return t('生成 {generated} / 采纳候选 {saved} / 拒绝 {rejected}', {
+      generated: result.generatedCount ?? 0,
+      saved: result.savedCount ?? 0,
+      rejected: result.rejectedCount ?? 0,
+    });
   }
   if (record.type === 'test_suites') {
-    return `生成并保存 ${result.savedCount ?? 0} 个套件`;
+    return t('生成并保存 {count} 个套件', { count: result.savedCount ?? 0 });
   }
   if (record.type === 'test_data_sets') {
-    return `生成并保存 ${result.savedCount ?? 0} 个数据集`;
+    return t('生成并保存 {count} 个数据集', { count: result.savedCount ?? 0 });
   }
   if (record.type === 'business_flows') {
-    return `分析并生成 ${result.savedCount ?? 0} 条业务流（模型 v${result.modelVersion ?? '-'}）`;
+    return t('分析并生成 {count} 条业务流（模型 v{version}）', {
+      count: result.savedCount ?? 0,
+      version: result.modelVersion ?? '-',
+    });
   }
   if (record.type === 'endpoint_schemas') {
     const updated = Number(result.updatedCount ?? 0);
     const remaining = Number(result.remainingCount ?? 0);
     if (updated > 0) {
-      return `补全 ${updated} 个接口的请求参数 / 数据模型（模型 v${result.modelVersion ?? '-'}）${
-        remaining > 0 ? `，仍有 ${remaining} 个待补全` : '，已全部补全'
-      }`;
+      return remaining > 0
+        ? t(
+            '补全 {updated} 个接口的请求参数 / 数据模型（模型 v{version}），仍有 {remaining} 个待补全',
+            {
+              updated,
+              version: result.modelVersion ?? '-',
+              remaining,
+            },
+          )
+        : t('补全 {updated} 个接口的请求参数 / 数据模型（模型 v{version}），已全部补全', {
+            updated,
+            version: result.modelVersion ?? '-',
+          });
     }
-    return String(result.message ?? '接口模型已完整');
+    return String(result.message ?? t('接口模型已完整'));
   }
   return '-';
 }
 
 export default function TasksPage() {
+  const { t } = useI18n();
   const location = useLocation();
   const queryClient = useQueryClient();
   const initialParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
@@ -176,24 +192,24 @@ export default function TasksPage() {
   const cancelMutation = useMutation({
     mutationFn: (task: GlobalGenerationTask) => generationApi.cancelTask(task.projectId, task.id),
     onSuccess: () => {
-      message.success('已取消任务');
+      message.success(t('已取消任务'));
       queryClient.invalidateQueries({ queryKey: ['global-tasks'] });
       queryClient.invalidateQueries({ queryKey: ['global-task'] });
     },
     onError: (error: unknown) => {
-      message.error(error instanceof Error ? error.message : '取消任务失败');
+      message.error(error instanceof Error ? error.message : t('取消任务失败'));
     },
   });
 
   const retryMutation = useMutation({
     mutationFn: (task: GlobalGenerationTask) => generationApi.retryTask(task.projectId, task.id),
     onSuccess: () => {
-      message.success('已重新提交任务');
+      message.success(t('已重新提交任务'));
       queryClient.invalidateQueries({ queryKey: ['global-tasks'] });
       queryClient.invalidateQueries({ queryKey: ['global-task'] });
     },
     onError: (error: unknown) => {
-      message.error(error instanceof Error ? error.message : '重试任务失败');
+      message.error(error instanceof Error ? error.message : t('重试任务失败'));
     },
   });
 
@@ -204,13 +220,13 @@ export default function TasksPage() {
 
   const columns: TableProps<GlobalGenerationTask>['columns'] = [
     {
-      title: '任务类型',
+      title: t('任务类型'),
       dataIndex: 'type',
       width: 150,
-      render: (value: GenerationTask['type']) => TASK_TYPE_LABEL[value] ?? value,
+      render: (value: GenerationTask['type']) => t(TASK_TYPE_LABEL[value] ?? value),
     },
     {
-      title: '所属项目',
+      title: t('所属项目'),
       dataIndex: 'projectName',
       width: 170,
       render: (_: string, record) => (
@@ -223,21 +239,21 @@ export default function TasksPage() {
             history.push(`/projects/${record.projectId}`);
           }}
         >
-          {record.projectName || '未知项目'}
+          {record.projectName || t('未知项目')}
         </Button>
       ),
     },
     {
-      title: '状态',
+      title: t('状态'),
       dataIndex: 'status',
       width: 100,
       render: (value: GenerationTask['status']) => {
         const meta = TASK_STATUS_META[value];
-        return <Tag color={meta.color}>{meta.label}</Tag>;
+        return <Tag color={meta.color}>{t(meta.label)}</Tag>;
       },
     },
     {
-      title: '进度 / 阶段',
+      title: t('进度 / 阶段'),
       key: 'progress',
       width: 190,
       render: (_, record) => (
@@ -262,11 +278,11 @@ export default function TasksPage() {
       ),
     },
     {
-      title: '执行结果 / 失败原因',
+      title: t('执行结果 / 失败原因'),
       key: 'summary',
       width: 340,
       render: (_, record) => {
-        const summary = taskResultSummary(record);
+        const summary = taskResultSummary(record, t);
         return (
           <Typography.Text
             type={record.status === 'failed' ? 'danger' : 'secondary'}
@@ -279,20 +295,20 @@ export default function TasksPage() {
       },
     },
     {
-      title: '模型',
+      title: t('模型'),
       key: 'model',
       width: 170,
       render: (_, record) =>
         record.provider && record.model ? `${record.provider} / ${record.model}` : '-',
     },
     {
-      title: '创建时间',
+      title: t('创建时间'),
       dataIndex: 'createdAt',
       width: 170,
-      render: (value: string) => formatTime(value),
+      render: (value: string) => formatDateTime(value),
     },
     {
-      title: '操作',
+      title: t('操作'),
       key: 'action',
       width: 100,
       fixed: 'right',
@@ -305,7 +321,7 @@ export default function TasksPage() {
             setSelectedTaskId(record.id);
           }}
         >
-          查看详情
+          {t('查看详情')}
         </Button>
       ),
     },
@@ -319,8 +335,8 @@ export default function TasksPage() {
 
   return (
     <PageContainer
-      title="任务列表"
-      subTitle="汇总所有可访问项目的 AI 生成与补全任务，可查看执行进度、结果与失败原因"
+      title={t('任务列表')}
+      subTitle={t('汇总所有可访问项目的 AI 生成与补全任务，可查看执行进度、结果与失败原因')}
     >
       <Card>
         <Space wrap style={{ marginBottom: 12 }}>
@@ -328,7 +344,7 @@ export default function TasksPage() {
             allowClear
             showSearch
             optionFilterProp="label"
-            placeholder="全部项目"
+            placeholder={t('全部项目')}
             style={{ width: 200 }}
             value={projectId}
             onChange={(value) => {
@@ -339,30 +355,36 @@ export default function TasksPage() {
           />
           <Select
             allowClear
-            placeholder="任务状态"
+            placeholder={t('任务状态')}
             style={{ width: 140 }}
             value={statusFilter}
             onChange={(value) => {
               setStatusFilter(value);
               setPage(1);
             }}
-            options={TASK_STATUS_OPTIONS}
+            options={TASK_STATUS_OPTIONS.map((option) => ({
+              value: option.value,
+              label: t(option.label),
+            }))}
           />
           <Select
             allowClear
-            placeholder="任务类型"
+            placeholder={t('任务类型')}
             style={{ width: 180 }}
             value={typeFilter}
             onChange={(value) => {
               setTypeFilter(value);
               setPage(1);
             }}
-            options={TASK_TYPE_OPTIONS}
+            options={TASK_TYPE_OPTIONS.map((option) => ({
+              value: option.value,
+              label: t(option.label),
+            }))}
           />
           <Input
             allowClear
             prefix={<SearchOutlined />}
-            placeholder="搜索项目 / 阶段 / 失败原因"
+            placeholder={t('搜索项目 / 阶段 / 失败原因')}
             style={{ width: 260 }}
             value={keyword}
             onChange={(event) => {
@@ -378,9 +400,9 @@ export default function TasksPage() {
               if (selectedTaskId) detailQuery.refetch();
             }}
           >
-            刷新
+            {t('刷新')}
           </Button>
-          <Typography.Text type="secondary">共 {total} 个任务</Typography.Text>
+          <Typography.Text type="secondary">{t('共 {total} 个任务', { total })}</Typography.Text>
         </Space>
 
         <Table<GlobalGenerationTask>
@@ -390,7 +412,7 @@ export default function TasksPage() {
           columns={columns}
           dataSource={rows}
           scroll={{ x: 1380 }}
-          locale={{ emptyText: '暂无任务' }}
+          locale={{ emptyText: t('暂无任务') }}
           onRow={(record) => ({
             onClick: () => setSelectedTaskId(record.id),
             style: { cursor: 'pointer' },
@@ -400,7 +422,7 @@ export default function TasksPage() {
             pageSize,
             total,
             showSizeChanger: true,
-            showTotal: (count) => `共 ${count} 个任务`,
+            showTotal: (count) => t('共 {count} 个任务', { count }),
             onChange: (nextPage, nextPageSize) => {
               setPage(nextPage);
               setPageSize(nextPageSize);
@@ -412,7 +434,7 @@ export default function TasksPage() {
       <Drawer
         open={Boolean(selectedTaskId)}
         width={760}
-        title="任务详情"
+        title={t('任务详情')}
         onClose={() => setSelectedTaskId(null)}
         extra={
           selectedTask ? (
@@ -421,7 +443,7 @@ export default function TasksPage() {
                 size="small"
                 onClick={() => history.push(`/projects/${selectedTask.projectId}`)}
               >
-                前往项目
+                {t('前往项目')}
               </Button>
               {(selectedTask.status === 'pending' || selectedTask.status === 'running') && (
                 <Button
@@ -430,7 +452,7 @@ export default function TasksPage() {
                   loading={cancelMutation.isPending}
                   onClick={() => cancelMutation.mutate(selectedTask)}
                 >
-                  取消任务
+                  {t('取消任务')}
                 </Button>
               )}
               {(selectedTask.status === 'failed' || selectedTask.status === 'cancelled') && (
@@ -440,7 +462,7 @@ export default function TasksPage() {
                   loading={retryMutation.isPending}
                   onClick={() => retryMutation.mutate(selectedTask)}
                 >
-                  重试任务
+                  {t('重试任务')}
                 </Button>
               )}
             </Space>
@@ -455,10 +477,10 @@ export default function TasksPage() {
               <Alert
                 type="error"
                 showIcon
-                message="任务执行失败"
+                message={t('任务执行失败')}
                 description={
                   <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                    {displayError(selectedTask.error)}
+                    {displayError(selectedTask.error, t)}
                   </div>
                 }
               />
@@ -467,41 +489,41 @@ export default function TasksPage() {
               <Alert
                 type="info"
                 showIcon
-                message="任务已取消"
-                description="该任务在完成前被取消，可点击右上角「重试任务」重新执行。"
+                message={t('任务已取消')}
+                description={t('该任务在完成前被取消，可点击右上角「重试任务」重新执行。')}
               />
             )}
             {detailQuery.error && (
               <Alert
                 type="warning"
                 showIcon
-                message="任务详情刷新失败"
+                message={t('任务详情刷新失败')}
                 description={
-                  detailQuery.error instanceof Error ? detailQuery.error.message : '请稍后重试'
+                  detailQuery.error instanceof Error ? detailQuery.error.message : t('请稍后重试')
                 }
               />
             )}
 
             <Descriptions bordered column={2} size="small">
-              <Descriptions.Item label="任务类型">
-                {TASK_TYPE_LABEL[selectedTask.type] ?? selectedTask.type}
+              <Descriptions.Item label={t('任务类型')}>
+                {t(TASK_TYPE_LABEL[selectedTask.type] ?? selectedTask.type)}
               </Descriptions.Item>
-              <Descriptions.Item label="状态">
+              <Descriptions.Item label={t('状态')}>
                 <Tag color={TASK_STATUS_META[selectedTask.status].color}>
-                  {TASK_STATUS_META[selectedTask.status].label}
+                  {t(TASK_STATUS_META[selectedTask.status].label)}
                 </Tag>
               </Descriptions.Item>
-              <Descriptions.Item label="所属项目" span={2}>
+              <Descriptions.Item label={t('所属项目')} span={2}>
                 <Button
                   type="link"
                   size="small"
                   style={{ paddingInline: 0 }}
                   onClick={() => history.push(`/projects/${selectedTask.projectId}`)}
                 >
-                  {selectedTask.projectName || '未知项目'}
+                  {selectedTask.projectName || t('未知项目')}
                 </Button>
               </Descriptions.Item>
-              <Descriptions.Item label="进度">
+              <Descriptions.Item label={t('进度')}>
                 <Progress
                   percent={selectedTask.progress}
                   size="small"
@@ -516,26 +538,26 @@ export default function TasksPage() {
                   }
                 />
               </Descriptions.Item>
-              <Descriptions.Item label="阶段">{selectedTask.stage || '-'}</Descriptions.Item>
-              <Descriptions.Item label="创建时间">
-                {formatTime(selectedTask.createdAt)}
+              <Descriptions.Item label={t('阶段')}>{selectedTask.stage || '-'}</Descriptions.Item>
+              <Descriptions.Item label={t('创建时间')}>
+                {formatDateTime(selectedTask.createdAt)}
               </Descriptions.Item>
-              <Descriptions.Item label="完成时间">
-                {formatTime(selectedTask.finishedAt)}
+              <Descriptions.Item label={t('完成时间')}>
+                {formatDateTime(selectedTask.finishedAt)}
               </Descriptions.Item>
-              <Descriptions.Item label="模型服务">
+              <Descriptions.Item label={t('模型服务')}>
                 {[selectedTask.provider, selectedTask.model].filter(Boolean).join(' / ') || '-'}
               </Descriptions.Item>
-              <Descriptions.Item label="提示词版本">
+              <Descriptions.Item label={t('提示词版本')}>
                 {selectedTask.promptVersion || '-'}
               </Descriptions.Item>
               {prompt && (
-                <Descriptions.Item label="自定义提示词" span={2}>
+                <Descriptions.Item label={t('自定义提示词')} span={2}>
                   <Typography.Text style={{ whiteSpace: 'pre-wrap' }}>{prompt}</Typography.Text>
                 </Descriptions.Item>
               )}
               {Object.keys(extraInput).length > 0 && (
-                <Descriptions.Item label="输入参数" span={2}>
+                <Descriptions.Item label={t('输入参数')} span={2}>
                   <pre style={{ margin: 0, maxHeight: 220, overflow: 'auto' }}>
                     {JSON.stringify(extraInput, null, 2)}
                   </pre>
@@ -543,9 +565,12 @@ export default function TasksPage() {
               )}
             </Descriptions>
 
-            <Card size="small" title={selectedTask.status === 'failed' ? '失败详情' : '执行结果'}>
+            <Card
+              size="small"
+              title={t(selectedTask.status === 'failed' ? '失败详情' : '执行结果')}
+            >
               <Typography.Paragraph style={{ marginBottom: hasResult ? 12 : 0 }}>
-                {taskResultSummary(selectedTask)}
+                {taskResultSummary(selectedTask, t)}
               </Typography.Paragraph>
               {hasResult && (
                 <pre style={{ margin: 0, maxHeight: 320, overflow: 'auto' }}>
@@ -555,7 +580,7 @@ export default function TasksPage() {
             </Card>
           </Space>
         ) : (
-          <Empty description="未找到任务详情" />
+          <Empty description={t('未找到任务详情')} />
         )}
       </Drawer>
     </PageContainer>

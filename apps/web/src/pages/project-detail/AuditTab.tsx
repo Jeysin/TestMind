@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { Table, Tag } from 'antd';
+import { formatDateTime, useI18n } from '@/i18n';
 import { type AuditLog, auditApi } from '@/services/api';
 
 export function AuditTab({ projectId }: { projectId: string }) {
+  const { t } = useI18n();
   const auditQuery = useQuery({
     queryKey: ['project', projectId, 'audit-logs'],
     queryFn: () => auditApi.list(projectId),
@@ -19,25 +21,25 @@ export function AuditTab({ projectId }: { projectId: string }) {
         pagination={{ pageSize: 20 }}
         columns={[
           {
-            title: '时间',
+            title: t('时间'),
             dataIndex: 'createdAt',
             width: 190,
-            render: (value: string) => new Date(value).toLocaleString(),
+            render: (value: string) => formatDateTime(value),
           },
           {
-            title: '操作人',
+            title: t('操作人'),
             dataIndex: 'actorEmail',
             width: 200,
             render: (value: string) => value || '-',
           },
           {
-            title: '动作',
+            title: t('动作'),
             dataIndex: 'action',
             width: 260,
             render: (value: string) => <Tag>{value}</Tag>,
           },
           {
-            title: '资源',
+            title: t('资源'),
             dataIndex: 'resourceType',
             width: 140,
             render: (value: string) => value || '-',

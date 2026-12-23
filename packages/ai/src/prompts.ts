@@ -1,4 +1,5 @@
 import type { SystemContext } from './context';
+import { languageRule, type OutputLocale } from './locale';
 import type { ChatMessage } from './types';
 
 export const PROMPT_SAFETY_GUARD =
@@ -25,7 +26,7 @@ const USER_PROMPT_RULE =
 
 export function buildTestPlanMessages(
   context: SystemContext,
-  options: { prompt?: string } = {},
+  options: { prompt?: string; locale?: OutputLocale } = {},
 ): ChatMessage[] {
   const system = `You are a senior software test architect. Based on the system model, design a risk-based API test plan.
 Return JSON only with this shape:
@@ -41,6 +42,7 @@ Rules:
 - endpoints must use "METHOD /path" format from the provided system model.
 - Focus on high-risk endpoints and core business flows first.
 - Scenarios must come from: positive, negative, boundary, auth, exception, idempotency, not_found.
+- ${languageRule(options.locale)}
 - ${USER_PROMPT_RULE}
 - ${PROMPT_SAFETY_GUARD}
 - Do not include markdown fences.`;
@@ -63,6 +65,7 @@ export function buildApiCasesMessages(
     existingSignatures?: string[];
     endpointRefs?: string[];
     prompt?: string;
+    locale?: OutputLocale;
   } = {},
 ): ChatMessage[] {
   const system = `You are a senior API test designer. Generate executable API test cases for the given endpoints.
@@ -106,6 +109,7 @@ Rules:
 - Use scenario "idempotency" for write operations; set an Idempotency-Key header variable and expect the success status.
 - Do not generate duplicate cases with the same method + path + scenario.
 - Variables referenced as {{name}} must be declared in variables.
+- ${languageRule(options.locale)}
 - ${USER_PROMPT_RULE}
 - ${PROMPT_SAFETY_GUARD}
 - Do not include markdown fences.`;
@@ -131,6 +135,7 @@ export function buildTestSuitesMessages(input: {
   context: Record<string, unknown>;
   cases: Array<Record<string, unknown>>;
   prompt?: string;
+  locale?: OutputLocale;
 }): ChatMessage[] {
   const system = `You are a senior QA lead. Organise the existing test cases into runnable test suites for the project.
 Return JSON only with this shape:
@@ -144,6 +149,7 @@ Rules:
 - Every suite must include at least one valid case id.
 - Prefer 1-4 focused suites (e.g. smoke, regression, key business flow); avoid overlapping suites with the same purpose.
 - type must be smoke, regression or custom.
+- ${languageRule(input.locale)}
 - ${USER_PROMPT_RULE}
 - ${PROMPT_SAFETY_GUARD}
 - Do not include markdown fences.`;
@@ -159,6 +165,7 @@ export function buildBusinessFlowsMessages(input: {
   sourceFiles?: Array<{ path: string; content: string }>;
   existingFlows?: string[];
   prompt?: string;
+  locale?: OutputLocale;
 }): ChatMessage[] {
   const system = `You are a senior software architect. Analyze the API endpoint list (and source code when provided) to identify end-to-end business flows.
 Return JSON only with this shape:
@@ -173,6 +180,7 @@ Rules:
 - Prefer 2-8 cohesive business flows covering the most important user journeys; skip purely technical or health-check endpoints.
 - Use the source code to understand domain relationships between endpoints, but never invent endpoints that are not in the provided endpoint list.
 - Set riskLevel high for money/payment/order/auth/permission related flows, medium for core CRUD journeys, low for auxiliary flows.
+- ${languageRule(input.locale)}
 - ${USER_PROMPT_RULE}
 - ${PROMPT_SAFETY_GUARD}
 - Do not include markdown fences.`;
@@ -187,6 +195,7 @@ export function buildEndpointSchemasMessages(input: {
   endpoints: Array<Record<string, unknown>>;
   sourceFiles?: Array<{ path: string; content: string }>;
   prompt?: string;
+  locale?: OutputLocale;
 }): ChatMessage[] {
   const system = `You are a senior API schema analyst. Infer request parameters, request body schema and response schema for API endpoints using the endpoint metadata and repository source code.
 Return JSON only with this shape:
@@ -217,6 +226,7 @@ Rules:
 - If analysis.gaps mentions external-wrapper, external-type, raw-generic or dynamic-type, replace any approximate schema with a complete schema inferred from the source code context, including real wrapper fields (such as code/message/data or list/total) when evidenced.
 - For every target endpoint you MUST return a non-null requestSchema when analysis.requestBodyKind is "unknown" and a non-null responseSchema when analysis.responseBodyKind is "unknown"; never omit a missing schema. When an external class is unavailable, infer a minimal reasonable object schema from endpoint semantics and field usage, and note assumptions in summary.
 - For requestContentType use application/json unless code indicates multipart/form-data or application/x-www-form-urlencoded.
+- ${languageRule(input.locale)}
 - ${USER_PROMPT_RULE}
 - ${PROMPT_SAFETY_GUARD}
 - Do not include markdown fences.`;
@@ -231,6 +241,7 @@ export function buildTestDataSetsMessages(input: {
   context: Record<string, unknown>;
   cases?: Array<Record<string, unknown>>;
   prompt?: string;
+  locale?: OutputLocale;
 }): ChatMessage[] {
   const system = `You are a senior test data engineer. Create reusable test data sets whose fields can be referenced as {{field}} in API test cases.
 Return JSON only with this shape:
@@ -244,6 +255,7 @@ Rules:
 - Keep values realistic, safe fake data (e.g. example.com, demo values); never include real credentials, tokens or personal data.
 - Prefer 1-3 focused datasets (e.g. valid inputs, boundary values, invalid inputs).
 - Field names should match variables or request fields from the provided cases and endpoints.
+- ${languageRule(input.locale)}
 - ${USER_PROMPT_RULE}
 - ${PROMPT_SAFETY_GUARD}
 - Do not include markdown fences.`;
@@ -259,6 +271,7 @@ export function buildUpdateProposalMessages(input: {
   changes: Array<Record<string, unknown>>;
   reasons: string[];
   endpoint?: Record<string, unknown> | null;
+  locale?: OutputLocale;
 }): ChatMessage[] {
   const system = `You are a senior API test engineer. An API contract changed and an existing test case may need to be updated.
 Return JSON only with this shape:
@@ -280,6 +293,7 @@ Rules:
 - If a request field type or enum changed, update the request body sample values accordingly.
 - If a response field changed, update assertions referencing that field (expected values/types); remove assertions for removed response fields.
 - If the endpoint was removed, add tag "deprecated" and a note in description instead of deleting assertions.
+- ${languageRule(input.locale)}
 - ${PROMPT_SAFETY_GUARD}
 - Do not include markdown fences.`;
   const user = JSON.stringify(input, null, 2);
@@ -295,6 +309,7 @@ export function buildPerfScenarioMessages(input: {
   targetEndpoints?: string[];
   prompt?: string;
   limits?: { maxVus: number; maxDurationSec: number };
+  locale?: OutputLocale;
 }): ChatMessage[] {
   const system = `You are a senior performance test engineer. Design a k6 load test scenario for the given API system model.
 Return JSON only with this shape:
@@ -313,6 +328,7 @@ Rules:
 - stages durations use s/m format (e.g. "10s", "1m"); total duration and max target VU must stay within the given limits.
 - thresholds must be realistic for the selected endpoints; errorRate is between 0 and 1.
 - rationale must explain endpoint selection, load shape and thresholds.
+- ${languageRule(input.locale)}
 - ${PROMPT_SAFETY_GUARD}
 - Do not include markdown fences.`;
   const user = JSON.stringify(input, null, 2);
@@ -333,6 +349,7 @@ export function buildUiCasesMessages(input: {
   } | null;
   prompt?: string;
   existingCases?: string[];
+  locale?: OutputLocale;
 }): ChatMessage[] {
   const system = `You are a senior web UI test engineer. Generate executable end-to-end web UI test cases for core user journeys (login, core CRUD, critical path) based on the API system model and the optional live page accessibility snapshot.
 Return JSON only with this shape:
@@ -362,6 +379,7 @@ Rules:
 - Every case must include at least one explicit assertion step (assertText / assertVisible / assertUrl / assertValue).
 - Variables referenced as {{name}} must be declared in variables.
 - Keep each case focused on one core journey and avoid duplicating existingCases.
+- ${languageRule(input.locale)}
 - ${PROMPT_SAFETY_GUARD}
 - Do not include markdown fences.`;
   const user = JSON.stringify(input, null, 2);
@@ -380,6 +398,7 @@ export function buildUiHealMessages(input: {
   ariaSnapshot: string;
   domSnippet: string;
   previousAttempts: Array<Record<string, unknown>>;
+  locale?: OutputLocale;
 }): ChatMessage[] {
   const system = `You are a senior web UI test engineer performing semantic locator self-healing. A step failed to locate its element, and you must propose candidate locators for the SAME step intent using the live accessibility snapshot.
 Return JSON only with this shape:
@@ -397,6 +416,7 @@ Rules:
 - Choose the most specific accessible locator that uniquely identifies the element in the ariaSnapshot; copy role and name exactly as shown in the snapshot.
 - Confidence must be between 0 and 1; use <= 0.7 when uncertain.
 - If the element appears to be gone, or the page content/logic changed such that the assertion expected value or the step itself must change, set requiresAssertionChange or requiresStepChange to true, return an empty candidates array, and explain in note. Those changes require human review and must not be applied automatically.
+- ${languageRule(input.locale)}
 - ${PROMPT_SAFETY_GUARD}
 - Do not include markdown fences.`;
   const user = JSON.stringify(input, null, 2);
@@ -412,6 +432,7 @@ export function buildDesktopUiCasesMessages(input: {
   prompt?: string;
   existingCases?: string[];
   desktopTree?: string | null;
+  locale?: OutputLocale;
 }): ChatMessage[] {
   const platformRule =
     input.platform === 'windows'
@@ -446,6 +467,7 @@ Rules:
 - Every case must include at least one explicit assertion step.
 - Variables referenced as {{name}} must be declared in variables.
 - Keep each case focused on one core journey and avoid duplicating existingCases.
+- ${languageRule(input.locale)}
 - ${PROMPT_SAFETY_GUARD}
 - Do not include markdown fences.`;
   const user = JSON.stringify(input, null, 2);
@@ -463,6 +485,7 @@ export function buildDesktopUiHealMessages(input: {
   windowTitle: string;
   treeSnapshot: string;
   previousAttempts: Array<Record<string, unknown>>;
+  locale?: OutputLocale;
 }): ChatMessage[] {
   const locatorRule =
     input.platform === 'windows'
@@ -486,6 +509,7 @@ Rules:
 - Choose the most specific semantic locator that uniquely identifies the control in the snapshot.
 - Confidence must be between 0 and 1; use <= 0.7 when uncertain.
 - If the control appears to be gone, or the assertion expected value / business step must change, set requiresAssertionChange or requiresStepChange to true, return an empty candidates array, and explain in note. Those changes require human review and must not be applied automatically.
+- ${languageRule(input.locale)}
 - ${PROMPT_SAFETY_GUARD}
 - Do not include markdown fences.`;
   const user = JSON.stringify(input, null, 2);
@@ -503,6 +527,7 @@ export function buildPerfInterpretationMessages(input: {
   baselineComparison: Record<string, unknown>;
   loadProfile: Record<string, unknown>;
   timeSeriesSummary?: Record<string, unknown>;
+  locale?: OutputLocale;
 }): ChatMessage[] {
   const system = `You are a senior performance engineer. Analyze a k6 performance run and explain results with evidence.
 Return JSON only with this shape:
@@ -519,6 +544,7 @@ Rules:
 - Do not claim degradation when baselineComparison.available is false; state that no baseline exists instead.
 - Suspected bottlenecks are hypotheses, never assert root causes without evidence; confidence must be between 0 and 1 (<= 0.7 for hypotheses).
 - If thresholds failed, mention which threshold expressions failed.
+- ${languageRule(input.locale)}
 - ${PROMPT_SAFETY_GUARD}
 - Do not include markdown fences.`;
   const user = JSON.stringify(input, null, 2);

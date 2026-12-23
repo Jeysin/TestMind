@@ -20,6 +20,7 @@ import {
   DEFECT_SEVERITY_META,
   DEFECT_STATUS_META,
 } from '@/constants/defects';
+import { formatDateTime, t as translateText, useI18n } from '@/i18n';
 import { type GlobalListParams, globalApi, type Paginated } from '@/services/api';
 import styles from './resources.module.css';
 
@@ -149,19 +150,6 @@ function optionsFromMeta(meta: Record<string, { label: string }>, keys?: string[
   return list.map((value) => ({ value, label: meta[value]?.label ?? value }));
 }
 
-function formatTime(value: unknown): string {
-  if (!value) return '-';
-  const date = new Date(String(value));
-  if (Number.isNaN(date.getTime())) return '-';
-  return date.toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
 function text(value: unknown): string {
   if (value === undefined || value === null || value === '') return '-';
   return String(value);
@@ -174,7 +162,7 @@ function countOf(value: unknown): number {
 function metaTag(meta: Record<string, { label: string; color: string }>, value: unknown) {
   const key = String(value ?? '');
   const item = meta[key] ?? { label: key || '-', color: 'default' };
-  return <Tag color={item.color}>{item.label}</Tag>;
+  return <Tag color={item.color}>{translateText(item.label)}</Tag>;
 }
 
 function tagsCell(value: unknown) {
@@ -207,7 +195,7 @@ function projectColumn(tab: string): Column {
         className={styles.projectLink}
         onClick={() => goProject(record.projectId, tab)}
       >
-        {record.projectName || '未知项目'}
+        {record.projectName || translateText('未知项目')}
       </Button>
     ),
   };
@@ -221,7 +209,7 @@ function actionColumn(tab: string): Column {
     fixed: 'right',
     render: (_value: unknown, record: Row) => (
       <Button type="link" size="small" onClick={() => goProject(record.projectId, tab)}>
-        查看
+        {translateText('查看')}
       </Button>
     ),
   };
@@ -400,7 +388,7 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
         title: '更新时间',
         dataIndex: 'updatedAt',
         width: 170,
-        render: (value: unknown) => formatTime(value),
+        render: (value: unknown) => formatDateTime(value),
       },
       actionColumn('test-plans'),
     ],
@@ -489,7 +477,7 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
         title: '更新时间',
         dataIndex: 'updatedAt',
         width: 170,
-        render: (value: unknown) => formatTime(value),
+        render: (value: unknown) => formatDateTime(value),
       },
       actionColumn('test-cases'),
     ],
@@ -533,7 +521,7 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
         title: '更新时间',
         dataIndex: 'updatedAt',
         width: 170,
-        render: (value: unknown) => formatTime(value),
+        render: (value: unknown) => formatDateTime(value),
       },
       actionColumn('suites'),
     ],
@@ -571,7 +559,7 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
         title: '更新时间',
         dataIndex: 'updatedAt',
         width: 170,
-        render: (value: unknown) => formatTime(value),
+        render: (value: unknown) => formatDateTime(value),
       },
       actionColumn('data-sets'),
     ],
@@ -623,7 +611,7 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
         title: '更新时间',
         dataIndex: 'updatedAt',
         width: 170,
-        render: (value: unknown) => formatTime(value),
+        render: (value: unknown) => formatDateTime(value),
       },
       actionColumn('perf'),
     ],
@@ -665,7 +653,7 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
             : record.type === 'ui_desktop'
               ? 'desktop'
               : 'web';
-          return PLATFORM_LABELS[platform] ?? platform;
+          return translateText(PLATFORM_LABELS[platform] ?? platform);
         },
       },
       {
@@ -698,7 +686,7 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
         title: '更新时间',
         dataIndex: 'updatedAt',
         width: 170,
-        render: (value: unknown) => formatTime(value),
+        render: (value: unknown) => formatDateTime(value),
       },
       actionColumn('ui'),
     ],
@@ -757,7 +745,7 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
         title: '创建时间',
         dataIndex: 'createdAt',
         width: 170,
-        render: (value: unknown) => formatTime(value),
+        render: (value: unknown) => formatDateTime(value),
       },
       actionColumn('runs'),
     ],
@@ -794,7 +782,11 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
         width: 110,
         render: (value: unknown) => {
           const meta = DEFECT_STATUS_META[value as keyof typeof DEFECT_STATUS_META];
-          return meta ? <Tag color={meta.color}>{meta.label}</Tag> : <Tag>{text(value)}</Tag>;
+          return meta ? (
+            <Tag color={meta.color}>{translateText(meta.label)}</Tag>
+          ) : (
+            <Tag>{text(value)}</Tag>
+          );
         },
       },
       {
@@ -803,7 +795,11 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
         width: 100,
         render: (value: unknown) => {
           const meta = DEFECT_SEVERITY_META[value as keyof typeof DEFECT_SEVERITY_META];
-          return meta ? <Tag color={meta.color}>{meta.label}</Tag> : <Tag>{text(value)}</Tag>;
+          return meta ? (
+            <Tag color={meta.color}>{translateText(meta.label)}</Tag>
+          ) : (
+            <Tag>{text(value)}</Tag>
+          );
         },
       },
       {
@@ -812,14 +808,18 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
         width: 90,
         render: (value: unknown) => {
           const meta = DEFECT_PRIORITY_META[value as keyof typeof DEFECT_PRIORITY_META];
-          return meta ? <Tag color={meta.color}>{meta.label}</Tag> : <Tag>{text(value)}</Tag>;
+          return meta ? (
+            <Tag color={meta.color}>{translateText(meta.label)}</Tag>
+          ) : (
+            <Tag>{text(value)}</Tag>
+          );
         },
       },
       {
         title: '更新时间',
         dataIndex: 'updatedAt',
         width: 170,
-        render: (value: unknown) => formatTime(value),
+        render: (value: unknown) => formatDateTime(value),
       },
       actionColumn('defects'),
     ],
@@ -836,7 +836,7 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
         title: '时间',
         dataIndex: 'createdAt',
         width: 175,
-        render: (value: unknown) => formatTime(value),
+        render: (value: unknown) => formatDateTime(value),
       },
       {
         title: '所属项目',
@@ -850,10 +850,10 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
               className={styles.projectLink}
               onClick={() => goProject(String(record.projectId), 'audit')}
             >
-              {record.projectName || '未知项目'}
+              {record.projectName || translateText('未知项目')}
             </Button>
           ) : (
-            <Tag>实例级</Tag>
+            <Tag>{translateText('实例级')}</Tag>
           ),
       },
       {
@@ -928,6 +928,7 @@ async function fetchList(kind: ResourceKind, params: GlobalListParams): Promise<
 }
 
 function ResourceList({ kind }: { kind: ResourceKind }) {
+  const { t } = useI18n();
   const config = RESOURCE_CONFIGS[kind];
   const location = useLocation();
   const [projectId, setProjectId] = useState<string | undefined>(
@@ -989,9 +990,14 @@ function ResourceList({ kind }: { kind: ResourceKind }) {
 
   const rows = (listQuery.data?.items ?? []) as Row[];
   const total = listQuery.data?.total ?? 0;
+  const columns: Columns = config.columns.map((column) => ({
+    ...column,
+    title: typeof column.title === 'string' ? t(column.title) : column.title,
+  }));
+  const title = t(config.title);
 
   return (
-    <PageContainer title={config.title} subTitle={config.subtitle}>
+    <PageContainer title={title} subTitle={t(config.subtitle)}>
       <div className={styles.page}>
         <div className={styles.toolbar}>
           <Select
@@ -999,7 +1005,7 @@ function ResourceList({ kind }: { kind: ResourceKind }) {
             allowClear
             showSearch
             optionFilterProp="label"
-            placeholder="全部项目"
+            placeholder={t('全部项目')}
             loading={projectsQuery.isLoading}
             options={projectOptions}
             value={projectId}
@@ -1010,8 +1016,11 @@ function ResourceList({ kind }: { kind: ResourceKind }) {
               key={filter.key}
               className={styles.filterSelect}
               allowClear
-              placeholder={filter.placeholder}
-              options={filter.options}
+              placeholder={t(filter.placeholder)}
+              options={filter.options.map((option) => ({
+                ...option,
+                label: t(option.label),
+              }))}
               value={filterValues[filter.key]}
               onChange={(value) => updateFilter(filter.key, value)}
             />
@@ -1020,7 +1029,7 @@ function ResourceList({ kind }: { kind: ResourceKind }) {
             className={styles.search}
             allowClear
             prefix={<SearchOutlined />}
-            placeholder={config.searchPlaceholder}
+            placeholder={t(config.searchPlaceholder)}
             value={keyword}
             onChange={(event) => {
               setKeyword(event.target.value);
@@ -1028,21 +1037,21 @@ function ResourceList({ kind }: { kind: ResourceKind }) {
             }}
           />
           <Button icon={<ReloadOutlined />} onClick={() => void listQuery.refetch()}>
-            刷新
+            {t('刷新')}
           </Button>
           <span className={styles.spacer} />
-          <span className={styles.count}>共 {total} 条</span>
+          <span className={styles.count}>{t('共 {total} 条', { total })}</span>
         </div>
 
         {listQuery.isError ? (
           <Alert
             type="error"
             showIcon
-            message={`${config.title}加载失败`}
+            message={t('{title}加载失败', { title })}
             description={(listQuery.error as Error)?.message}
             action={
               <Button size="small" onClick={() => void listQuery.refetch()}>
-                重试
+                {t('重试')}
               </Button>
             }
           />
@@ -1053,13 +1062,13 @@ function ResourceList({ kind }: { kind: ResourceKind }) {
               size="middle"
               loading={listQuery.isLoading || listQuery.isFetching}
               dataSource={rows}
-              columns={config.columns}
+              columns={columns}
               scroll={{ x: 'max-content' }}
               locale={{
                 emptyText: (
                   <Empty
                     image={Empty.PRESENTED_IMAGE_SIMPLE}
-                    description={config.emptyText}
+                    description={t(config.emptyText)}
                     style={{ padding: '16px 0' }}
                   />
                 ),
@@ -1070,7 +1079,7 @@ function ResourceList({ kind }: { kind: ResourceKind }) {
                 total,
                 showSizeChanger: true,
                 pageSizeOptions: [10, 20, 50, 100],
-                showTotal: (count) => `共 ${count} 条`,
+                showTotal: (count) => t('共 {total} 条', { total: count }),
                 onChange: (nextPage, nextPageSize) => {
                   if (nextPageSize !== pageSize) {
                     setPageSize(nextPageSize);
@@ -1089,6 +1098,7 @@ function ResourceList({ kind }: { kind: ResourceKind }) {
 }
 
 export default function ResourcesPage() {
+  const { t } = useI18n();
   const location = useLocation();
   const normalized = location.pathname.replace(/\/+$/, '') || '/';
   const kind = PATH_TO_KIND[normalized];
@@ -1097,8 +1107,8 @@ export default function ResourcesPage() {
     return (
       <Result
         status="404"
-        title="页面不存在"
-        extra={<Button onClick={() => history.push('/workbench')}>返回工作台</Button>}
+        title={t('页面不存在')}
+        extra={<Button onClick={() => history.push('/workbench')}>{t('返回工作台')}</Button>}
       />
     );
   }

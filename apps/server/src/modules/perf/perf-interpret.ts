@@ -42,6 +42,11 @@ export interface PerfInterpretationInput {
   baselineComparison: PerfBaselineComparison;
   loadProfile: Record<string, unknown>;
   timeSeries?: PerfTimePoint[];
+  locale?: string | null;
+}
+
+function isEnglishLocale(locale: string | null | undefined): boolean {
+  return typeof locale === 'string' && locale.toLowerCase().startsWith('en');
 }
 
 const VERDICTS: PerfVerdict[] = [
@@ -62,29 +67,34 @@ function formatPercent(value: number): string {
   return `${(value * 100).toFixed(2)}%`;
 }
 
-function baselineSummaryText(comparison: PerfBaselineComparison): string {
-  if (!comparison.available) return '当前未配置激活基线，无法进行基线对比';
+function baselineSummaryText(comparison: PerfBaselineComparison, en = false): string {
+  if (!comparison.available) {
+    return en
+      ? 'No active baseline is configured; baseline comparison is unavailable'
+      : '当前未配置激活基线，无法进行基线对比';
+  }
+  const sep = en ? '; ' : '；';
+  const formatItem = (item: (typeof comparison.metrics)[number]) =>
+    en
+      ? `${item.metric} baseline ${item.baseline} → current ${item.current}${item.deltaPct !== null ? ` (${item.deltaPct > 0 ? '+' : ''}${item.deltaPct}%)` : ''}`
+      : `${item.metric} 基线 ${item.baseline} → 当前 ${item.current}${item.deltaPct !== null ? `（${item.deltaPct > 0 ? '+' : ''}${item.deltaPct}%）` : ''}`;
   if (comparison.status === 'degraded') {
     const details = comparison.metrics
       .filter((item) => item.status === 'degraded')
-      .map(
-        (item) =>
-          `${item.metric} 基线 ${item.baseline} → 当前 ${item.current}${item.deltaPct !== null ? `（${item.deltaPct > 0 ? '+' : ''}${item.deltaPct}%）` : ''}`,
-      )
-      .join('；');
-    return `相较基线出现退化：${details}`;
+      .map(formatItem)
+      .join(sep);
+    return en ? `Degraded compared with baseline: ${details}` : `相较基线出现退化：${details}`;
   }
   if (comparison.status === 'improved') {
     const details = comparison.metrics
       .filter((item) => item.status === 'improved')
-      .map(
-        (item) =>
-          `${item.metric} 基线 ${item.baseline} → 当前 ${item.current}${item.deltaPct !== null ? `（${item.deltaPct > 0 ? '+' : ''}${item.deltaPct}%）` : ''}`,
-      )
-      .join('；');
-    return `相较基线有所改善：${details}`;
+      .map(formatItem)
+      .join(sep);
+    return en ? `Improved compared with baseline: ${details}` : `相较基线有所改善：${details}`;
   }
-  return '相较基线整体持平（各项指标变化在容忍范围内）';
+  return en
+    ? 'Overall stable compared with baseline (changes within tolerance)'
+    : '相较基线整体持平（各项指标变化在容忍范围内）';
 }
 
 function failedThresholds(thresholdResults: PerfThresholdResult[]): PerfThresholdResult[] {
@@ -104,56 +114,87 @@ export function buildFallbackInterpretation(
   meta?: { provider?: string; model?: string; promptVersion?: string },
 ): PerfInterpretation {
   const { metrics, thresholds, thresholdResults, baselineComparison } = input;
+  const en = isEnglishLocale(input.locale);
+  const sep = en ? '; ' : '；';
+  const listSep = en ? ', ' : '、';
   const verdict = verdictFor(input);
   const failed = failedThresholds(thresholdResults);
+  const failedText = failed.map((item) => `${item.metric} ${item.expression}`).join(listSep);
   const thresholdText =
     thresholdResults.length === 0
-      ? '未设置阈值'
+      ? en
+        ? 'no thresholds configured'
+        : '未设置阈值'
       : failed.length === 0
-        ? '所有阈值均达标'
-        : `阈值未达标：${failed.map((item) => `${item.metric} ${item.expression}`).join('、')}`;
-  const summary = `场景「${input.scenarioName}」共执行 ${metrics.totalRequests} 次请求，RPS ${metrics.rps}，P95 ${metrics.p95Ms}ms、P99 ${metrics.p99Ms}ms，平均耗时 ${metrics.avgMs}ms，错误率 ${formatPercent(metrics.errorRate)}（${metrics.httpFailed}/${metrics.totalRequests}）；${thresholdText}；${baselineSummaryText(baselineComparison)}。`;
+        ? en
+          ? 'all thresholds passed'
+          : '所有阈值均达标'
+        : en
+          ? `thresholds failed: ${failedText}`
+          : `阈值未达标：${failedText}`;
+  const summary = en
+    ? `Scenario "${input.scenarioName}" executed ${metrics.totalRequests} requests, RPS ${metrics.rps}, P95 ${metrics.p95Ms}ms, P99 ${metrics.p99Ms}ms, average ${metrics.avgMs}ms, error rate ${formatPercent(metrics.errorRate)} (${metrics.httpFailed}/${metrics.totalRequests}); ${thresholdText}; ${baselineSummaryText(baselineComparison, true)}.`
+    : `场景「${input.scenarioName}」共执行 ${metrics.totalRequests} 次请求，RPS ${metrics.rps}，P95 ${metrics.p95Ms}ms、P99 ${metrics.p99Ms}ms，平均耗时 ${metrics.avgMs}ms，错误率 ${formatPercent(metrics.errorRate)}（${metrics.httpFailed}/${metrics.totalRequests}）；${thresholdText}；${baselineSummaryText(baselineComparison)}。`;
 
   const degradedMetrics = baselineComparison.metrics.filter((item) => item.status === 'degraded');
   const degradationDetected = failed.length > 0 || baselineComparison.status === 'degraded';
   const degradationDetails = [
     failed.length > 0
-      ? `阈值未达标：${failed.map((item) => `${item.metric} ${item.expression}`).join('、')}`
+      ? en
+        ? `thresholds failed: ${failedText}`
+        : `阈值未达标：${failedText}`
       : '',
     baselineComparison.available
-      ? baselineSummaryText(baselineComparison)
-      : '无激活基线，无法判定是否退化',
+      ? baselineSummaryText(baselineComparison, en)
+      : en
+        ? 'No active baseline; degradation cannot be determined'
+        : '无激活基线，无法判定是否退化',
   ]
     .filter(Boolean)
-    .join('；');
+    .join(sep);
 
   const bottlenecks: PerfInterpretationItem[] = [];
   if (metrics.p95Ms >= 200) {
     bottlenecks.push({
-      suspected: '被测接口处理耗时较高或下游依赖较慢（需结合服务端监控确认）',
+      suspected: en
+        ? 'Endpoint processing time is high or downstream dependencies are slow (confirm with server monitoring)'
+        : '被测接口处理耗时较高或下游依赖较慢（需结合服务端监控确认）',
       evidence: [
-        `P95=${metrics.p95Ms}ms，P99=${metrics.p99Ms}ms，平均=${metrics.avgMs}ms，最大=${metrics.maxMs}ms`,
-        `RPS=${metrics.rps}，最大并发=${metrics.maxVus} VU`,
+        en
+          ? `P95=${metrics.p95Ms}ms, P99=${metrics.p99Ms}ms, avg=${metrics.avgMs}ms, max=${metrics.maxMs}ms`
+          : `P95=${metrics.p95Ms}ms，P99=${metrics.p99Ms}ms，平均=${metrics.avgMs}ms，最大=${metrics.maxMs}ms`,
+        en
+          ? `RPS=${metrics.rps}, max concurrency=${metrics.maxVus} VU`
+          : `RPS=${metrics.rps}，最大并发=${metrics.maxVus} VU`,
       ],
       confidence: 0.55,
     });
   }
   if (metrics.errorRate > 0.01) {
     bottlenecks.push({
-      suspected: '高并发下出现请求失败（需结合服务端错误日志确认）',
+      suspected: en
+        ? 'Request failures occurred under high concurrency (confirm with server error logs)'
+        : '高并发下出现请求失败（需结合服务端错误日志确认）',
       evidence: [
-        `错误率=${formatPercent(metrics.errorRate)}（${metrics.httpFailed}/${metrics.totalRequests}）`,
-        `P95=${metrics.p95Ms}ms，P99=${metrics.p99Ms}ms`,
+        en
+          ? `error rate=${formatPercent(metrics.errorRate)} (${metrics.httpFailed}/${metrics.totalRequests})`
+          : `错误率=${formatPercent(metrics.errorRate)}（${metrics.httpFailed}/${metrics.totalRequests}）`,
+        en
+          ? `P95=${metrics.p95Ms}ms, P99=${metrics.p99Ms}ms`
+          : `P95=${metrics.p95Ms}ms，P99=${metrics.p99Ms}ms`,
       ],
       confidence: 0.6,
     });
   }
   if (degradedMetrics.length > 0) {
     bottlenecks.push({
-      suspected: '相较基线出现性能退化，需排查本次变更或环境差异',
-      evidence: degradedMetrics.map(
-        (item) =>
-          `${item.metric}: 基线 ${item.baseline} → 当前 ${item.current}${item.deltaPct !== null ? `（${item.deltaPct > 0 ? '+' : ''}${item.deltaPct}%）` : ''}`,
+      suspected: en
+        ? 'Performance degraded compared with baseline; investigate this change or environment differences'
+        : '相较基线出现性能退化，需排查本次变更或环境差异',
+      evidence: degradedMetrics.map((item) =>
+        en
+          ? `${item.metric}: baseline ${item.baseline} → current ${item.current}${item.deltaPct !== null ? ` (${item.deltaPct > 0 ? '+' : ''}${item.deltaPct}%)` : ''}`
+          : `${item.metric}: 基线 ${item.baseline} → 当前 ${item.current}${item.deltaPct !== null ? `（${item.deltaPct > 0 ? '+' : ''}${item.deltaPct}%）` : ''}`,
       ),
       confidence: 0.6,
     });
@@ -162,31 +203,53 @@ export function buildFallbackInterpretation(
   const suggestions: PerfSuggestionItem[] = [];
   if (degradationDetected) {
     suggestions.push({
-      action: '排查慢接口与下游依赖耗时分布，结合服务端日志/APM 定位瓶颈后复测',
+      action: en
+        ? 'Investigate slow endpoints and downstream dependency latency, locate bottlenecks with logs/APM, then re-test'
+        : '排查慢接口与下游依赖耗时分布，结合服务端日志/APM 定位瓶颈后复测',
       evidence: [
-        `P95=${metrics.p95Ms}ms，P99=${metrics.p99Ms}ms，错误率=${formatPercent(metrics.errorRate)}`,
+        en
+          ? `P95=${metrics.p95Ms}ms, P99=${metrics.p99Ms}ms, error rate=${formatPercent(metrics.errorRate)}`
+          : `P95=${metrics.p95Ms}ms，P99=${metrics.p99Ms}ms，错误率=${formatPercent(metrics.errorRate)}`,
         ...(degradedMetrics.length > 0
-          ? [`基线退化指标：${degradedMetrics.map((item) => item.metric).join('、')}`]
+          ? [
+              en
+                ? `degraded baseline metrics: ${degradedMetrics.map((item) => item.metric).join(listSep)}`
+                : `基线退化指标：${degradedMetrics.map((item) => item.metric).join(listSep)}`,
+            ]
           : []),
       ],
       confidence: 0.6,
     });
     suggestions.push({
-      action: '适当降低并发或扩容被测服务后重新运行并对比基线',
+      action: en
+        ? 'Reduce concurrency or scale the target service, then re-run and compare with baseline'
+        : '适当降低并发或扩容被测服务后重新运行并对比基线',
       evidence: [
-        `当前最大并发=${metrics.maxVus} VU，RPS=${metrics.rps}`,
-        `阈值配置：P95<${thresholds.p95Ms ?? '-'}ms，错误率<${thresholds.errorRate ?? '-'}`,
+        en
+          ? `current max concurrency=${metrics.maxVus} VU, RPS=${metrics.rps}`
+          : `当前最大并发=${metrics.maxVus} VU，RPS=${metrics.rps}`,
+        en
+          ? `thresholds: P95<${thresholds.p95Ms ?? '-'}ms, error rate<${thresholds.errorRate ?? '-'}`
+          : `阈值配置：P95<${thresholds.p95Ms ?? '-'}ms，错误率<${thresholds.errorRate ?? '-'}`,
       ],
       confidence: 0.55,
     });
   }
   suggestions.push({
-    action: '在稳定环境重复运行并持续维护激活基线，观察多次运行趋势',
+    action: en
+      ? 'Run repeatedly in a stable environment and maintain an active baseline to track trends'
+      : '在稳定环境重复运行并持续维护激活基线，观察多次运行趋势',
     evidence: [
-      `本次 P95=${metrics.p95Ms}ms，RPS=${metrics.rps}，错误率=${formatPercent(metrics.errorRate)}`,
+      en
+        ? `current P95=${metrics.p95Ms}ms, RPS=${metrics.rps}, error rate=${formatPercent(metrics.errorRate)}`
+        : `本次 P95=${metrics.p95Ms}ms，RPS=${metrics.rps}，错误率=${formatPercent(metrics.errorRate)}`,
       baselineComparison.available
-        ? `基线对比结果：${baselineComparison.status}`
-        : '当前无激活基线',
+        ? en
+          ? `baseline comparison: ${baselineComparison.status}`
+          : `基线对比结果：${baselineComparison.status}`
+        : en
+          ? 'no active baseline'
+          : '当前无激活基线',
     ],
     confidence: 0.5,
   });
@@ -239,7 +302,9 @@ export function normalizeAiInterpretation(
     record.degradation && typeof record.degradation === 'object'
       ? (record.degradation as Record<string, unknown>)
       : {};
-  const metricEvidence = `P95=${input.metrics.p95Ms}ms，P99=${input.metrics.p99Ms}ms，RPS=${input.metrics.rps}，错误率=${formatPercent(input.metrics.errorRate)}`;
+  const metricEvidence = isEnglishLocale(input.locale)
+    ? `P95=${input.metrics.p95Ms}ms, P99=${input.metrics.p99Ms}ms, RPS=${input.metrics.rps}, error rate=${formatPercent(input.metrics.errorRate)}`
+    : `P95=${input.metrics.p95Ms}ms，P99=${input.metrics.p99Ms}ms，RPS=${input.metrics.rps}，错误率=${formatPercent(input.metrics.errorRate)}`;
   const bottlenecks = (Array.isArray(record.bottlenecks) ? record.bottlenecks : [])
     .map((item) => {
       if (!item || typeof item !== 'object') return null;

@@ -6,6 +6,7 @@ import {
   type PerfTemplate,
   type PerfThresholds,
 } from '@testmind/runner-perf';
+import { normalizeLocale } from '@testmind/shared';
 
 export interface PerfEndpointLike {
   method: string;
@@ -24,6 +25,7 @@ export interface FixtureScenarioInput {
   template?: string;
   targetEndpoints?: string[];
   limits: { maxVus: number; maxDurationSec: number };
+  locale?: string | null;
 }
 
 const TEMPLATE_LABELS: Record<string, string> = {
@@ -31,6 +33,13 @@ const TEMPLATE_LABELS: Record<string, string> = {
   ramp: '阶梯加压',
   peak: '峰值',
   soak: '稳定性',
+};
+
+const TEMPLATE_LABELS_EN: Record<string, string> = {
+  smoke: 'Smoke',
+  ramp: 'Ramp-up',
+  peak: 'Peak',
+  soak: 'Soak',
 };
 
 export function normalizeTemplate(template?: string): PerfTemplate {
@@ -94,16 +103,26 @@ export function buildFixturePerfScenario(input: FixtureScenarioInput) {
     loadProfile,
     thresholds,
   });
-  const label = TEMPLATE_LABELS[template] ?? template;
+  const isEn = normalizeLocale(input.locale) === 'en-US';
+  const label = isEn
+    ? (TEMPLATE_LABELS_EN[template] ?? template)
+    : (TEMPLATE_LABELS[template] ?? template);
+  const joinChar = isEn ? ', ' : '、';
   return {
-    name: `${label}性能场景（${refs.length} 个接口）`,
-    description: `针对 ${refs.join('、')} 的 ${label} 性能场景`,
+    name: isEn
+      ? `${label} Performance Scenario (${refs.length} endpoints)`
+      : `${label}性能场景（${refs.length} 个接口）`,
+    description: isEn
+      ? `${label} performance scenario for ${refs.join(joinChar)}`
+      : `针对 ${refs.join(joinChar)} 的 ${label} 性能场景`,
     template,
     targetEndpoints: refs,
     loadProfile,
     thresholds,
     script,
-    rationale: `基于系统画像接口 ${refs.join('、')} 生成${label}负载模型（最大并发 ${loadProfile.maxVus} VU，总时长 ${loadProfile.totalDurationSec}s），默认阈值 P95<${thresholds.p95Ms}ms、P99<${thresholds.p99Ms}ms、错误率<${thresholds.errorRate}。`,
+    rationale: isEn
+      ? `Generated ${label} load profile based on system model endpoints ${refs.join(joinChar)} (max ${loadProfile.maxVus} VU, total ${loadProfile.totalDurationSec}s); default thresholds P95<${thresholds.p95Ms}ms, P99<${thresholds.p99Ms}ms, error rate<${thresholds.errorRate}.`
+      : `基于系统画像接口 ${refs.join(joinChar)} 生成${label}负载模型（最大并发 ${loadProfile.maxVus} VU，总时长 ${loadProfile.totalDurationSec}s），默认阈值 P95<${thresholds.p95Ms}ms、P99<${thresholds.p99Ms}ms、错误率<${thresholds.errorRate}。`,
     confidence: 0.7,
   };
 }

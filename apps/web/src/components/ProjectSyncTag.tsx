@@ -1,4 +1,5 @@
 import { Tag, Tooltip } from 'antd';
+import { formatDateTime, useI18n } from '@/i18n';
 import type { ProjectSyncInfo, ProjectSyncStatus } from '@/services/api';
 
 export const PROJECT_SYNC_META: Record<
@@ -38,12 +39,6 @@ export const PROJECT_SYNC_META: Record<
   },
 };
 
-function formatTime(value?: string | null): string {
-  if (!value) return '-';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
-}
-
 export function ProjectSyncTag({
   status,
   sync,
@@ -53,26 +48,30 @@ export function ProjectSyncTag({
   sync?: ProjectSyncInfo | null;
   showTooltip?: boolean;
 }) {
+  const { t } = useI18n();
   const key = (status && status in PROJECT_SYNC_META ? status : 'unlinked') as ProjectSyncStatus;
   const meta = PROJECT_SYNC_META[key];
-  const tag = <Tag color={meta.color}>{meta.label}</Tag>;
+  const tag = <Tag color={meta.color}>{t(meta.label)}</Tag>;
   if (!showTooltip) return tag;
-  const detailLines = [meta.description];
+  const detailLines = [t(meta.description)];
   if (sync?.latestEventAt) {
     detailLines.push(
-      `最近变更事件：${sync.latestEventTitle || '-'}（${formatTime(sync.latestEventAt)}）`,
+      t('最近变更事件：{title}（{time}）', {
+        title: sync.latestEventTitle || '-',
+        time: formatDateTime(sync.latestEventAt),
+      }),
     );
   }
   if (sync?.pendingProposals) {
-    detailLines.push(`待处理更新建议：${sync.pendingProposals} 条`);
+    detailLines.push(t('待处理更新建议：{count} 条', { count: sync.pendingProposals }));
   }
   if (sync?.lastScanAt) {
-    detailLines.push(`最近扫描 Git 仓库：${formatTime(sync.lastScanAt)}`);
+    detailLines.push(t('最近扫描 Git 仓库：{time}', { time: formatDateTime(sync.lastScanAt) }));
   }
   if (key === 'failed' && sync?.lastScanError) {
     const errorText =
       sync.lastScanError.length > 240 ? `${sync.lastScanError.slice(0, 240)}…` : sync.lastScanError;
-    detailLines.push(`失败原因：${errorText}`);
+    detailLines.push(t('失败原因：{reason}', { reason: errorText }));
   }
   return (
     <Tooltip title={detailLines.join(' ')}>

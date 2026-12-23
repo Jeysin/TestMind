@@ -1,9 +1,24 @@
 import { Controller, Get, NotFoundException, Param, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { UserSummary } from '@testmind/shared';
-import { CurrentUser } from '../../common/auth.decorators';
+import { SUPPORTED_LOCALES, type UserSummary } from '@testmind/shared';
+import { CurrentUser, Public } from '../../common/auth.decorators';
 import { paginated, parsePagination } from '../../common/pagination';
+import { loadConfig } from '../../config';
 import { GlobalListFilters, GlobalService, queryString } from './global.service';
+
+@ApiTags('meta')
+@Controller('meta')
+export class MetaController {
+  @Public()
+  @Get()
+  meta() {
+    const config = loadConfig();
+    return {
+      defaultLocale: config.defaultLocale,
+      supportedLocales: [...SUPPORTED_LOCALES],
+    };
+  }
+}
 
 function parseFilters(query: Record<string, unknown>): GlobalListFilters {
   return {

@@ -13,13 +13,14 @@ import {
   type UiStep,
   validateUiCaseDefinition,
 } from '@testmind/runner-ui-web';
-import { uuidv7 } from '@testmind/shared';
+import { normalizeLocale, type SupportedLocale, uuidv7 } from '@testmind/shared';
 import { and, desc, eq, getTableColumns, ilike, inArray } from 'drizzle-orm';
 import { conflict, notFound, validationError } from '../../common/errors';
 import { loadConfig } from '../../config';
 import { DbService } from '../../db/db.service';
 import {
   environments,
+  projects,
   testCases,
   testCaseVersions,
   testResults,
@@ -65,6 +66,7 @@ export interface GenerateUiCasesInput {
   environmentId?: string;
   includePageContext?: boolean;
   platform?: UiPlatform;
+  locale?: SupportedLocale;
 }
 
 export interface UiCaseInput {
@@ -220,7 +222,17 @@ export class UiService {
     return environment;
   }
 
+  private async resolveContentLocale(projectId: string): Promise<SupportedLocale> {
+    const [project] = await this.db.db
+      .select({ contentLocale: projects.contentLocale })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1);
+    return normalizeLocale(project?.contentLocale) ?? loadConfig().defaultLocale;
+  }
+
   async generateCases(projectId: string, userId: string, input: GenerateUiCasesInput) {
+    const locale = normalizeLocale(input.locale) ?? (await this.resolveContentLocale(projectId));
     const latest = await this.systemModel.getLatest(projectId);
     if (!latest) {
       throw validationError(undefined, '请先导入 OpenAPI 或扫描代码生成系统画像，再生成 UI 用例');
@@ -244,8 +256,8 @@ export class UiService {
     const platform = normalizePlatform(input.platform);
     let drafts: UiCaseDraft[] =
       platform === 'web'
-        ? buildFixtureUiCases(modelLike)
-        : buildFixtureDesktopCases(platform, modelLike);
+        ? buildFixtureUiCases(modelLike, locale)
+        : buildFixtureDesktopCases(platform, modelLike, locale);
     let source: 'ai' | 'fixture' = 'fixture';
     let provider = 'fixture';
     let model = 'deterministic-fixture';
@@ -302,6 +314,7 @@ export class UiService {
               : null,
             ...(input.prompt ? { prompt: input.prompt } : {}),
             existingCases: existing.map((item) => item.name),
+            locale,
           });
           const response = await ai.gateway.completeJson<{ cases?: unknown[] }>({
             messages,
@@ -330,6 +343,7 @@ export class UiService {
             platform,
             ...(input.prompt ? { prompt: input.prompt } : {}),
             existingCases: existing.map((item) => item.name),
+            locale,
           });
           const response = await ai.gateway.completeJson<{ cases?: unknown[] }>({
             messages,
@@ -429,7 +443,14 @@ export class UiService {
         projectId,
         version: row.version,
         snapshot: buildCaseSnapshot(row as unknown as Record<string, unknown>),
-        changeSummary: draft.source === 'ai' ? 'AI 生成 UI 用例' : 'Fixture 生成 UI 用例',
+        changeSummary:
+          locale === 'en-US'
+            ? draft.source === 'ai'
+              ? 'AI generated UI case'
+              : 'Fixture generated UI case'
+            : draft.source === 'ai'
+              ? 'AI 生成 UI 用例'
+              : 'Fixture 生成 UI 用例',
         createdBy: userId,
       });
       created.push(row);

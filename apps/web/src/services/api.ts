@@ -37,6 +37,8 @@ export interface Project {
   repoUrl: string;
   repoBranch: string;
   modelConfigId: string | null;
+  contentLocale?: 'zh-CN' | 'en-US' | null;
+  effectiveContentLocale?: 'zh-CN' | 'en-US';
   role?: 'owner' | 'admin' | 'member' | 'viewer';
   createdBy: string;
   createdAt: string;
@@ -114,6 +116,7 @@ export interface InstanceUser {
   email: string;
   name: string;
   role: 'admin' | 'user';
+  locale?: 'zh-CN' | 'en-US' | null;
   createdAt: string;
   projectCount?: number;
 }
@@ -222,6 +225,15 @@ export interface DashboardSummary {
   }>;
 }
 
+export interface InstanceMeta {
+  defaultLocale: 'zh-CN' | 'en-US';
+  supportedLocales: Array<'zh-CN' | 'en-US'>;
+}
+
+export const metaApi = {
+  get: () => apiRequest<InstanceMeta>('/meta', { skipAuth: true }),
+};
+
 export const dashboardApi = {
   summary: () => apiRequest<DashboardSummary>('/dashboard/summary'),
 };
@@ -261,6 +273,7 @@ export const projectsApi = {
     repoUrl?: string;
     repoBranch?: string;
     modelConfigId?: string | null;
+    contentLocale?: 'zh-CN' | 'en-US' | null;
   }) => apiRequest<Project>('/projects', { method: 'POST', body: JSON.stringify(body) }),
   get: (projectId: string) => apiRequest<Project>(`/projects/${projectId}`),
   overview: (projectId: string) => apiRequest<ProjectOverview>(`/projects/${projectId}/overview`),
@@ -272,6 +285,7 @@ export const projectsApi = {
       repoUrl?: string;
       repoBranch?: string;
       modelConfigId?: string | null;
+      contentLocale?: 'zh-CN' | 'en-US' | null;
     },
   ) =>
     apiRequest<Project>(`/projects/${projectId}`, {
@@ -284,6 +298,8 @@ export const usersApi = {
   list: () => apiRequest<{ items: InstanceUser[] }>('/users'),
   create: (body: { email: string; password: string; name: string; role?: 'admin' | 'user' }) =>
     apiRequest<InstanceUser>('/users', { method: 'POST', body: JSON.stringify(body) }),
+  updateMe: (body: { locale?: 'zh-CN' | 'en-US' | null }) =>
+    apiRequest<SessionUser>('/users/me', { method: 'PATCH', body: JSON.stringify(body) }),
 };
 
 export const membersApi = {
@@ -1107,6 +1123,7 @@ export const generationApi = {
       planId?: string;
       modelId?: string;
       prompt?: string;
+      locale?: 'zh-CN' | 'en-US';
     },
   ) =>
     apiRequest<GenerationTask>(`/projects/${projectId}/generation-tasks`, {
@@ -1867,6 +1884,7 @@ export const perfApi = {
       template?: string;
       targetEndpoints?: string[];
       prompt?: string;
+      locale?: 'zh-CN' | 'en-US';
     },
   ) =>
     apiRequest<PerfScenario>(`/projects/${projectId}/perf/scenarios/generate`, {
@@ -2228,6 +2246,7 @@ export const uiApi = {
       environmentId?: string;
       includePageContext?: boolean;
       platform?: string;
+      locale?: 'zh-CN' | 'en-US';
     } = {},
   ) =>
     apiRequest<UiCaseGenerateResult>(`/projects/${projectId}/ui/cases/generate`, {

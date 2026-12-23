@@ -4,6 +4,7 @@ import {
   type GeneratedApiCase,
   resolveSchema,
 } from '@testmind/core';
+import { normalizeOutputLocale, type OutputLocale, pickLocale } from './locale';
 import type { SystemModelLike, TestPlanDraft } from './types';
 
 type SampleMode = 'positive' | 'boundary' | 'exception';
@@ -100,16 +101,24 @@ function hasSchemaProperties(schema: Record<string, unknown> | undefined): boole
   );
 }
 
-export function generateFixtureTestPlan(model: SystemModelLike): TestPlanDraft {
+export function generateFixtureTestPlan(
+  model: SystemModelLike,
+  locale?: OutputLocale | string | null,
+): TestPlanDraft {
   const endpointRefs = model.endpoints.map((endpoint) => `${endpoint.method} ${endpoint.path}`);
   const riskLevel =
     model.riskProfile.high > 0 ? 'high' : model.riskProfile.medium > 0 ? 'medium' : 'low';
+  const isZh = normalizeOutputLocale(locale) === 'zh-CN';
   return {
-    name: `${model.title} 测试计划`,
+    name: pickLocale(locale, `${model.title} 测试计划`, `${model.title} Test Plan`),
     scope: { endpoints: endpointRefs, excluded: [] },
     riskLevel,
     strategy: {
-      approach: '风险优先：先覆盖高风险与核心业务流，再补充异常、边界、鉴权与幂等场景',
+      approach: pickLocale(
+        locale,
+        '风险优先：先覆盖高风险与核心业务流，再补充异常、边界、鉴权与幂等场景',
+        'Risk-first: cover high-risk endpoints and core business flows, then add exception, boundary, auth and idempotency scenarios',
+      ),
       scenarios: [
         'positive',
         'negative',
@@ -120,8 +129,16 @@ export function generateFixtureTestPlan(model: SystemModelLike): TestPlanDraft {
         'not_found',
       ],
       notes: [
-        `共 ${model.endpoints.length} 个接口，${model.flows.length} 条业务流`,
-        `高风险接口 ${model.riskProfile.high} 个，需优先评审断言强度`,
+        pickLocale(
+          locale,
+          `共 ${model.endpoints.length} 个接口，${model.flows.length} 条业务流`,
+          `${model.endpoints.length} endpoints and ${model.flows.length} business flows in total`,
+        ),
+        pickLocale(
+          locale,
+          `高风险接口 ${model.riskProfile.high} 个，需优先评审断言强度`,
+          `${model.riskProfile.high} high-risk endpoints require priority review of assertion strength`,
+        ),
       ],
     },
     passCriteria: {
@@ -129,13 +146,31 @@ export function generateFixtureTestPlan(model: SystemModelLike): TestPlanDraft {
       minCoverage: 0.9,
       maxHighRiskFailures: 0,
     },
-    summary: `基于 ${model.title} v${model.version} 的测试计划：覆盖 ${model.endpoints.length} 个接口，${model.flows.length} 条业务流。`,
+    summary: isZh
+      ? `基于 ${model.title} v${model.version} 的测试计划：覆盖 ${model.endpoints.length} 个接口，${model.flows.length} 条业务流。`
+      : `Test plan based on ${model.title} v${model.version}: covers ${model.endpoints.length} endpoints and ${model.flows.length} business flows.`,
   };
+}
+
+const SCENARIO_TEXT: Record<string, { zh: string; en: string }> = {
+  positive: { zh: '正向用例', en: 'positive case' },
+  auth: { zh: '未鉴权访问', en: 'unauthorized access' },
+  negative: { zh: '缺少必填字段', en: 'missing required fields' },
+  exception: { zh: '字段类型异常', en: 'invalid field type' },
+  boundary: { zh: '边界值', en: 'boundary values' },
+  not_found: { zh: '资源不存在', en: 'resource not found' },
+  idempotency: { zh: '幂等性', en: 'idempotency' },
+};
+
+function scenarioLabel(scenario: string, locale?: OutputLocale | string | null): string {
+  const entry = SCENARIO_TEXT[scenario];
+  if (!entry) return scenario;
+  return pickLocale(locale, entry.zh, entry.en);
 }
 
 export function generateFixtureApiCases(
   model: SystemModelLike,
-  options: { endpointRefs?: string[] } = {},
+  options: { endpointRefs?: string[]; locale?: OutputLocale | string | null } = {},
 ): GeneratedApiCase[] {
   const schemas = model.schemas ?? {};
   let endpoints = model.endpoints;
@@ -171,12 +206,17 @@ export function generateFixtureApiCases(
       scenario: string,
       overrides: Partial<GeneratedApiCase> & { request?: GeneratedApiCase['request'] },
     ) => {
+      const label = scenarioLabel(scenario, options.locale);
       cases.push({
         method,
         path: endpoint.path,
         scenario,
-        title: `${method} ${endpoint.path} - ${scenario}`,
-        description: `Fixture case for ${scenario} scenario on ${method} ${endpoint.path}`,
+        title: `${method} ${endpoint.path} - ${label}`,
+        description: pickLocale(
+          options.locale,
+          `确定性用例：针对 ${method} ${endpoint.path} 的${label}场景`,
+          `Deterministic fixture case for the ${label} scenario on ${method} ${endpoint.path}`,
+        ),
         request: {
           pathParams: basePathParams,
           query: {},
@@ -186,7 +226,11 @@ export function generateFixtureApiCases(
         },
         assertions: overrides.assertions ?? baseAssertions,
         confidence: 0.86,
-        rationale: `Deterministic fixture: ${scenario} scenario derived from OpenAPI definition.`,
+        rationale: pickLocale(
+          options.locale,
+          `确定性生成：基于接口定义推导的${label}场景。`,
+          `Deterministic fixture: ${label} scenario derived from the API definition.`,
+        ),
         variables: overrides.variables,
       });
     };

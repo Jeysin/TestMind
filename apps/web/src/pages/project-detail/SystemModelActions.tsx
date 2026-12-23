@@ -2,6 +2,7 @@ import { BranchesOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input, Modal, message, Select, Space, Tooltip, Upload } from 'antd';
 import { useState } from 'react';
+import { useI18n } from '@/i18n';
 import { projectsApi, systemModelApi } from '@/services/api';
 
 export function SystemModelActions({
@@ -13,6 +14,7 @@ export function SystemModelActions({
   role: string;
   size?: 'small' | 'middle' | 'large';
 }) {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const canEdit = role === 'owner' || role === 'admin' || role === 'member';
   const [importOpen, setImportOpen] = useState(false);
@@ -44,7 +46,9 @@ export function SystemModelActions({
       filename?: string;
     }) => systemModelApi.importOpenApi(projectId, values),
     onSuccess: (model) => {
-      message.success(`已导入 ${model.title}（v${model.version}）`);
+      message.success(
+        t('已导入 {title}（v{version}）', { title: model.title, version: model.version }),
+      );
       setImportOpen(false);
       importForm.resetFields();
       refresh();
@@ -55,15 +59,19 @@ export function SystemModelActions({
   const gitMutation = useMutation({
     mutationFn: () => systemModelApi.connectGit(projectId),
     onSuccess: (model) => {
-      message.success(`已扫描仓库 ${model.title}（v${model.version}）`);
+      message.success(
+        t('已扫描仓库 {title}（v{version}）', { title: model.title, version: model.version }),
+      );
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
   });
 
   const gitTip = repoUrl
-    ? `使用项目配置扫描：${repoUrl}${repoBranch ? `（分支 ${repoBranch}）` : '（默认分支）'}`
-    : '请先在项目概览中配置 Git 仓库地址与分支';
+    ? repoBranch
+      ? t('使用项目配置扫描：{repoUrl}（分支 {branch}）', { repoUrl, branch: repoBranch })
+      : t('使用项目配置扫描：{repoUrl}（默认分支）', { repoUrl })
+    : t('请先在项目概览中配置 Git 仓库地址与分支');
 
   return (
     <>
@@ -77,7 +85,7 @@ export function SystemModelActions({
             setImportOpen(true);
           }}
         >
-          导入 OpenAPI
+          {t('导入 OpenAPI')}
         </Button>
         <Tooltip title={gitTip}>
           <Button
@@ -87,13 +95,13 @@ export function SystemModelActions({
             loading={gitMutation.isPending}
             onClick={() => gitMutation.mutate()}
           >
-            扫描 Git 仓库
+            {t('扫描 Git 仓库')}
           </Button>
         </Tooltip>
       </Space>
 
       <Modal
-        title="导入 OpenAPI"
+        title={t('导入 OpenAPI')}
         open={importOpen}
         onCancel={() => setImportOpen(false)}
         onOk={() => importForm.submit()}
@@ -107,12 +115,12 @@ export function SystemModelActions({
           initialValues={{ sourceType: 'paste' }}
           onFinish={(values) => importMutation.mutate(values)}
         >
-          <Form.Item label="来源类型" name="sourceType" rules={[{ required: true }]}>
+          <Form.Item label={t('来源类型')} name="sourceType" rules={[{ required: true }]}>
             <Select
               options={[
-                { value: 'paste', label: '粘贴文本' },
-                { value: 'url', label: 'URL 地址' },
-                { value: 'file', label: '上传文件' },
+                { value: 'paste', label: t('粘贴文本') },
+                { value: 'url', label: t('URL 地址') },
+                { value: 'file', label: t('上传文件') },
               ]}
             />
           </Form.Item>
@@ -122,11 +130,11 @@ export function SystemModelActions({
               if (sourceType === 'url') {
                 return (
                   <Form.Item
-                    label="OpenAPI 地址"
+                    label={t('OpenAPI 地址')}
                     name="url"
                     rules={[
-                      { required: true, message: '请输入 URL' },
-                      { type: 'url', message: 'URL 格式不正确' },
+                      { required: true, message: t('请输入 URL') },
+                      { type: 'url', message: t('URL 格式不正确') },
                     ]}
                   >
                     <Input placeholder="https://example.com/openapi.json" />
@@ -136,13 +144,13 @@ export function SystemModelActions({
               return (
                 <>
                   <Form.Item
-                    label="OpenAPI 内容（YAML / JSON）"
+                    label={t('OpenAPI 内容（YAML / JSON）')}
                     name="content"
-                    rules={[{ required: true, message: '请粘贴或上传 OpenAPI 内容' }]}
+                    rules={[{ required: true, message: t('请粘贴或上传 OpenAPI 内容') }]}
                   >
                     <Input.TextArea rows={10} placeholder="openapi: 3.1.0 ..." />
                   </Form.Item>
-                  <Form.Item label="上传文件（可选）">
+                  <Form.Item label={t('上传文件（可选）')}>
                     <Upload
                       accept=".yaml,.yml,.json"
                       maxCount={1}
@@ -158,7 +166,7 @@ export function SystemModelActions({
                         return false;
                       }}
                     >
-                      <Button>选择 YAML / JSON 文件</Button>
+                      <Button>{t('选择 YAML / JSON 文件')}</Button>
                     </Upload>
                   </Form.Item>
                   <Form.Item name="filename" hidden>

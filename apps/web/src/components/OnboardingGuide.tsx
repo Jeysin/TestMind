@@ -1,6 +1,6 @@
 import { CheckCircleOutlined } from '@ant-design/icons';
 import { Button, Card, Space, Steps } from 'antd';
-import { t } from '@/i18n';
+import { useI18n } from '@/i18n';
 import type { ProjectOverview } from '@/services/api';
 import styles from '../pages/project-detail/detail.module.css';
 
@@ -11,60 +11,61 @@ export function ProjectOnboardingGuide({
   overview: ProjectOverview;
   onNavigateTab: (key: string) => void;
 }) {
+  const { t } = useI18n();
   const counts = overview.counts;
   if (counts.runs > 0) return null;
 
   const steps = [
     {
       key: 'endpoints',
-      title: t('onboarding.step.model.title'),
-      description: t('onboarding.step.model.desc'),
+      title: t('接入接口模型'),
+      description: t('导入 OpenAPI 或接入 Git 仓库'),
       done: counts.endpoints > 0,
     },
     {
       key: 'model',
-      title: t('onboarding.step.associate.title'),
-      description: t('onboarding.step.associate.desc'),
+      title: t('关联 AI 模型（可选）'),
+      description: t('未关联时回退确定性 fixture / 规则层'),
       done: Boolean(overview.modelConfig),
     },
     {
       key: 'generate',
-      title: t('onboarding.step.generate.title'),
-      description: t('onboarding.step.generate.desc'),
+      title: t('生成测试计划与用例'),
+      description: t('AI 生成测试计划、接口用例与 UI 用例'),
       done: counts.testPlans > 0 && counts.testCases > 0,
     },
     {
       key: 'run',
-      title: t('onboarding.step.run.title'),
-      description: t('onboarding.step.run.desc'),
+      title: t('创建套件并运行'),
+      description: t('接口 / 性能 / Web / 桌面 UI 统一执行'),
       done: counts.suites > 0 && counts.runs > 0,
     },
     {
       key: 'report',
-      title: t('onboarding.step.report.title'),
-      description: t('onboarding.step.report.desc'),
+      title: t('查看测试报告'),
+      description: t('报告、覆盖率、缺陷与证据'),
       done: counts.runsSucceeded + counts.runsFailed > 0,
     },
   ];
   const doneCount = steps.filter((step) => step.done).length;
   const firstPending = steps.findIndex((step) => !step.done);
 
-  let actionLabel = t('onboarding.action.endpoints');
+  let actionLabel = t('去接口列表接入');
   let action = () => onNavigateTab('endpoints');
   if (counts.endpoints === 0) {
-    actionLabel = t('onboarding.action.endpoints');
+    actionLabel = t('去接口列表接入');
     action = () => onNavigateTab('endpoints');
   } else if (counts.testPlans === 0) {
-    actionLabel = t('onboarding.action.plans');
+    actionLabel = t('去生成测试计划');
     action = () => onNavigateTab('test-plans');
   } else if (counts.testCases === 0) {
-    actionLabel = t('onboarding.action.cases');
+    actionLabel = t('去生成接口用例');
     action = () => onNavigateTab('endpoints');
   } else if (counts.runs === 0) {
-    actionLabel = t('onboarding.action.suites');
+    actionLabel = t('去创建套件并运行');
     action = () => onNavigateTab('suites');
   } else {
-    actionLabel = t('onboarding.action.runs');
+    actionLabel = t('查看测试报告');
     action = () => onNavigateTab('runs');
   }
 
@@ -72,11 +73,11 @@ export function ProjectOnboardingGuide({
     <Card
       size="small"
       className={styles.onboarding}
-      title={t('onboarding.title')}
+      title={t('快速开始')}
       extra={
         <span className={styles.onboardingPill}>
           <CheckCircleOutlined />
-          {t('onboarding.done', { done: doneCount, total: steps.length })}
+          {t('完成 {done}/{total}', { done: doneCount, total: steps.length })}
         </span>
       }
     >
@@ -103,7 +104,7 @@ export function ProjectOnboardingGuide({
               })
             }
           >
-            {t('onboarding.action.associate')}
+            {t('去关联模型')}
           </Button>
         )}
       </Space>

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import type { UserSummary } from '@testmind/shared';
+import { SUPPORTED_LOCALES, type UserSummary } from '@testmind/shared';
 import { z } from 'zod';
 import { CurrentUser, RequireRole } from '../../common/auth.decorators';
 import { paginated, parsePagination } from '../../common/pagination';
@@ -15,6 +15,7 @@ const createProjectSchema = z.object({
   repoUrl: z.string().max(500).optional(),
   repoBranch: z.string().max(120).optional(),
   modelConfigId: z.string().uuid().nullable().optional(),
+  contentLocale: z.enum(SUPPORTED_LOCALES).nullable().optional(),
 });
 
 const updateProjectSchema = z.object({
@@ -23,6 +24,7 @@ const updateProjectSchema = z.object({
   repoUrl: z.string().max(500).optional(),
   repoBranch: z.string().max(120).optional(),
   modelConfigId: z.string().uuid().nullable().optional(),
+  contentLocale: z.enum(SUPPORTED_LOCALES).nullable().optional(),
 });
 
 @ApiTags('projects')
@@ -46,7 +48,7 @@ export class ProjectsController {
   @Get(':projectId')
   @RequireRole('viewer')
   async get(@Param('projectId') projectId: string) {
-    return this.projects.getById(projectId);
+    return this.projects.getDetail(projectId);
   }
 
   @Get(':projectId/overview')
