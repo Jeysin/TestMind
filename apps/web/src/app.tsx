@@ -105,7 +105,68 @@ const lightTheme: ThemeConfig = {
   },
 };
 
-const darkTheme: ThemeConfig = {
+// 新版深色主题：对齐 Ant Design 官网的深色风格，中性灰阶 + 标准蓝，去除霓虹与渐变
+const antdDarkTheme: ThemeConfig = {
+  algorithm: antdTheme.darkAlgorithm,
+  token: {
+    colorPrimary: '#1677ff',
+    colorInfo: '#1677ff',
+    colorLink: '#3c89e8',
+    colorSuccess: '#49aa19',
+    colorWarning: '#d89614',
+    colorError: '#dc4446',
+    borderRadius: 8,
+    borderRadiusLG: 12,
+    borderRadiusSM: 6,
+    controlHeight: 36,
+    controlHeightLG: 42,
+    controlHeightSM: 28,
+    fontFamily,
+    fontSize: 14,
+    colorBgLayout: '#0d0d0d',
+    colorBgContainer: '#141414',
+    colorBgElevated: '#1f1f1f',
+    colorText: 'rgba(255, 255, 255, 0.88)',
+    colorTextSecondary: 'rgba(255, 255, 255, 0.68)',
+    colorTextTertiary: 'rgba(255, 255, 255, 0.48)',
+    colorTextQuaternary: 'rgba(255, 255, 255, 0.28)',
+    colorBorder: '#424242',
+    colorBorderSecondary: '#303030',
+    colorFillAlter: 'rgba(255, 255, 255, 0.04)',
+    colorFillSecondary: 'rgba(255, 255, 255, 0.08)',
+    colorFillTertiary: 'rgba(255, 255, 255, 0.06)',
+    colorFillQuaternary: 'rgba(255, 255, 255, 0.04)',
+    colorBgMask: 'rgba(0, 0, 0, 0.45)',
+    controlOutline: 'rgba(22, 119, 255, 0.2)',
+    controlOutlineWidth: 3,
+    boxShadowSecondary: '0 6px 16px rgba(0, 0, 0, 0.5)',
+    wireframe: false,
+  },
+  components: {
+    ...sharedComponents,
+    Table: {
+      ...sharedComponents?.Table,
+      headerColor: 'rgba(255, 255, 255, 0.65)',
+      rowHoverBg: 'rgba(255, 255, 255, 0.04)',
+      borderColor: '#303030',
+      headerBorderRadius: 14,
+    },
+    Select: {
+      ...sharedComponents?.Select,
+      optionSelectedBg: 'rgba(22, 119, 255, 0.16)',
+    },
+    Segmented: {
+      itemSelectedBg: '#1f1f1f',
+      trackBg: 'rgba(255, 255, 255, 0.06)',
+    },
+    Descriptions: {
+      labelBg: '#1a1a1a',
+    },
+  },
+};
+
+// 经典深色主题（保留原深空控制台风格）
+const classicDarkTheme: ThemeConfig = {
   algorithm: antdTheme.darkAlgorithm,
   token: {
     colorPrimary: '#5b7cff',
@@ -162,8 +223,10 @@ const darkTheme: ThemeConfig = {
 
 function ThemedRoot({ children }: { children: ReactNode }) {
   const { mode } = useThemeMode();
+  const themeConfig =
+    mode === 'light' ? lightTheme : mode === 'dark' ? antdDarkTheme : classicDarkTheme;
   return (
-    <ConfigProvider theme={mode === 'dark' ? darkTheme : lightTheme}>
+    <ConfigProvider theme={themeConfig}>
       <AntdApp>
         <AppErrorBoundary>{children}</AppErrorBoundary>
       </AntdApp>

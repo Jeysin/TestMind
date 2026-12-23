@@ -185,6 +185,44 @@
   background: linear-gradient(135deg, #4338ca, #7c3aed);
 }
 
+/* 新版深色主题：扁平化卡片与项目标识，去除毛玻璃与发光 */
+:global(html[data-theme="dark"]) .card {
+  border-radius: 12px;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:global(html[data-theme="dark"]) .card:hover,
+:global(html[data-theme="dark"]) .card:focus-visible {
+  box-shadow: none;
+  transform: none;
+}
+
+:global(html[data-theme="dark"]) .mark {
+  box-shadow: none;
+}
+
+:global(html[data-theme="dark"]) .markBlue {
+  background: rgba(22, 119, 255, 0.16);
+  color: #4096ff;
+}
+
+:global(html[data-theme="dark"]) .markViolet {
+  background: rgba(114, 46, 209, 0.16);
+  color: #9254de;
+}
+
+:global(html[data-theme="dark"]) .markCyan {
+  background: rgba(19, 194, 194, 0.16);
+  color: #13c2c2;
+}
+
+:global(html[data-theme="dark"]) .markIndigo {
+  background: rgba(22, 119, 255, 0.16);
+  color: #4096ff;
+}
+
 .cardHeading {
   display: flex;
   flex: 1;

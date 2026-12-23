@@ -93,8 +93,14 @@ const THEME_OPTIONS: Array<{
   {
     value: 'dark',
     label: '深色模式',
-    desc: '深空控制台，适合长时间专注调试',
+    desc: 'Ant Design 风格，中性灰阶配标准蓝，简约耐看',
     icon: <MoonOutlined />,
+  },
+  {
+    value: 'dark-classic',
+    label: '经典深色',
+    desc: '原深空控制台主题，保留霓虹渐变风格',
+    icon: <BgColorsOutlined />,
   },
 ];
 
@@ -120,7 +126,7 @@ function AppearanceSection({
           </div>
           <span className={styles.currentChip}>
             <CheckCircleFilled />
-            当前：{mode === 'dark' ? '深色模式' : '浅色模式'}
+            当前：{THEME_OPTIONS.find((option) => option.value === mode)?.label ?? '浅色模式'}
           </span>
         </div>
         <div className={styles.themeGrid}>
@@ -136,7 +142,11 @@ function AppearanceSection({
               >
                 <span
                   className={`${styles.preview} ${
-                    option.value === 'dark' ? styles.previewDark : styles.previewLight
+                    option.value === 'light'
+                      ? styles.previewLight
+                      : option.value === 'dark'
+                        ? styles.previewDark
+                        : styles.previewDarkClassic
                   }`}
                 >
                   <span className={styles.previewSide} />
@@ -166,7 +176,7 @@ function AppearanceSection({
         </div>
       </section>
       <p className={styles.hintRow}>
-        主题偏好保存在当前浏览器中；也可以在页面左下角用户信息旁快速切换主题。
+        主题偏好保存在当前浏览器中；页面左下角的快捷切换会在浅色与新版深色之间切换，经典深色可在此处选择。
       </p>
     </div>
   );

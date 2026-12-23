@@ -11,7 +11,7 @@ import { history } from '@umijs/max';
 import { Dropdown, Tooltip } from 'antd';
 import { authApi } from '@/services/api';
 import { clearSession, getStoredUser } from '@/services/http';
-import { useThemeMode } from '@/theme';
+import { isDarkMode, useThemeMode } from '@/theme';
 
 export function LayoutRight({
   collapsed = false,
@@ -21,6 +21,7 @@ export function LayoutRight({
   onToggleCollapse?: () => void;
 }) {
   const { mode, toggle } = useThemeMode();
+  const dark = isDarkMode(mode);
   const queryClient = useQueryClient();
   const user = getStoredUser();
   const displayName = user?.name ?? '未登录';
@@ -73,9 +74,9 @@ export function LayoutRight({
         </button>
       </Dropdown>
       <div className="tm-sider-dock-actions">
-        <Tooltip title={mode === 'dark' ? '切换到浅色模式' : '切换到深色模式'}>
+        <Tooltip title={dark ? '切换到浅色模式' : '切换到深色模式'}>
           <button type="button" className="tm-theme-toggle" aria-label="切换主题" onClick={toggle}>
-            {mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+            {dark ? <SunOutlined /> : <MoonOutlined />}
           </button>
         </Tooltip>
         {onToggleCollapse && (

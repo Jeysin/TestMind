@@ -1,8 +1,12 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 
-export type ThemeMode = 'light' | 'dark';
+export type ThemeMode = 'light' | 'dark' | 'dark-classic';
 
 const THEME_STORAGE_KEY = 'tm_theme_mode';
+
+export function isDarkMode(mode: ThemeMode): boolean {
+  return mode !== 'light';
+}
 
 interface ThemeContextValue {
   mode: ThemeMode;
@@ -20,7 +24,7 @@ function readInitialMode(): ThemeMode {
   if (typeof window === 'undefined') return 'light';
   try {
     const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (stored === 'dark' || stored === 'light') return stored;
+    if (stored === 'dark' || stored === 'light' || stored === 'dark-classic') return stored;
   } catch {
     // ignore storage errors
   }
@@ -33,7 +37,7 @@ export function ThemeModeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (typeof document === 'undefined') return;
     document.documentElement.setAttribute('data-theme', mode);
-    document.documentElement.style.colorScheme = mode;
+    document.documentElement.style.colorScheme = isDarkMode(mode) ? 'dark' : 'light';
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, mode);
     } catch {
@@ -45,7 +49,8 @@ export function ThemeModeProvider({ children }: { children: ReactNode }) {
     () => ({
       mode,
       setMode: setModeState,
-      toggle: () => setModeState((prev) => (prev === 'dark' ? 'light' : 'dark')),
+      // 左下角快捷切换只在浅色与新版深色之间切换，经典深色仅可在设置中主动选择
+      toggle: () => setModeState((prev) => (prev === 'light' ? 'dark' : 'light')),
     }),
     [mode],
   );

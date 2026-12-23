@@ -99,7 +99,86 @@
   --tm-scroll-thumb-hover: rgba(90, 105, 140, 0.45);
 }
 
+/* 新版深色主题：Ant Design 风格，中性灰阶 + 标准蓝，简约耐看 */
 html[data-theme="dark"] {
+  --tm-bg-subtle: #141414;
+  --tm-bg-elevated: #1f1f1f;
+  --tm-page-bg: #0d0d0d;
+  --tm-surface-glass: #141414;
+  --tm-surface-solid: #141414;
+  --tm-surface-subtle: #181818;
+
+  --tm-text-primary: rgba(255, 255, 255, 0.88);
+  --tm-text-secondary: rgba(255, 255, 255, 0.68);
+  --tm-text-tertiary: rgba(255, 255, 255, 0.48);
+
+  --tm-border-subtle: #262626;
+  --tm-border: #303030;
+  --tm-border-strong: #424242;
+
+  --tm-brand: #1677ff;
+  --tm-brand-2: #4096ff;
+  --tm-cyan: #13c2c2;
+  --tm-brand-soft: rgba(22, 119, 255, 0.12);
+  --tm-brand-soft-strong: rgba(22, 119, 255, 0.22);
+  --tm-brand-2-soft: rgba(64, 150, 255, 0.12);
+  --tm-brand-border: rgba(22, 119, 255, 0.45);
+  --tm-brand-glow: rgba(22, 119, 255, 0.28);
+
+  --tm-success: #49aa19;
+  --tm-warning: #d89614;
+  --tm-danger: #dc4446;
+
+  --tm-shadow-card: none;
+  --tm-shadow-pop: 0 6px 16px rgba(0, 0, 0, 0.5);
+
+  --tm-table-head-bg: #1a1a1a;
+  --tm-row-hover: rgba(255, 255, 255, 0.04);
+  --tm-code-bg: #1a1a1a;
+  --tm-code-text: rgba(255, 255, 255, 0.85);
+
+  --tm-sider-bg: #141414;
+  --tm-sider-border: #262626;
+  --tm-sider-shadow: none;
+  --tm-sider-text: rgba(255, 255, 255, 0.68);
+  --tm-sider-icon: rgba(255, 255, 255, 0.55);
+  --tm-sider-hover-bg: rgba(255, 255, 255, 0.06);
+  --tm-sider-hover-text: #ffffff;
+  --tm-sider-hover-icon: #ffffff;
+  --tm-sider-selected-bg: rgba(255, 255, 255, 0.08);
+  --tm-sider-selected-text: #ffffff;
+  --tm-sider-selected-border: transparent;
+  --tm-sider-selected-shadow: none;
+  --tm-sider-selected-icon: #4096ff;
+  --tm-sider-selected-icon-filter: none;
+  --tm-sider-logo-border: #262626;
+  --tm-sider-divider: #262626;
+  --tm-sider-dock-bg: #1c1c1c;
+  --tm-sider-dock-border: #303030;
+  --tm-sider-dock-shadow: none;
+  --tm-sider-dock-name: rgba(255, 255, 255, 0.88);
+  --tm-sider-dock-role: rgba(255, 255, 255, 0.45);
+  --tm-sider-toggle-bg: #1f1f1f;
+  --tm-sider-toggle-border: #333333;
+  --tm-sider-toggle-color: rgba(255, 255, 255, 0.75);
+  --tm-sider-toggle-hover-bg: rgba(255, 255, 255, 0.08);
+  --tm-sider-toggle-hover-color: #ffffff;
+
+  --tm-header-bg: #141414;
+  --tm-header-border: #262626;
+  --tm-header-icon: rgba(255, 255, 255, 0.85);
+
+  --tm-brand-auto-name-bg: #ffffff;
+  --tm-brand-auto-sub: rgba(255, 255, 255, 0.45);
+
+  --tm-scroll-thumb: rgba(255, 255, 255, 0.18);
+  --tm-scroll-thumb-hover: rgba(255, 255, 255, 0.3);
+
+  color-scheme: dark;
+}
+
+/* 经典深色主题（保留原深空控制台风格） */
+html[data-theme="dark-classic"] {
   --tm-bg-subtle: #0a1020;
   --tm-bg-elevated: #121a2e;
   --tm-page-bg: #05070e;
@@ -973,59 +1052,59 @@ body {
   color: var(--tm-text-secondary);
 }
 
-html[data-theme="dark"] .ant-tag-default {
+html[data-theme="dark-classic"] .ant-tag-default {
   background: rgba(130, 150, 220, 0.14) !important;
   color: var(--tm-text-secondary) !important;
 }
 
-html[data-theme="dark"] .ant-tag-blue,
-html[data-theme="dark"] .ant-tag-geekblue,
-html[data-theme="dark"] .ant-tag-processing {
+html[data-theme="dark-classic"] .ant-tag-blue,
+html[data-theme="dark-classic"] .ant-tag-geekblue,
+html[data-theme="dark-classic"] .ant-tag-processing {
   background: rgba(70, 120, 255, 0.16) !important;
   color: #93b4ff !important;
 }
 
-html[data-theme="dark"] .ant-tag-green,
-html[data-theme="dark"] .ant-tag-success {
+html[data-theme="dark-classic"] .ant-tag-green,
+html[data-theme="dark-classic"] .ant-tag-success {
   background: rgba(16, 185, 129, 0.14) !important;
   color: #5eead4 !important;
 }
 
-html[data-theme="dark"] .ant-tag-red,
-html[data-theme="dark"] .ant-tag-error {
+html[data-theme="dark-classic"] .ant-tag-red,
+html[data-theme="dark-classic"] .ant-tag-error {
   background: rgba(239, 68, 68, 0.16) !important;
   color: #fca5a5 !important;
 }
 
-html[data-theme="dark"] .ant-tag-orange,
-html[data-theme="dark"] .ant-tag-volcano {
+html[data-theme="dark-classic"] .ant-tag-orange,
+html[data-theme="dark-classic"] .ant-tag-volcano {
   background: rgba(249, 115, 22, 0.16) !important;
   color: #fdba74 !important;
 }
 
-html[data-theme="dark"] .ant-tag-gold,
-html[data-theme="dark"] .ant-tag-warning {
+html[data-theme="dark-classic"] .ant-tag-gold,
+html[data-theme="dark-classic"] .ant-tag-warning {
   background: rgba(245, 158, 11, 0.16) !important;
   color: #fcd34d !important;
 }
 
-html[data-theme="dark"] .ant-tag-purple,
-html[data-theme="dark"] .ant-tag-magenta {
+html[data-theme="dark-classic"] .ant-tag-purple,
+html[data-theme="dark-classic"] .ant-tag-magenta {
   background: rgba(168, 85, 247, 0.18) !important;
   color: #d8b4fe !important;
 }
 
-html[data-theme="dark"] .ant-tag-cyan {
+html[data-theme="dark-classic"] .ant-tag-cyan {
   background: rgba(34, 211, 238, 0.14) !important;
   color: #67e8f9 !important;
 }
 
-html[data-theme="dark"] .ant-tag-lime {
+html[data-theme="dark-classic"] .ant-tag-lime {
   background: rgba(132, 204, 22, 0.14) !important;
   color: #bef264 !important;
 }
 
-html[data-theme="dark"] .ant-tag-pink {
+html[data-theme="dark-classic"] .ant-tag-pink {
   background: rgba(236, 72, 153, 0.16) !important;
   color: #f9a8d4 !important;
 }
@@ -1212,8 +1291,98 @@ code {
     "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
 
-html[data-theme="dark"] code {
+html[data-theme="dark-classic"] code {
   color: #8ab4ff;
+}
+
+/* ==========================================================================
+   新版深色主题：去除渐变、发光与多余动效，保持平整简洁
+   ========================================================================== */
+html[data-theme="dark"] ::selection {
+  background: rgba(22, 119, 255, 0.35);
+}
+
+html[data-theme="dark"] .tm-brand-mark svg {
+  filter: none;
+}
+
+html[data-theme="dark"] .tm-sider-avatar {
+  background: var(--tm-brand);
+  box-shadow: none;
+}
+
+html[data-theme="dark"] .ant-card {
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-theme="dark"] .ant-card .ant-card-head-title::before {
+  background: var(--tm-brand);
+  box-shadow: none;
+}
+
+html[data-theme="dark"] .tm-clickable-card:hover {
+  box-shadow: none !important;
+  transform: none;
+}
+
+html[data-theme="dark"]
+  .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled):not(.ant-btn-disabled) {
+  background: var(--tm-brand) !important;
+  box-shadow: none !important;
+}
+
+html[data-theme="dark"]
+  .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled):not(.ant-btn-disabled):hover {
+  background: #4096ff !important;
+  box-shadow: none !important;
+  filter: none;
+  transform: none;
+}
+
+html[data-theme="dark"]
+  .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled):not(.ant-btn-disabled):active {
+  background: #0958d9 !important;
+  filter: none;
+  transform: none;
+}
+
+html[data-theme="dark"] .ant-tabs .ant-tabs-ink-bar,
+html[data-theme="dark"] .ant-tabs.tm-project-tabs > .ant-tabs-nav .ant-tabs-ink-bar {
+  background: var(--tm-brand) !important;
+}
+
+html[data-theme="dark"] .ant-pagination .ant-pagination-item-active {
+  background: var(--tm-brand) !important;
+  box-shadow: none;
+}
+
+html[data-theme="dark"] .ant-progress:not(.ant-progress-status-exception) .ant-progress-bg {
+  background: var(--tm-brand);
+}
+
+html[data-theme="dark"] .ant-steps .ant-steps-item-process .ant-steps-item-icon {
+  background: var(--tm-brand);
+  box-shadow: none;
+}
+
+html[data-theme="dark"]
+  .ant-steps
+  .ant-steps-item-finish
+  > .ant-steps-item-container
+  > .ant-steps-item-content
+  > .ant-steps-item-title::after {
+  background: var(--tm-border-strong);
+  opacity: 1;
+}
+
+html[data-theme="dark"] .ant-progress .ant-progress-inner {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="dark"] .ant-modal-mask {
+  backdrop-filter: none;
 }
 
 .ant-typography code {

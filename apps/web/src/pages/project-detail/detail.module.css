@@ -279,6 +279,58 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 新版深色主题：收敛 KPI 卡片的霓虹光晕与高饱和渐变 */
+:global(html[data-theme="dark"]) .kpiCard::after {
+  display: none;
+}
+
+:global(html[data-theme="dark"]) .kpiIcon {
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+  color: #4096ff;
+}
+
+:global(html[data-theme="dark"]) .kpiBlue .kpiIcon {
+  background: rgba(22, 119, 255, 0.16);
+  box-shadow: none;
+  color: #4096ff;
+}
+
+:global(html[data-theme="dark"]) .kpiViolet .kpiIcon {
+  background: rgba(114, 46, 209, 0.16);
+  box-shadow: none;
+  color: #9254de;
+}
+
+:global(html[data-theme="dark"]) .kpiRose .kpiIcon {
+  background: rgba(220, 68, 70, 0.16);
+  box-shadow: none;
+  color: #dc4446;
+}
+
+:global(html[data-theme="dark"]) .kpiCyan .kpiIcon {
+  background: rgba(19, 194, 194, 0.16);
+  box-shadow: none;
+  color: #13c2c2;
+}
+
+:global(html[data-theme="dark"]) .kpiAmber .kpiIcon {
+  background: rgba(216, 150, 20, 0.16);
+  box-shadow: none;
+  color: #d89614;
+}
+
+:global(html[data-theme="dark"]) .kpiGreen .kpiIcon {
+  background: rgba(73, 170, 25, 0.16);
+  box-shadow: none;
+  color: #49aa19;
+}
+
+:global(html[data-theme="dark"]) .onboarding {
+  border-color: var(--tm-border) !important;
+  background: var(--tm-surface-solid) !important;
+}
+
 @media (max-width: 640px) {
   .title {
     font-size: 20px;

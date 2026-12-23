@@ -7,7 +7,7 @@ import {
 } from '@ant-design/icons';
 import { Tooltip } from 'antd';
 import type { ReactNode } from 'react';
-import { useThemeMode } from '@/theme';
+import { isDarkMode, useThemeMode } from '@/theme';
 import styles from '../pages/auth.module.css';
 import { BrandLockup } from './BrandLogo';
 
@@ -31,6 +31,7 @@ const FEATURES = [
 
 export function AuthShell({ children }: { children: ReactNode }) {
   const { mode, toggle } = useThemeMode();
+  const dark = isDarkMode(mode);
 
   return (
     <div className={styles.shell}>
@@ -83,14 +84,14 @@ export function AuthShell({ children }: { children: ReactNode }) {
 
       <main className={styles.panel}>
         <div className={styles.panelTop}>
-          <Tooltip title={mode === 'dark' ? '切换到浅色模式' : '切换到深色模式'}>
+          <Tooltip title={dark ? '切换到浅色模式' : '切换到深色模式'}>
             <button
               type="button"
               className={styles.themeBtn}
               aria-label="切换主题"
               onClick={toggle}
             >
-              {mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+              {dark ? <SunOutlined /> : <MoonOutlined />}
             </button>
           </Tooltip>
         </div>

@@ -90,23 +90,80 @@
 }
 
 :global(html[data-theme="dark"]) .toneViolet {
+  background: rgba(114, 46, 209, 0.16);
+  color: #9254de;
+}
+
+:global(html[data-theme="dark"]) .toneCyan {
+  background: rgba(19, 194, 194, 0.16);
+  color: #13c2c2;
+}
+
+:global(html[data-theme="dark"]) .toneRose {
+  background: rgba(220, 68, 70, 0.16);
+  color: #dc4446;
+}
+
+:global(html[data-theme="dark"]) .toneGreen {
+  background: rgba(73, 170, 25, 0.16);
+  color: #49aa19;
+}
+
+:global(html[data-theme="dark-classic"]) .toneViolet {
   background: rgba(160, 120, 255, 0.16);
   color: #c4b5fd;
 }
 
-:global(html[data-theme="dark"]) .toneCyan {
+:global(html[data-theme="dark-classic"]) .toneCyan {
   background: rgba(34, 211, 238, 0.14);
   color: #67e8f9;
 }
 
-:global(html[data-theme="dark"]) .toneRose {
+:global(html[data-theme="dark-classic"]) .toneRose {
   background: rgba(239, 68, 68, 0.16);
   color: #fca5a5;
 }
 
-:global(html[data-theme="dark"]) .toneGreen {
+:global(html[data-theme="dark-classic"]) .toneGreen {
   background: rgba(52, 211, 153, 0.14);
   color: #6ee7b7;
+}
+
+/* 新版深色主题：扁平化卡片与项目标识，去除毛玻璃与发光 */
+:global(html[data-theme="dark"]) .statCard {
+  border-radius: 12px;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:global(html[data-theme="dark"]) .statCard:hover {
+  box-shadow: none;
+  transform: none;
+}
+
+:global(html[data-theme="dark"]) .projectMark {
+  box-shadow: none;
+}
+
+:global(html[data-theme="dark"]) .markBlue {
+  background: rgba(22, 119, 255, 0.16);
+  color: #4096ff;
+}
+
+:global(html[data-theme="dark"]) .markViolet {
+  background: rgba(114, 46, 209, 0.16);
+  color: #9254de;
+}
+
+:global(html[data-theme="dark"]) .markCyan {
+  background: rgba(19, 194, 194, 0.16);
+  color: #13c2c2;
+}
+
+:global(html[data-theme="dark"]) .markIndigo {
+  background: rgba(22, 119, 255, 0.16);
+  color: #4096ff;
 }
 
 .statLabel {
