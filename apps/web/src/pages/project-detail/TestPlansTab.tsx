@@ -23,6 +23,14 @@ import {
 import { useState } from 'react';
 import { formatDateTime, useI18n } from '@/i18n';
 import {
+  type EnumOption,
+  enumColor,
+  enumLabel,
+  enumOptions,
+  enumTagMeta,
+  PLAN_SCENARIO_VALUES,
+} from '@/i18n/enums';
+import {
   dataSetsApi,
   environmentsApi,
   listAllTestCases,
@@ -40,35 +48,24 @@ import { AiGenerateButton } from './AiGenerateButton';
 import { PlanCriteriaHelp } from './PlanCriteriaHelp';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
-const RISK_COLORS: Record<string, string> = { high: 'red', medium: 'orange', low: 'green' };
-
-const RUN_STATUS_META: Record<string, { label: string; color: string }> = {
-  queued: { label: '排队中', color: 'blue' },
-  running: { label: '运行中', color: 'processing' },
-  succeeded: { label: '成功', color: 'green' },
-  failed: { label: '失败', color: 'red' },
-  cancelled: { label: '已取消', color: 'default' },
-};
-
-const CASE_TYPE_META: Record<string, { label: string; color: string }> = {
-  api: { label: '接口', color: 'blue' },
-  ui_web: { label: 'Web UI', color: 'cyan' },
-  ui_desktop: { label: '桌面 UI', color: 'purple' },
-};
-
-const CASE_STATUS_META: Record<string, { label: string; color: string }> = {
-  draft: { label: '草稿', color: 'blue' },
-  approved: { label: '已确认', color: 'green' },
-  rejected: { label: '已拒绝', color: 'red' },
-  archived: { label: '已归档', color: 'default' },
-};
+function scenarioOptionRender(option: { data: unknown }) {
+  const data = option.data as EnumOption;
+  return (
+    <div>
+      <div>{data.label}</div>
+      {data.description && (
+        <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>{data.description}</div>
+      )}
+    </div>
+  );
+}
 
 interface PlanFormValues {
   name: string;
   summary?: string;
   riskLevel: TestPlan['riskLevel'];
   approach: string;
-  scenariosText: string;
+  scenarios: string[];
   notesText: string;
   excludedText: string;
   minPassRatePercent: number;
@@ -83,7 +80,8 @@ interface RunFormValues {
   name?: string;
 }
 
-type FieldEditorKind = 'text' | 'textarea' | 'lines' | 'select' | 'percent' | 'number';
+type FieldEditorKind =
+  'text' | 'textarea' | 'lines' | 'select' | 'multi-select' | 'percent' | 'number';
 
 type FieldKey =
   | 'name'
@@ -102,7 +100,7 @@ interface FieldEditorState {
   key: FieldKey;
   title: string;
   kind: FieldEditorKind;
-  value: string | number;
+  value: string | number | string[];
   placeholder?: string;
 }
 
@@ -189,13 +187,6 @@ function parseLines(value: string): string[] {
     .filter(Boolean);
 }
 
-function parseMultiItems(value: string): string[] {
-  return value
-    .split(/[\r\n,，]/)
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
-
 export function TestPlansTab({ projectId, role }: { projectId: string; role: string }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
@@ -204,7 +195,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
   const [detailPlanId, setDetailPlanId] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState('basic');
   const [fieldEditor, setFieldEditor] = useState<FieldEditorState | null>(null);
-  const [fieldValue, setFieldValue] = useState<string | number>('');
+  const [fieldValue, setFieldValue] = useState<string | number | string[]>('');
   const [addCasesPlan, setAddCasesPlan] = useState<TestPlan | null>(null);
   const [addCaseIds, setAddCaseIds] = useState<string[]>([]);
   const [runningPlan, setRunningPlan] = useState<TestPlan | null>(null);
@@ -304,10 +295,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
         riskLevel: values.riskLevel,
         strategy: {
           approach: values.approach,
-          scenarios: values.scenariosText
-            .split(',')
-            .map((item) => item.trim())
-            .filter(Boolean),
+          scenarios: values.scenarios ?? [],
           notes: parseLines(values.notesText),
         },
         passCriteria: {
@@ -416,7 +404,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
       summary: '',
       riskLevel: 'medium',
       approach: t('手工创建'),
-      scenariosText: '',
+      scenarios: [],
       notesText: '',
       excludedText: '',
       minPassRatePercent: Math.round(defaults.minPassRate * 100),
@@ -453,7 +441,24 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
 
   const saveFieldEdit = () => {
     if (!fieldEditor || !detailPlan) return;
-    const raw = typeof fieldValue === 'number' ? fieldValue : fieldValue.trim();
+    if (fieldEditor.key === 'scenarios') {
+      updateFieldMutation.mutate({
+        planId: detailPlan.id,
+        patch: {
+          strategy: {
+            ...detailPlan.strategy,
+            scenarios: Array.isArray(fieldValue) ? fieldValue : [],
+          },
+        },
+      });
+      return;
+    }
+    const raw =
+      typeof fieldValue === 'number'
+        ? fieldValue
+        : Array.isArray(fieldValue)
+          ? ''
+          : fieldValue.trim();
     const text = String(raw);
     let patch: Parameters<typeof testPlansApi.update>[2];
     switch (fieldEditor.key) {
@@ -476,9 +481,6 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           return;
         }
         patch = { strategy: { ...detailPlan.strategy, approach: text } };
-        break;
-      case 'scenarios':
-        patch = { strategy: { ...detailPlan.strategy, scenarios: parseMultiItems(text) } };
         break;
       case 'notes':
         patch = { strategy: { ...detailPlan.strategy, notes: parseLines(text) } };
@@ -526,6 +528,25 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
   const report: RunReport | undefined = reportQuery.data;
   const runTargetPlan =
     runningPlan && detailPlan && detailPlan.id === runningPlan.id ? detailPlan : runningPlan;
+  const riskOptions = enumOptions('riskLevel', t);
+  const createScenarioOptions = enumOptions('scenario', t, { values: PLAN_SCENARIO_VALUES });
+  const editScenarioOptions = enumOptions('scenario', t, {
+    values: PLAN_SCENARIO_VALUES,
+    includeUnknown: detailPlan?.strategy.scenarios ?? [],
+  });
+
+  const renderScenarioTags = (scenarios: string[] | undefined) => {
+    if (!scenarios || scenarios.length === 0) return '-';
+    return (
+      <Space size={4} wrap>
+        {scenarios.map((scenario) => (
+          <Tag key={scenario} color={enumColor('scenario', scenario)}>
+            {enumLabel('scenario', scenario, t)}
+          </Tag>
+        ))}
+      </Space>
+    );
+  };
 
   const editButton = (editor: FieldEditorState) =>
     canEdit ? (
@@ -600,9 +621,10 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
         <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
           <Descriptions.Item label={t('执行名称')}>{report.run.name}</Descriptions.Item>
           <Descriptions.Item label={t('状态')}>
-            <Tag color={(RUN_STATUS_META[report.run.status] ?? { color: 'default' }).color}>
-              {t((RUN_STATUS_META[report.run.status] ?? { label: report.run.status }).label)}
-            </Tag>
+            {(() => {
+              const meta = enumTagMeta('runStatus', report.run.status, t);
+              return <Tag color={meta.color}>{meta.label}</Tag>;
+            })()}
           </Descriptions.Item>
           <Descriptions.Item label={t('环境')}>
             {report.run.environmentName ?? '-'}
@@ -647,11 +669,10 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
               title: t('结果'),
               dataIndex: 'status',
               width: 80,
-              render: (value: string) => (
-                <Tag color={value === 'passed' ? 'green' : value === 'failed' ? 'red' : 'orange'}>
-                  {value}
-                </Tag>
-              ),
+              render: (value: string) => {
+                const meta = enumTagMeta('resultStatus', value, t);
+                return <Tag color={meta.color}>{meta.label}</Tag>;
+              },
             },
             {
               title: t('用例'),
@@ -662,7 +683,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                     {record.path}
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
-                    {record.caseName} · {record.scenario} · v{record.caseVersion}
+                    {`${record.caseName} · ${enumLabel('scenario', record.scenario, t)} · v${record.caseVersion}`}
                   </div>
                 </div>
               ),
@@ -706,21 +727,10 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
         </Descriptions.Item>
         <Descriptions.Item label={t('状态')}>
           <Space wrap>
-            <Tag
-              color={
-                detailPlan.status === 'approved'
-                  ? 'green'
-                  : detailPlan.status === 'archived'
-                    ? 'default'
-                    : 'blue'
-              }
-            >
-              {detailPlan.status === 'approved'
-                ? t('已确认')
-                : detailPlan.status === 'archived'
-                  ? t('已归档')
-                  : t('草稿')}
-            </Tag>
+            {(() => {
+              const meta = enumTagMeta('planStatus', detailPlan.status, t);
+              return <Tag color={meta.color}>{meta.label}</Tag>;
+            })()}
             {canEdit && detailPlan.status !== 'approved' && (
               <Button
                 size="small"
@@ -747,7 +757,10 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             value: detailPlan.riskLevel,
           })}
         >
-          <Tag color={RISK_COLORS[detailPlan.riskLevel]}>{detailPlan.riskLevel}</Tag>
+          {(() => {
+            const meta = enumTagMeta('riskLevel', detailPlan.riskLevel, t);
+            return <Tag color={meta.color}>{meta.label}</Tag>;
+          })()}
         </Descriptions.Item>
         <Descriptions.Item
           label={fieldLabel(t('摘要'), {
@@ -774,25 +787,14 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           </div>
         </Descriptions.Item>
         <Descriptions.Item
-          label={fieldLabel(t('覆盖场景'), {
+          label={fieldLabel(t('覆盖场景类型'), {
             key: 'scenarios',
-            title: t('编辑覆盖场景'),
-            kind: 'lines',
-            value: (detailPlan.strategy.scenarios ?? []).join('\n'),
-            placeholder: t('每行一个场景，例如 positive / negative / boundary'),
+            title: t('编辑覆盖场景类型'),
+            kind: 'multi-select',
+            value: detailPlan.strategy.scenarios ?? [],
           })}
         >
-          {(detailPlan.strategy.scenarios ?? []).length > 0 ? (
-            <Space wrap size={4}>
-              {detailPlan.strategy.scenarios.map((scenario) => (
-                <Tag key={scenario} color="blue">
-                  {scenario}
-                </Tag>
-              ))}
-            </Space>
-          ) : (
-            '-'
-          )}
+          {renderScenarioTags(detailPlan.strategy.scenarios)}
         </Descriptions.Item>
         <Descriptions.Item
           label={fieldLabel(t('策略说明'), {
@@ -955,23 +957,24 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             title: t('风险等级'),
             dataIndex: 'riskLevel',
             width: 100,
-            render: (value: string) => <Tag color={RISK_COLORS[value]}>{value}</Tag>,
+            render: (value: string) => {
+              const meta = enumTagMeta('riskLevel', value, t);
+              return <Tag color={meta.color}>{meta.label}</Tag>;
+            },
+          },
+          {
+            title: t('覆盖场景类型'),
+            width: 200,
+            render: (_, record) => renderScenarioTags(record.strategy.scenarios),
           },
           {
             title: t('状态'),
             dataIndex: 'status',
             width: 100,
-            render: (value: string) => (
-              <Tag
-                color={value === 'approved' ? 'green' : value === 'archived' ? 'default' : 'blue'}
-              >
-                {value === 'approved'
-                  ? t('已确认')
-                  : value === 'archived'
-                    ? t('已归档')
-                    : t('草稿')}
-              </Tag>
-            ),
+            render: (value: string) => {
+              const meta = enumTagMeta('planStatus', value, t);
+              return <Tag color={meta.color}>{meta.label}</Tag>;
+            },
           },
           {
             title: t('关联用例'),
@@ -1064,14 +1067,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           </Form.Item>
           <Space size={16} wrap style={{ width: '100%' }}>
             <Form.Item label={t('风险等级')} name="riskLevel" rules={[{ required: true }]}>
-              <Select
-                style={{ width: 140 }}
-                options={[
-                  { value: 'high', label: 'high' },
-                  { value: 'medium', label: 'medium' },
-                  { value: 'low', label: 'low' },
-                ]}
-              />
+              <Select style={{ width: 140 }} options={riskOptions} />
             </Form.Item>
             <Form.Item label={t('最低通过率')} name="minPassRatePercent">
               <InputNumber min={0} max={100} step={5} addonAfter="%" />
@@ -1087,8 +1083,22 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           <Form.Item label={t('测试策略')} name="approach" rules={[{ required: true }]}>
             <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} />
           </Form.Item>
-          <Form.Item label={t('覆盖场景（逗号分隔）')} name="scenariosText">
-            <Input />
+          <Form.Item
+            label={t('覆盖场景类型')}
+            name="scenarios"
+            extra={t(
+              '选择测试计划需要覆盖的场景类型（测试维度），用于生成用例、去重与筛选；不是业务流程或自由描述。',
+            )}
+          >
+            <Select
+              mode="multiple"
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder={t('请选择要覆盖的场景类型')}
+              options={createScenarioOptions}
+              optionRender={scenarioOptionRender}
+            />
           </Form.Item>
           <Form.Item label={t('策略说明（每行一条）')} name="notesText">
             <Input.TextArea
@@ -1119,22 +1129,14 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           detailPlan ? (
             <Space wrap size={8}>
               <span>{detailPlan.name}</span>
-              <Tag color={RISK_COLORS[detailPlan.riskLevel]}>{detailPlan.riskLevel}</Tag>
-              <Tag
-                color={
-                  detailPlan.status === 'approved'
-                    ? 'green'
-                    : detailPlan.status === 'archived'
-                      ? 'default'
-                      : 'blue'
-                }
-              >
-                {detailPlan.status === 'approved'
-                  ? t('已确认')
-                  : detailPlan.status === 'archived'
-                    ? t('已归档')
-                    : t('草稿')}
-              </Tag>
+              {(() => {
+                const meta = enumTagMeta('riskLevel', detailPlan.riskLevel, t);
+                return <Tag color={meta.color}>{meta.label}</Tag>;
+              })()}
+              {(() => {
+                const meta = enumTagMeta('planStatus', detailPlan.status, t);
+                return <Tag color={meta.color}>{meta.label}</Tag>;
+              })()}
             </Space>
           ) : (
             t('测试计划详情')
@@ -1262,11 +1264,8 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                             dataIndex: 'type',
                             width: 100,
                             render: (value: string) => {
-                              const meta = CASE_TYPE_META[value] ?? {
-                                label: value,
-                                color: 'default',
-                              };
-                              return <Tag color={meta.color}>{t(meta.label)}</Tag>;
+                              const meta = enumTagMeta('caseType', value, t);
+                              return <Tag color={meta.color}>{meta.label}</Tag>;
                             },
                           },
                           {
@@ -1275,10 +1274,11 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                               <div>
                                 <div>{record.name}</div>
                                 <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
-                                  {record.type === 'api'
-                                    ? `${record.method} ${record.path}`
-                                    : record.path || '/'}{' '}
-                                  · {record.scenario} · v{record.version}
+                                  {`${
+                                    record.type === 'api'
+                                      ? `${record.method} ${record.path}`
+                                      : record.path || '/'
+                                  } · ${enumLabel('scenario', record.scenario, t)} · v${record.version}`}
                                 </div>
                               </div>
                             ),
@@ -1288,11 +1288,8 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                             dataIndex: 'status',
                             width: 100,
                             render: (value: string) => {
-                              const meta = CASE_STATUS_META[value] ?? {
-                                label: value,
-                                color: 'default',
-                              };
-                              return <Tag color={meta.color}>{t(meta.label)}</Tag>;
+                              const meta = enumTagMeta('caseStatus', value, t);
+                              return <Tag color={meta.color}>{meta.label}</Tag>;
                             },
                           },
                           {
@@ -1365,11 +1362,8 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                             dataIndex: 'status',
                             width: 100,
                             render: (value: string) => {
-                              const meta = RUN_STATUS_META[value] ?? {
-                                label: value,
-                                color: 'default',
-                              };
-                              return <Tag color={meta.color}>{t(meta.label)}</Tag>;
+                              const meta = enumTagMeta('runStatus', value, t);
+                              return <Tag color={meta.color}>{meta.label}</Tag>;
                             },
                           },
                           {
@@ -1444,11 +1438,19 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             style={{ width: '100%' }}
             value={String(fieldValue)}
             onChange={(value) => setFieldValue(value)}
-            options={[
-              { value: 'high', label: 'high' },
-              { value: 'medium', label: 'medium' },
-              { value: 'low', label: 'low' },
-            ]}
+            options={riskOptions}
+          />
+        ) : fieldEditor?.kind === 'multi-select' ? (
+          <Select
+            mode="multiple"
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            placeholder={t('请选择要覆盖的场景类型')}
+            value={Array.isArray(fieldValue) ? fieldValue : []}
+            onChange={(value) => setFieldValue(value)}
+            options={editScenarioOptions}
+            optionRender={scenarioOptionRender}
           />
         ) : fieldEditor?.kind === 'percent' ? (
           <InputNumber
@@ -1482,6 +1484,13 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
               : t('支持多行文本。')}
           </div>
         )}
+        {fieldEditor?.kind === 'multi-select' && (
+          <div style={{ marginTop: 8, fontSize: 12, color: 'var(--tm-text-secondary)' }}>
+            {t(
+              '选择测试计划需要覆盖的场景类型（测试维度），用于生成用例、去重与筛选；不是业务流程或自由描述。',
+            )}
+          </div>
+        )}
       </Modal>
 
       <Modal
@@ -1511,9 +1520,11 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           onChange={setAddCaseIds}
           options={selectableCases.map((item) => ({
             value: item.id,
-            label: `[${t(CASE_TYPE_META[item.type]?.label ?? item.type)}] ${item.name} · ${
-              item.status === 'approved' ? t('已确认') : t('草稿')
-            }`,
+            label: `[${enumLabel('caseType', item.type, t)}] ${item.name} · ${enumLabel(
+              'caseStatus',
+              item.status,
+              t,
+            )}`,
           }))}
         />
       </Modal>
