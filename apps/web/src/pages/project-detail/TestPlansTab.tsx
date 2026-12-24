@@ -1259,13 +1259,6 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                             })
                           }
                         />
-                        <Button
-                          type="primary"
-                          disabled={!canEdit}
-                          onClick={() => openRun(detailPlan)}
-                        >
-                          {t('执行测试计划')}
-                        </Button>
                         {!hasModel && <Tag>{t('请先维护系统模型与接口')}</Tag>}
                       </Space>
                       <AiGenerationProgress
@@ -1374,13 +1367,6 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                   children: (
                     <div>
                       <Space wrap style={{ marginBottom: 12 }}>
-                        <Button
-                          type="primary"
-                          disabled={!canEdit}
-                          onClick={() => openRun(detailPlan)}
-                        >
-                          {t('执行测试计划')}
-                        </Button>
                         <span style={{ color: 'var(--tm-text-tertiary)', fontSize: 12 }}>
                           {t('仅执行计划下已确认的用例；每次执行都会生成可追溯记录与报告')}
                         </span>
