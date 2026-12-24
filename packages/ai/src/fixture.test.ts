@@ -29,15 +29,16 @@ describe('fixture generator', () => {
     expect(generateFixtureTestPlan(model)).toEqual(plan);
   });
 
-  it('revises a test plan with the user feedback while preserving the draft shape', () => {
+  it('revises a test plan without persisting revision prompts or history in notes', () => {
     const model = loadTodoModel();
     const plan = generateFixtureTestPlan(model, 'zh-CN');
     const revised = reviseFixtureTestPlan(plan, '补充鉴权场景说明', 'zh-CN');
     expect(revised.name).toBe(plan.name);
     expect(revised.scope).toEqual(plan.scope);
     expect(revised.passCriteria).toEqual(plan.passCriteria);
-    expect(revised.strategy.notes?.at(-1)).toContain('补充鉴权场景说明');
-    expect(plan.strategy.notes).not.toContain(revised.strategy.notes?.at(-1));
+    expect(revised.strategy.notes).toEqual(plan.strategy.notes);
+    expect(revised.strategy.notes?.join('\n')).not.toContain('补充鉴权场景说明');
+    expect(revised.strategy.notes?.join('\n')).not.toContain('修订意见');
   });
 
   it('generates at least 30 valid, unique API cases for todo-api', () => {

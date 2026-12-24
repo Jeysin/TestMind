@@ -104,14 +104,11 @@ function hasSchemaProperties(schema: Record<string, unknown> | undefined): boole
 
 export function reviseFixtureTestPlan(
   currentPlan: TestPlanDraft,
-  prompt?: string,
-  locale?: OutputLocale | string | null,
+  _prompt?: string,
+  _locale?: OutputLocale | string | null,
 ): TestPlanDraft {
-  const trimmed = prompt?.trim();
-  const notes = [...(currentPlan.strategy.notes ?? [])];
-  if (trimmed) {
-    notes.push(pickLocale(locale, `AI 修订意见：${trimmed}`, `AI revision request: ${trimmed}`));
-  }
+  // Fixture mode cannot semantically rewrite the plan; never persist revision prompts or
+  // change history into asset fields — only the final plan state should be stored.
   return {
     ...currentPlan,
     scope: {
@@ -121,7 +118,7 @@ export function reviseFixtureTestPlan(
     strategy: {
       ...currentPlan.strategy,
       scenarios: [...currentPlan.strategy.scenarios],
-      notes,
+      notes: [...(currentPlan.strategy.notes ?? [])],
     },
     passCriteria: { ...currentPlan.passCriteria },
   };

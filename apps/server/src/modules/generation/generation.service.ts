@@ -65,7 +65,7 @@ import {
   summarizeChanges,
 } from './case-versions';
 import { filterEndpointsByPlanScope } from './plan-scope';
-import { normalizePlanDraft, stripPlanCriteriaText } from './plan-text';
+import { normalizePlanDraft, sanitizePlanFinalText } from './plan-text';
 import { runCasesInSandbox } from './sandbox-runner';
 
 type TaskRow = typeof generationTasks.$inferSelect;
@@ -645,10 +645,11 @@ export class GenerationService {
     let plan: TestPlanDraft;
     let promptVersion: string;
     if (ai.isFixture || !ai.gateway) {
-      plan = stripPlanCriteriaText(
+      plan = sanitizePlanFinalText(
         currentDraft
           ? reviseFixtureTestPlan(currentDraft, prompt, locale)
           : generateFixtureTestPlan(modelLike, locale),
+        locale,
       );
       promptVersion = 'fixture-v1';
     } else if (currentDraft) {

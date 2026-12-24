@@ -90,7 +90,7 @@ describe('ContextBuilder and prompts', () => {
     expect(caseMessages[0].content).toContain('"assertions"');
     expect(caseMessages[0].content).toContain('generate at least one case for EVERY endpoint');
     expect(caseMessages[1].content).toContain('existingSignatures');
-    expect(PROMPT_VERSIONS.testPlan).toBe('v5');
+    expect(PROMPT_VERSIONS.testPlan).toBe('v6');
     expect(PROMPT_VERSIONS.apiCases).toBe('v3');
   });
 
@@ -105,12 +105,32 @@ describe('ContextBuilder and prompts', () => {
       'complete endpoint catalog of this model snapshot, not a truncated sample',
     );
     expect(messages[0].content).toContain('Do not claim an endpoint is missing');
+    expect(messages[0].content).toContain('Never write a changelog, revision history');
+    expect(messages[0].content).toContain(
+      'ALWAYS rewrite summary, strategy.approach and strategy.notes',
+    );
     expect(messages[0].content).toContain(
       'Do NOT restate or describe numeric pass criteria thresholds',
     );
     expect(messages[0].content).toContain('copy currentPlan.passCriteria unchanged');
     expect(messages[1].content).toContain('currentPlan');
     expect(messages[1].content).toContain('缩小范围到 GET /todos');
+  });
+
+  it('omits the historical summary from the revision prompt payload', () => {
+    const context = buildSystemContext(loadModel());
+    const messages = buildTestPlanRevisionMessages(context, {
+      currentPlan: {
+        name: 'Old plan',
+        scope: { endpoints: ['GET /todos'], excluded: [] },
+        summary: '本计划在原有基础上新增登录接口，依据修改意见调整。',
+      },
+      prompt: '补充登录接口',
+    });
+    const payload = JSON.parse(messages[1].content);
+    expect(payload.currentPlan.name).toBe('Old plan');
+    expect(payload.currentPlan.summary).toBeUndefined();
+    expect(messages[1].content).not.toContain('本计划在原有基础上新增登录接口');
   });
 
   it('passes optional user prompt guidance into messages', () => {
