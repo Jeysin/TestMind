@@ -1,3 +1,7 @@
+import type { OutputLocale, TestPlanDraft } from '@testmind/ai';
+import { defaultPlanPassCriteria } from '@testmind/shared';
+import type { PlanPassCriteria } from '../runs/plan-criteria';
+
 const CRITERIA_KEYWORD =
   /(通过率|覆盖率|通过标准|验收标准|准入标准|达标线|高风险[^，。；;]{0,20}失败|pass\s*rate|pass\s*criteria|coverage\s*(?:rate|ratio|threshold)|high[- ]risk[^,.;]{0,30}fail)/i;
 
@@ -38,4 +42,43 @@ export function stripPlanCriteriaText<
       notes,
     },
   };
+}
+
+/**
+ * Normalizes an AI-returned test plan draft. Pass criteria are determined by system policy
+ * (default strict criteria for new plans, or preserved criteria for revisions); any values
+ * returned by the model are ignored.
+ */
+export function normalizePlanDraft(
+  raw: unknown,
+  fallbackName: string,
+  locale: OutputLocale = 'zh-CN',
+  passCriteria: PlanPassCriteria = defaultPlanPassCriteria(),
+): TestPlanDraft {
+  const record = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const scope = (record.scope ?? {}) as Record<string, unknown>;
+  const strategy = (record.strategy ?? {}) as Record<string, unknown>;
+  return stripPlanCriteriaText({
+    name: typeof record.name === 'string' && record.name ? record.name : fallbackName,
+    scope: {
+      endpoints: Array.isArray(scope.endpoints) ? scope.endpoints.map(String) : [],
+      excluded: Array.isArray(scope.excluded) ? scope.excluded.map(String) : [],
+    },
+    riskLevel:
+      record.riskLevel === 'high' || record.riskLevel === 'medium' || record.riskLevel === 'low'
+        ? record.riskLevel
+        : 'medium',
+    strategy: {
+      approach:
+        typeof strategy.approach === 'string'
+          ? strategy.approach
+          : locale === 'en-US'
+            ? 'Risk-first'
+            : '风险优先',
+      scenarios: Array.isArray(strategy.scenarios) ? strategy.scenarios.map(String) : [],
+      notes: Array.isArray(strategy.notes) ? strategy.notes.map(String) : [],
+    },
+    passCriteria: { ...passCriteria },
+    summary: typeof record.summary === 'string' ? record.summary : '',
+  });
 }

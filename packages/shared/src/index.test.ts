@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { roleAtLeast, uuidv7 } from './index';
+import { defaultPlanPassCriteria, roleAtLeast, uuidv7 } from './index';
 
 describe('shared helpers', () => {
   it('generates UUIDv7 values with non-decreasing timestamp prefixes', () => {
@@ -17,5 +17,13 @@ describe('shared helpers', () => {
     expect(roleAtLeast('admin', 'admin')).toBe(true);
     expect(roleAtLeast('member', 'admin')).toBe(false);
     expect(roleAtLeast('viewer', 'viewer')).toBe(true);
+  });
+
+  it('provides strict default plan pass criteria', () => {
+    expect(defaultPlanPassCriteria()).toEqual({
+      minPassRate: 1,
+      minCoverage: 1,
+      maxHighRiskFailures: 0,
+    });
   });
 });

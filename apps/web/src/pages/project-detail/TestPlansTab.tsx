@@ -1,5 +1,6 @@
 import { EditOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { defaultPlanPassCriteria } from '@testmind/shared';
 import {
   Alert,
   Button,
@@ -36,6 +37,7 @@ import {
   testPlansApi,
 } from '@/services/api';
 import { AiGenerateButton } from './AiGenerateButton';
+import { PlanCriteriaHelp } from './PlanCriteriaHelp';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
 const RISK_COLORS: Record<string, string> = { high: 'red', medium: 'orange', low: 'green' };
@@ -407,6 +409,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
   });
 
   const openCreate = () => {
+    const defaults = defaultPlanPassCriteria();
     form.resetFields();
     form.setFieldsValue({
       name: '',
@@ -416,9 +419,9 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
       scenariosText: '',
       notesText: '',
       excludedText: '',
-      minPassRatePercent: 100,
-      minCoveragePercent: 90,
-      maxHighRiskFailures: 0,
+      minPassRatePercent: Math.round(defaults.minPassRate * 100),
+      minCoveragePercent: Math.round(defaults.minCoverage * 100),
+      maxHighRiskFailures: defaults.maxHighRiskFailures,
       endpointsText: '',
     });
     setCreateOpen(true);
@@ -521,6 +524,8 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
   const environments = environmentsQuery.data?.items ?? [];
   const dataSets = dataSetsQuery.data?.items ?? [];
   const report: RunReport | undefined = reportQuery.data;
+  const runTargetPlan =
+    runningPlan && detailPlan && detailPlan.id === runningPlan.id ? detailPlan : runningPlan;
 
   const editButton = (editor: FieldEditorState) =>
     canEdit ? (
@@ -541,6 +546,42 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
       {editButton(editor)}
     </div>
   );
+
+  const renderScopeGapAlert = (plan: TestPlan | null) => {
+    const gaps = plan?.uncoveredScopeEndpoints ?? [];
+    if (!plan || gaps.length === 0) return null;
+    const coverageTarget = Math.round((plan.passCriteria?.minCoverage ?? 0) * 100);
+    return (
+      <Alert
+        type="warning"
+        showIcon
+        style={{ marginBottom: 12 }}
+        message={t('计划范围内仍有 {count} 个接口没有已确认用例', { count: gaps.length })}
+        description={
+          <div>
+            <div
+              style={{
+                maxHeight: 120,
+                overflow: 'auto',
+                fontFamily: 'monospace',
+                marginBottom: 4,
+              }}
+            >
+              {gaps.map((endpoint) => (
+                <div key={endpoint}>{endpoint}</div>
+              ))}
+            </div>
+            <div>
+              {t(
+                '以上接口不会被执行，将影响「最低覆盖率 ≥ {coverage}%」验收标准。建议先在「关联用例」中为这些接口生成或添加并确认为已确认用例。',
+                { coverage: coverageTarget },
+              )}
+            </div>
+          </div>
+        }
+      />
+    );
+  };
 
   const renderRunReport = () => {
     if (reportQuery.isLoading || !report) {
@@ -582,13 +623,18 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             })}
           </Descriptions.Item>
           {passCriteria ? (
-            <Descriptions.Item label={t('计划通过标准')} span={3}>
-              {t('最低通过率 {passRate} · 最低覆盖率 {coverage} · 高风险最大失败数 {failures}', {
-                passRate: `${Math.round((passCriteria.minPassRate ?? 0) * 100)}%`,
-                coverage: `${Math.round((passCriteria.minCoverage ?? 0) * 100)}%`,
-                failures: passCriteria.maxHighRiskFailures ?? 0,
-              })}
-            </Descriptions.Item>
+            <>
+              <Descriptions.Item label={t('计划通过标准')} span={3}>
+                {t('最低通过率 {passRate} · 最低覆盖率 {coverage} · 高风险最大失败数 {failures}', {
+                  passRate: `${Math.round((passCriteria.minPassRate ?? 0) * 100)}%`,
+                  coverage: `${Math.round((passCriteria.minCoverage ?? 0) * 100)}%`,
+                  failures: passCriteria.maxHighRiskFailures ?? 0,
+                })}
+              </Descriptions.Item>
+              <Descriptions.Item label={t('指标口径')} span={3}>
+                <PlanCriteriaHelp />
+              </Descriptions.Item>
+            </>
           ) : null}
         </Descriptions>
         <Table<RunResult>
@@ -849,6 +895,9 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
         >
           {detailPlan.passCriteria.maxHighRiskFailures}
         </Descriptions.Item>
+        <Descriptions.Item label={t('指标口径')}>
+          <PlanCriteriaHelp />
+        </Descriptions.Item>
         <Descriptions.Item label={t('创建时间')}>
           {formatDateTime(detailPlan.createdAt)}
         </Descriptions.Item>
@@ -1034,6 +1083,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
               <InputNumber min={0} />
             </Form.Item>
           </Space>
+          <PlanCriteriaHelp style={{ marginBottom: 12 }} />
           <Form.Item label={t('测试策略')} name="approach" rules={[{ required: true }]}>
             <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} />
           </Form.Item>
@@ -1477,7 +1527,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
         confirmLoading={runPlanMutation.isPending}
         destroyOnHidden
       >
-        {(runningPlan?.approvedCaseCount ?? 0) === 0 ? (
+        {(runTargetPlan?.approvedCaseCount ?? 0) === 0 ? (
           <Alert
             type="warning"
             showIcon
@@ -1488,15 +1538,18 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             )}
           />
         ) : (
-          <Alert
-            type="info"
-            showIcon
-            style={{ marginBottom: 12 }}
-            message={t('本次将执行 {count} 条已确认用例', {
-              count: runningPlan?.approvedCaseCount ?? 0,
-            })}
-            description={t('执行时会记录用例版本快照，并按计划通过标准自动判定是否达标。')}
-          />
+          <>
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 12 }}
+              message={t('本次将执行 {count} 条已确认用例', {
+                count: runTargetPlan?.approvedCaseCount ?? 0,
+              })}
+              description={t('执行时会记录用例版本快照，并按计划通过标准自动判定是否达标。')}
+            />
+            {renderScopeGapAlert(runTargetPlan)}
+          </>
         )}
         <Form
           form={runForm}

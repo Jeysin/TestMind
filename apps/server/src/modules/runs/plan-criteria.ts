@@ -1,9 +1,19 @@
-import { computeEndpointCoverage, type EndpointRef, parseEndpointRef } from './run-stats';
+import {
+  computeEndpointCoverage,
+  type EndpointRef,
+  endpointKey,
+  parseEndpointRef,
+} from './run-stats';
 
 export interface PlanPassCriteria {
   minPassRate: number;
   minCoverage: number;
   maxHighRiskFailures: number;
+}
+
+export interface PlanScopeLike {
+  endpoints?: string[] | null;
+  excluded?: string[] | null;
 }
 
 export interface PlanEvaluation {
@@ -16,6 +26,7 @@ export interface PlanEvaluation {
     coverageRatio: number;
     covered: number;
     total: number;
+    uncovered: string[];
     highRiskFailures: number;
   };
 }
@@ -24,7 +35,7 @@ export interface PlanEvaluationInput {
   criteria: PlanPassCriteria;
   completed: number;
   passRate: number;
-  coverage: { covered: number; total: number; ratio: number };
+  coverage: { covered: number; total: number; ratio: number; uncovered?: string[] };
   highRiskFailures: number;
   cancelled?: boolean;
 }
@@ -63,8 +74,10 @@ export function evaluatePlanCriteria(input: PlanEvaluationInput): PlanEvaluation
       );
     }
     if (input.coverage.ratio + 1e-9 < criteria.minCoverage) {
+      const uncoveredCount = input.coverage.uncovered?.length ?? 0;
+      const uncoveredNote = uncoveredCount > 0 ? `（未覆盖 ${uncoveredCount} 个接口）` : '';
       reasons.push(
-        `最低覆盖率未达标：实际 ${formatPercent(input.coverage.ratio)}，要求 ≥ ${formatPercent(criteria.minCoverage)}`,
+        `最低覆盖率未达标：实际 ${formatPercent(input.coverage.ratio)}，要求 ≥ ${formatPercent(criteria.minCoverage)}${uncoveredNote}`,
       );
     }
     if (input.highRiskFailures > criteria.maxHighRiskFailures) {
@@ -83,16 +96,61 @@ export function evaluatePlanCriteria(input: PlanEvaluationInput): PlanEvaluation
       coverageRatio: input.coverage.ratio,
       covered: input.coverage.covered,
       total: input.coverage.total,
+      uncovered: input.coverage.uncovered ?? [],
       highRiskFailures: input.highRiskFailures,
     },
   };
 }
 
+function uniqueEndpointRefs(refs: EndpointRef[]): EndpointRef[] {
+  const seen = new Set<string>();
+  const result: EndpointRef[] = [];
+  for (const ref of refs) {
+    const key = endpointKey(ref.method, ref.path);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(ref);
+  }
+  return result;
+}
+
+/**
+ * Resolves the coverage target for a plan: plan scope endpoints excluding explicitly excluded
+ * endpoints. Falls back to the supplied project endpoints only when the plan has no scope.
+ */
+export function resolvePlanCoverageTarget(
+  scope: PlanScopeLike | null | undefined,
+  fallbackRefs: EndpointRef[],
+): EndpointRef[] {
+  const excludedKeys = new Set(
+    parseEndpointRefs(scope?.excluded).map((ref) => endpointKey(ref.method, ref.path)),
+  );
+  const scopedRefs = parseEndpointRefs(scope?.endpoints);
+  if (scopedRefs.length > 0) {
+    return uniqueEndpointRefs(
+      scopedRefs.filter((ref) => !excludedKeys.has(endpointKey(ref.method, ref.path))),
+    );
+  }
+  return uniqueEndpointRefs(
+    fallbackRefs.filter((ref) => !excludedKeys.has(endpointKey(ref.method, ref.path))),
+  );
+}
+
 export function computePlanCoverage(
   executed: EndpointRef[],
-  planScopeRefs: EndpointRef[],
+  scope: PlanScopeLike | null | undefined,
   fallbackRefs: EndpointRef[],
 ): { covered: number; total: number; ratio: number; uncovered: string[] } {
-  const target = planScopeRefs.length > 0 ? planScopeRefs : fallbackRefs;
-  return computeEndpointCoverage(executed, target);
+  return computeEndpointCoverage(executed, resolvePlanCoverageTarget(scope, fallbackRefs));
+}
+
+/** Returns plan-scope endpoints that have no matching covered (approved) case yet. */
+export function findUncoveredPlanEndpoints(
+  targetRefs: EndpointRef[],
+  coveredRefs: EndpointRef[],
+): string[] {
+  const coveredKeys = new Set(coveredRefs.map((ref) => endpointKey(ref.method, ref.path)));
+  return targetRefs
+    .filter((ref) => !coveredKeys.has(endpointKey(ref.method, ref.path)))
+    .map((ref) => `${ref.method.toUpperCase()} ${ref.path}`);
 }

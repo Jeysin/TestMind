@@ -31,6 +31,27 @@ export const PG_RECOMMENDED_MAJOR_VERSION = 18;
 export type TestCaseType = 'api' | 'perf' | 'ui_web' | 'ui_desktop';
 export type TestCaseSource = 'ai' | 'human' | 'import' | 'traffic';
 
+export interface PlanPassCriteriaDefaults {
+  minPassRate: number;
+  minCoverage: number;
+  maxHighRiskFailures: number;
+}
+
+/**
+ * Product-defined default acceptance criteria for test plans (strict mode):
+ * all executed results pass, every endpoint in the plan scope is covered,
+ * and no high-risk endpoint fails.
+ */
+export const DEFAULT_PLAN_PASS_CRITERIA: PlanPassCriteriaDefaults = {
+  minPassRate: 1,
+  minCoverage: 1,
+  maxHighRiskFailures: 0,
+};
+
+export function defaultPlanPassCriteria(): PlanPassCriteriaDefaults {
+  return { ...DEFAULT_PLAN_PASS_CRITERIA };
+}
+
 export const PROJECT_ROLES = ['owner', 'admin', 'member', 'viewer'] as const;
 export type ProjectRole = (typeof PROJECT_ROLES)[number];
 

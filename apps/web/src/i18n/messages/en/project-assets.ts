@@ -185,6 +185,28 @@ export const enProjectAssets: Record<string, string> = {
   最低通过率: 'Minimum pass rate',
   最低覆盖率: 'Minimum coverage',
   高风险最大失败数: 'Max high-risk failures',
+  未评估: 'Not evaluated',
+  指标口径: 'Metric definitions',
+  计划通过标准: 'Plan acceptance criteria',
+  '最低通过率 {passRate} · 最低覆盖率 {coverage} · 高风险最大失败数 {failures}':
+    'Minimum pass rate {passRate} · Minimum coverage {coverage} · Max high-risk failures {failures}',
+  '通过率：按执行结果计算（用例 × 数据行），全部执行结果通过即 100%':
+    'Pass rate: calculated from execution results (case × data row); 100% means every execution result passed',
+  '覆盖率：按计划覆盖范围内的接口计算（排除接口不计入），范围内接口全部被测到即 100%':
+    'Coverage: calculated over endpoints in the plan coverage scope (excluded endpoints are not counted); 100% means every scoped endpoint was exercised',
+  '高风险最大失败数：按高风险接口的失败执行结果计算，0 表示高风险接口不允许出现失败':
+    'Max high-risk failures: counted from failed execution results on high-risk endpoints; 0 means no high-risk endpoint may fail',
+  '计划范围内仍有 {count} 个接口没有已确认用例':
+    'Plan scope still has {count} endpoint(s) without approved cases',
+  '以上接口不会被执行，将影响「最低覆盖率 ≥ {coverage}%」验收标准。建议先在「关联用例」中为这些接口生成或添加并确认为已确认用例。':
+    'These endpoints will not be executed, which will fail the "minimum coverage ≥ {coverage}%" acceptance criterion. Generate or add cases for them under "Linked cases" and approve them first.',
+  '计划达标：已满足全部通过标准': 'Plan passed: all acceptance criteria are met',
+  '计划达标：已满足测试计划的全部通过标准':
+    'Plan passed: all test plan acceptance criteria are met',
+  计划未达标: 'Plan failed',
+  '通过率 {value}%': 'Pass rate {value}%',
+  '覆盖率 {value}%': 'Coverage {value}%',
+  '高风险失败 {count}': 'High-risk failures {count}',
   测试策略: 'Test strategy',
   覆盖场景类型: 'Covered scenario types',
   '选择测试计划需要覆盖的场景类型（测试维度），用于生成用例、去重与筛选；不是业务流程或自由描述。':

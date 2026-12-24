@@ -330,6 +330,9 @@ importers:
       '@tanstack/react-query':
         specifier: ^5.108.9
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
+      '@testmind/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@umijs/max':
         specifier: ^4.7.47
         version: 4.7.47(@babel/core@7.29.20(supports-color@8.1.1))(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(debug@4.4.3(supports-color@8.1.1))(dva@2.5.0-beta.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(jiti@2.7.0)(lightningcss@1.33.0)(prettier@3.10.3)(rc-field-form@1.38.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@4.71.1)(sass@1.54.0)(styled-jsx@5.1.7(@babel/core@7.29.20(supports-color@8.1.1))(babel-plugin-macros@3.1.0)(react@19.3.1))(supports-color@8.1.1)(tsx@4.23.16)(type-fest@0.20.2)(typescript@7.1.2)(webpack@5.114.0(clean-css@5.3.3)(csso@4.2.0)(esbuild@0.28.2)(html-minifier-terser@6.1.0)(lightningcss@1.33.0)(postcss@8.5.35)(svgo@2.8.4))(yaml@2.9.1)
@@ -386,6 +389,9 @@ importers:
       '@testmind/core':
         specifier: workspace:*
         version: link:../core
+      '@testmind/shared':
+        specifier: workspace:*
+        version: link:../shared
     devDependencies:
       '@types/node':
         specifier: ^26.6.12

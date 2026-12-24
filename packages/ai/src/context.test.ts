@@ -52,15 +52,18 @@ describe('ContextBuilder and prompts', () => {
     expect(planMessages[0].role).toBe('system');
     expect(planMessages[0].content).toContain('"passCriteria"');
     expect(planMessages[0].content).toContain(
-      'Do NOT restate or describe those numeric thresholds',
+      'Do NOT restate or describe numeric pass criteria thresholds',
     );
+    expect(planMessages[0].content).toContain('"minPassRate": 1');
+    expect(planMessages[0].content).toContain('controlled by system policy');
     const caseMessages = buildApiCasesMessages(context, {
       existingSignatures: ['GET /todos::positive'],
     });
     expect(caseMessages[0].content).toContain('"assertions"');
+    expect(caseMessages[0].content).toContain('generate at least one case for EVERY endpoint');
     expect(caseMessages[1].content).toContain('existingSignatures');
-    expect(PROMPT_VERSIONS.testPlan).toBe('v3');
-    expect(PROMPT_VERSIONS.apiCases).toBe('v2');
+    expect(PROMPT_VERSIONS.testPlan).toBe('v4');
+    expect(PROMPT_VERSIONS.apiCases).toBe('v3');
   });
 
   it('builds revision messages with current plan and user feedback', () => {
@@ -70,7 +73,10 @@ describe('ContextBuilder and prompts', () => {
       prompt: '缩小范围到 GET /todos',
     });
     expect(messages[0].content).toContain('Revise an existing');
-    expect(messages[0].content).toContain('Do NOT restate or describe those numeric thresholds');
+    expect(messages[0].content).toContain(
+      'Do NOT restate or describe numeric pass criteria thresholds',
+    );
+    expect(messages[0].content).toContain('copy currentPlan.passCriteria unchanged');
     expect(messages[1].content).toContain('currentPlan');
     expect(messages[1].content).toContain('缩小范围到 GET /todos');
   });

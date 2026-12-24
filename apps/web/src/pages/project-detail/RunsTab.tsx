@@ -36,6 +36,7 @@ import {
   type TestRun,
 } from '@/services/api';
 import { copyToClipboard } from '@/utils/clipboard';
+import { PlanCriteriaHelp } from './PlanCriteriaHelp';
 
 function formatValue(value: unknown): string {
   if (value === undefined) return '-';
@@ -531,33 +532,36 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                     : t('计划未达标')
                 }
                 description={
-                  report.summary.planEvaluation.passed ? (
-                    <Space wrap size={4}>
-                      <Tag color="green">
-                        {t('通过率 {value}%', {
-                          value: Math.round(report.summary.planEvaluation.metrics.passRate * 100),
-                        })}
-                      </Tag>
-                      <Tag color="green">
-                        {t('覆盖率 {value}%', {
-                          value: Math.round(
-                            report.summary.planEvaluation.metrics.coverageRatio * 100,
-                          ),
-                        })}
-                      </Tag>
-                      <Tag color="green">
-                        {t('高风险失败 {count}', {
-                          count: report.summary.planEvaluation.metrics.highRiskFailures,
-                        })}
-                      </Tag>
-                    </Space>
-                  ) : (
-                    <ul style={{ margin: 0, paddingLeft: 18 }}>
-                      {report.summary.planEvaluation.reasons.map((reason) => (
-                        <li key={reason}>{reason}</li>
-                      ))}
-                    </ul>
-                  )
+                  <div>
+                    {report.summary.planEvaluation.passed ? (
+                      <Space wrap size={4} style={{ marginBottom: 6 }}>
+                        <Tag color="green">
+                          {t('通过率 {value}%', {
+                            value: Math.round(report.summary.planEvaluation.metrics.passRate * 100),
+                          })}
+                        </Tag>
+                        <Tag color="green">
+                          {t('覆盖率 {value}%', {
+                            value: Math.round(
+                              report.summary.planEvaluation.metrics.coverageRatio * 100,
+                            ),
+                          })}
+                        </Tag>
+                        <Tag color="green">
+                          {t('高风险失败 {count}', {
+                            count: report.summary.planEvaluation.metrics.highRiskFailures,
+                          })}
+                        </Tag>
+                      </Space>
+                    ) : (
+                      <ul style={{ margin: '0 0 6px', paddingLeft: 18 }}>
+                        {report.summary.planEvaluation.reasons.map((reason) => (
+                          <li key={reason}>{reason}</li>
+                        ))}
+                      </ul>
+                    )}
+                    <PlanCriteriaHelp />
+                  </div>
                 }
               />
             )}

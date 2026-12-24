@@ -4,6 +4,7 @@ import {
   type GeneratedApiCase,
   resolveSchema,
 } from '@testmind/core';
+import { defaultPlanPassCriteria } from '@testmind/shared';
 import { normalizeOutputLocale, type OutputLocale, pickLocale } from './locale';
 import type { SystemModelLike, TestPlanDraft } from './types';
 
@@ -166,11 +167,7 @@ export function generateFixtureTestPlan(
         ),
       ],
     },
-    passCriteria: {
-      minPassRate: 1,
-      minCoverage: 0.9,
-      maxHighRiskFailures: 0,
-    },
+    passCriteria: defaultPlanPassCriteria(),
     summary: isZh
       ? `基于 ${model.title} v${model.version} 的测试计划：覆盖 ${model.endpoints.length} 个接口，${model.flows.length} 条业务流。`
       : `Test plan based on ${model.title} v${model.version}: covers ${model.endpoints.length} endpoints and ${model.flows.length} business flows.`,

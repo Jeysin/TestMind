@@ -5,6 +5,7 @@ import { BrandMark } from '@/components/BrandLogo';
 import { DEFECT_SEVERITY_META, DEFECT_STATUS_META } from '@/constants/defects';
 import { formatDateTime, useI18n } from '@/i18n';
 import { enumLabel, enumTagMeta } from '@/i18n/enums';
+import { PlanCriteriaHelp } from '@/pages/project-detail/PlanCriteriaHelp';
 import type {
   AssertionResultView,
   DefectReportItem,
@@ -192,6 +193,52 @@ export default function ShareRunPage() {
           </Descriptions.Item>
         </Descriptions>
       </Card>
+
+      {report.summary.planEvaluation && (
+        <Card>
+          <Alert
+            type={report.summary.planEvaluation.passed ? 'success' : 'error'}
+            showIcon
+            message={
+              report.summary.planEvaluation.passed
+                ? t('计划达标：已满足测试计划的全部通过标准')
+                : t('计划未达标')
+            }
+            description={
+              <div>
+                {report.summary.planEvaluation.passed ? (
+                  <Space wrap size={4} style={{ marginBottom: 6 }}>
+                    <Tag color="green">
+                      {t('通过率 {value}%', {
+                        value: Math.round(report.summary.planEvaluation.metrics.passRate * 100),
+                      })}
+                    </Tag>
+                    <Tag color="green">
+                      {t('覆盖率 {value}%', {
+                        value: Math.round(
+                          report.summary.planEvaluation.metrics.coverageRatio * 100,
+                        ),
+                      })}
+                    </Tag>
+                    <Tag color="green">
+                      {t('高风险失败 {count}', {
+                        count: report.summary.planEvaluation.metrics.highRiskFailures,
+                      })}
+                    </Tag>
+                  </Space>
+                ) : (
+                  <ul style={{ margin: '0 0 6px', paddingLeft: 18 }}>
+                    {report.summary.planEvaluation.reasons.map((reason) => (
+                      <li key={reason}>{reason}</li>
+                    ))}
+                  </ul>
+                )}
+                <PlanCriteriaHelp />
+              </div>
+            }
+          />
+        </Card>
+      )}
 
       {report.summary.failureReasons.length > 0 && (
         <Alert

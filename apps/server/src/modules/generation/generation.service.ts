@@ -26,7 +26,12 @@ import {
   type NormalizedEndpoint,
   validateApiCase,
 } from '@testmind/core';
-import { normalizeLocale, type SupportedLocale, uuidv7 } from '@testmind/shared';
+import {
+  defaultPlanPassCriteria,
+  normalizeLocale,
+  type SupportedLocale,
+  uuidv7,
+} from '@testmind/shared';
 import { and, count, desc, eq, getTableColumns, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import { stringify as stringifyYaml } from 'yaml';
 import { AppError, conflict, notFound, validationError } from '../../common/errors';
@@ -46,6 +51,7 @@ import {
 } from '../../db/schema';
 import { logger } from '../../logger';
 import { AiService } from '../ai/ai.service';
+import { findUncoveredPlanEndpoints, resolvePlanCoverageTarget } from '../runs/plan-criteria';
 import { buildFlowsFromEndpoints } from '../system-model/git-parser';
 import {
   type SystemModelDetail,
@@ -59,7 +65,7 @@ import {
   summarizeChanges,
 } from './case-versions';
 import { filterEndpointsByPlanScope } from './plan-scope';
-import { stripPlanCriteriaText } from './plan-text';
+import { normalizePlanDraft, stripPlanCriteriaText } from './plan-text';
 import { runCasesInSandbox } from './sandbox-runner';
 
 type TaskRow = typeof generationTasks.$inferSelect;
@@ -216,45 +222,6 @@ function normalizeRawCase(raw: unknown, index: number): GeneratedApiCase {
     confidence: typeof record.confidence === 'number' ? record.confidence : 0.75,
     rationale: typeof record.rationale === 'string' ? record.rationale : undefined,
   };
-}
-
-function normalizePlanDraft(
-  raw: unknown,
-  fallbackName: string,
-  locale: OutputLocale = 'zh-CN',
-): TestPlanDraft {
-  const record = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const scope = (record.scope ?? {}) as Record<string, unknown>;
-  const strategy = (record.strategy ?? {}) as Record<string, unknown>;
-  const passCriteria = (record.passCriteria ?? {}) as Record<string, unknown>;
-  return stripPlanCriteriaText({
-    name: typeof record.name === 'string' && record.name ? record.name : fallbackName,
-    scope: {
-      endpoints: Array.isArray(scope.endpoints) ? scope.endpoints.map(String) : [],
-      excluded: Array.isArray(scope.excluded) ? scope.excluded.map(String) : [],
-    },
-    riskLevel:
-      record.riskLevel === 'high' || record.riskLevel === 'medium' || record.riskLevel === 'low'
-        ? record.riskLevel
-        : 'medium',
-    strategy: {
-      approach:
-        typeof strategy.approach === 'string'
-          ? strategy.approach
-          : locale === 'en-US'
-            ? 'Risk-first'
-            : '风险优先',
-      scenarios: Array.isArray(strategy.scenarios) ? strategy.scenarios.map(String) : [],
-      notes: Array.isArray(strategy.notes) ? strategy.notes.map(String) : [],
-    },
-    passCriteria: {
-      minPassRate: typeof passCriteria.minPassRate === 'number' ? passCriteria.minPassRate : 1,
-      minCoverage: typeof passCriteria.minCoverage === 'number' ? passCriteria.minCoverage : 0.9,
-      maxHighRiskFailures:
-        typeof passCriteria.maxHighRiskFailures === 'number' ? passCriteria.maxHighRiskFailures : 0,
-    },
-    summary: typeof record.summary === 'string' ? record.summary : '',
-  });
 }
 
 interface SuiteDraft {
@@ -695,7 +662,12 @@ export class GenerationService {
         purpose: 'test_plan',
         temperature: 0.2,
       });
-      plan = normalizePlanDraft(result.data, existingPlan?.name ?? currentDraft.name, locale);
+      plan = normalizePlanDraft(
+        result.data,
+        existingPlan?.name ?? currentDraft.name,
+        locale,
+        existingPlan?.passCriteria ?? currentDraft.passCriteria,
+      );
       promptVersion = PROMPT_VERSIONS.testPlan;
     } else {
       const messages = buildTestPlanMessages(buildSystemContext(modelLike), {
@@ -1737,11 +1709,7 @@ export class GenerationService {
             (await this.getProjectContentLocale(projectId)) === 'en-US' ? 'Manual' : '手工创建',
           scenarios: [],
         },
-        passCriteria: input.passCriteria ?? {
-          minPassRate: 1,
-          minCoverage: 0.9,
-          maxHighRiskFailures: 0,
-        },
+        passCriteria: input.passCriteria ?? defaultPlanPassCriteria(),
         summary: input.summary ?? '',
         status: 'draft',
         createdBy: userId,
@@ -1774,10 +1742,36 @@ export class GenerationService {
       throw notFound('Test plan not found');
     }
     const counts = await this.getPlanCaseCounts([planId]);
+    const modelDetail = await this.systemModel.getLatest(projectId);
+    const targetRefs = resolvePlanCoverageTarget(
+      plan.scope,
+      (modelDetail?.endpoints ?? []).map((endpoint) => ({
+        method: endpoint.method,
+        path: endpoint.path,
+      })),
+    );
+    let uncoveredScopeEndpoints: string[] = [];
+    if (targetRefs.length > 0) {
+      const approvedRows = await this.db.db
+        .select({ method: testCases.method, path: testCases.path })
+        .from(testPlanCases)
+        .innerJoin(testCases, eq(testPlanCases.caseId, testCases.id))
+        .where(
+          and(
+            eq(testPlanCases.planId, planId),
+            eq(testCases.projectId, projectId),
+            eq(testCases.status, 'approved'),
+          ),
+        );
+      uncoveredScopeEndpoints = findUncoveredPlanEndpoints(targetRefs, approvedRows);
+    }
     return {
       ...plan,
       caseCount: counts.get(planId)?.caseCount ?? 0,
       approvedCaseCount: counts.get(planId)?.approvedCaseCount ?? 0,
+      scopeEndpointCount: targetRefs.length,
+      coveredScopeEndpointCount: targetRefs.length - uncoveredScopeEndpoints.length,
+      uncoveredScopeEndpoints,
     };
   }
 

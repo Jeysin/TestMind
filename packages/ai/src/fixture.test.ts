@@ -21,6 +21,12 @@ describe('fixture generator', () => {
     expect(plan.scope.endpoints.length).toBe(model.endpoints.length);
     expect(plan.riskLevel).toBe('high');
     expect(plan.strategy.scenarios).toContain('idempotency');
+    expect(plan.passCriteria).toEqual({
+      minPassRate: 1,
+      minCoverage: 1,
+      maxHighRiskFailures: 0,
+    });
+    expect(generateFixtureTestPlan(model)).toEqual(plan);
   });
 
   it('revises a test plan with the user feedback while preserving the draft shape', () => {

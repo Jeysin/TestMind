@@ -36,16 +36,15 @@ import { SystemModelService } from '../system-model/system-model.service';
 import { UiDesktopExecutorService } from '../ui/ui-desktop-executor.service';
 import { type UiExecutionOutcome, UiWebExecutorService } from '../ui/ui-web-executor.service';
 import {
+  computePlanCoverage,
   evaluatePlanCriteria,
   type PlanEvaluation,
   type PlanPassCriteria,
-  parseEndpointRefs,
 } from './plan-criteria';
 import { compactResultSnapshot } from './result-snapshot';
 import {
   type AssertionLike,
   buildFailureReasons,
-  computeEndpointCoverage,
   computePassRate,
   type EndpointRef,
   endpointKey,
@@ -668,7 +667,6 @@ export class RunsService {
         scope?: { endpoints?: string[]; excluded?: string[] };
         passCriteria?: PlanPassCriteria;
       };
-      const planScopeRefs = parseEndpointRefs(planSnapshot.scope?.endpoints);
 
       const options = ((latestStats.options as
         | { timeoutMs?: number; retries?: number }
@@ -821,10 +819,7 @@ export class RunsService {
         if (cancelled) break;
       }
 
-      const coverage = computeEndpointCoverage(
-        executedEndpoints,
-        planScopeRefs.length > 0 ? planScopeRefs : endpointRefs,
-      );
+      const coverage = computePlanCoverage(executedEndpoints, planSnapshot.scope, endpointRefs);
       const failureReasons = buildFailureReasons(failureEntries);
       let finalStatus: 'succeeded' | 'failed' | 'cancelled';
       let runError: string | null = null;
@@ -1008,12 +1003,22 @@ export class RunsService {
     if (['queued', 'running'].includes(run.status)) {
       throw conflict('Run is still in progress');
     }
+    const latestPlan = run.planId
+      ? await this.getPlan(projectId, run.planId).catch(() => null)
+      : null;
+    const planSnapshot = latestPlan
+      ? {
+          id: latestPlan.id,
+          name: latestPlan.name,
+          riskLevel: latestPlan.riskLevel,
+          scope: latestPlan.scope,
+          passCriteria: latestPlan.passCriteria,
+        }
+      : run.planSnapshot;
     return this.createRun(projectId, userId, {
       ...(run.suiteId ? { suiteId: run.suiteId } : {}),
       ...(run.planId ? { planId: run.planId } : {}),
-      ...(run.planId && Object.keys(run.planSnapshot ?? {}).length > 0
-        ? { planSnapshot: run.planSnapshot }
-        : {}),
+      ...(run.planId && Object.keys(planSnapshot ?? {}).length > 0 ? { planSnapshot } : {}),
       caseIds: run.caseIds,
       ...(run.environmentId ? { environmentId: run.environmentId } : {}),
       ...(run.dataSetId ? { dataSetId: run.dataSetId } : {}),

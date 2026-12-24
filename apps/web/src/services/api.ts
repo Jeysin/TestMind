@@ -498,6 +498,9 @@ export interface TestPlan {
   status: 'draft' | 'approved' | 'archived';
   caseCount?: number;
   approvedCaseCount?: number;
+  scopeEndpointCount?: number;
+  coveredScopeEndpointCount?: number;
+  uncoveredScopeEndpoints?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -615,6 +618,7 @@ export interface PlanEvaluation {
     coverageRatio: number;
     covered: number;
     total: number;
+    uncovered?: string[];
     highRiskFailures: number;
   };
 }

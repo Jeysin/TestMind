@@ -10,7 +10,8 @@
     "test": "vitest run src"
   },
   "dependencies": {
-    "@testmind/core": "workspace:*"
+    "@testmind/core": "workspace:*",
+    "@testmind/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
