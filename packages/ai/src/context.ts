@@ -6,7 +6,7 @@ export interface SystemContextEndpoint {
   operationId?: string | null;
   summary?: string | null;
   tags: string[];
-  parameters: unknown;
+  parameters?: unknown;
   requestSchema?: unknown;
   responseSchema?: unknown;
   successCode: number;
@@ -28,6 +28,12 @@ export interface ContextOptions {
   maxEndpoints?: number;
   maxSchemas?: number;
   endpointRefs?: string[];
+  /**
+   * Returns the complete endpoint catalog with lightweight metadata only
+   * (no parameters/schemas). Used by planning prompts where the model must
+   * see every endpoint instead of the first page of a token-trimmed subset.
+   */
+  compact?: boolean;
 }
 
 function collectRefs(value: unknown, refs: Set<string>): void {
@@ -51,8 +57,7 @@ export function buildSystemContext(
   model: SystemModelLike,
   options: ContextOptions = {},
 ): SystemContext {
-  const maxEndpoints = options.maxEndpoints ?? 60;
-  const maxSchemas = options.maxSchemas ?? 40;
+  const compact = options.compact ?? false;
   let endpoints = model.endpoints;
   if (options.endpointRefs?.length) {
     const wanted = new Set(options.endpointRefs.map((item) => item.toUpperCase()));
@@ -60,25 +65,55 @@ export function buildSystemContext(
       wanted.has(`${endpoint.method} ${endpoint.path}`.toUpperCase()),
     );
   }
+  const maxEndpoints = options.maxEndpoints ?? (compact ? endpoints.length : 60);
   endpoints = endpoints.slice(0, maxEndpoints);
 
-  const refs = new Set<string>();
-  for (const endpoint of endpoints) {
-    collectRefs(endpoint.requestSchema, refs);
-    collectRefs(endpoint.responseSchema, refs);
-  }
-  const schemas: Record<string, unknown> = {};
-  for (const name of [...refs].slice(0, maxSchemas)) {
-    if (model.schemas[name]) {
-      schemas[name] = model.schemas[name];
+  if (!compact) {
+    const refs = new Set<string>();
+    const maxSchemas = options.maxSchemas ?? 40;
+    for (const endpoint of endpoints) {
+      collectRefs(endpoint.requestSchema, refs);
+      collectRefs(endpoint.responseSchema, refs);
     }
+    const schemas: Record<string, unknown> = {};
+    for (const name of [...refs].slice(0, maxSchemas)) {
+      if (model.schemas[name]) {
+        schemas[name] = model.schemas[name];
+      }
+    }
+    return buildResult(model, endpoints, flowsFor(model, endpoints), schemas);
   }
+
+  const compactEndpoints: SystemContextEndpoint[] = endpoints.map((endpoint) => ({
+    method: endpoint.method,
+    path: endpoint.path,
+    operationId: endpoint.operationId,
+    summary: endpoint.summary,
+    tags: endpoint.tags,
+    successCode: endpoint.successCode,
+    requiresAuth: endpoint.requiresAuth,
+    riskLevel: endpoint.riskLevel,
+  }));
+  return buildResult(model, compactEndpoints, flowsFor(model, compactEndpoints), {});
+}
+
+function flowsFor(
+  model: SystemModelLike,
+  endpoints: SystemContextEndpoint[],
+): SystemContext['flows'] {
   const endpointKeys = new Set(endpoints.map((endpoint) => `${endpoint.method} ${endpoint.path}`));
-  const flows = model.flows.filter(
+  return model.flows.filter(
     (flow) =>
       flow.endpointRefs.length === 0 || flow.endpointRefs.some((ref) => endpointKeys.has(ref)),
   );
+}
 
+function buildResult(
+  model: SystemModelLike,
+  endpoints: SystemContextEndpoint[],
+  flows: SystemContext['flows'],
+  schemas: Record<string, unknown>,
+): SystemContext {
   return {
     title: model.title,
     version: model.version,

@@ -652,11 +652,14 @@ export class GenerationService {
       );
       promptVersion = 'fixture-v1';
     } else if (currentDraft) {
-      const messages = buildTestPlanRevisionMessages(buildSystemContext(modelLike), {
-        currentPlan: currentDraft,
-        ...(prompt ? { prompt } : {}),
-        locale,
-      });
+      const messages = buildTestPlanRevisionMessages(
+        buildSystemContext(modelLike, { compact: true }),
+        {
+          currentPlan: currentDraft,
+          ...(prompt ? { prompt } : {}),
+          locale,
+        },
+      );
       const result = await ai.gateway.completeJson<TestPlanDraft>({
         messages,
         purpose: 'test_plan',
@@ -670,7 +673,7 @@ export class GenerationService {
       );
       promptVersion = PROMPT_VERSIONS.testPlan;
     } else {
-      const messages = buildTestPlanMessages(buildSystemContext(modelLike), {
+      const messages = buildTestPlanMessages(buildSystemContext(modelLike, { compact: true }), {
         ...(prompt ? { prompt } : {}),
         locale,
       });
@@ -792,8 +795,8 @@ export class GenerationService {
     } else {
       promptVersion = PROMPT_VERSIONS.apiCases;
       const prompt = normalizePrompt(task.input.prompt);
-      const context = buildSystemContext(modelLike);
-      const endpoints = context.endpoints;
+      // Iterate over every endpoint in scope; never rely on the token-trimmed context list.
+      const endpoints = modelLike.endpoints;
       for (let index = 0; index < endpoints.length; index += CHUNK_SIZE) {
         if (await this.isCancelled(task.id)) return;
         const chunk = endpoints.slice(index, index + CHUNK_SIZE);

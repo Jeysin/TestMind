@@ -46,6 +46,34 @@ describe('ContextBuilder and prompts', () => {
     expect(context.endpoints).toHaveLength(2);
   });
 
+  it('compact mode includes the complete endpoint catalog without heavy schemas', () => {
+    const base = loadModel();
+    const model: SystemModelLike = {
+      ...base,
+      schemas: {
+        LoginRequest: { type: 'object' },
+        ...base.schemas,
+      },
+      endpoints: Array.from({ length: 75 }, (_, index) => ({
+        ...base.endpoints[0],
+        operationId: `op-${index}`,
+        path: index === 74 ? '/auth/login' : `/items/${index}`,
+        summary: index === 74 ? 'User login' : `Item ${index}`,
+        requestSchema: { $ref: '#/components/schemas/LoginRequest' },
+      })),
+    };
+    const trimmed = buildSystemContext(model);
+    expect(trimmed.endpoints).toHaveLength(60);
+    expect(trimmed.endpoints.some((endpoint) => endpoint.path === '/auth/login')).toBe(false);
+
+    const compact = buildSystemContext(model, { compact: true });
+    expect(compact.endpoints).toHaveLength(75);
+    expect(compact.endpoints.some((endpoint) => endpoint.path === '/auth/login')).toBe(true);
+    expect(compact.schemas).toEqual({});
+    expect(compact.endpoints[0]?.requestSchema).toBeUndefined();
+    expect(compact.endpoints[0]?.parameters).toBeUndefined();
+  });
+
   it('builds versioned prompt messages with structured JSON instructions', () => {
     const context = buildSystemContext(loadModel());
     const planMessages = buildTestPlanMessages(context);
@@ -62,7 +90,7 @@ describe('ContextBuilder and prompts', () => {
     expect(caseMessages[0].content).toContain('"assertions"');
     expect(caseMessages[0].content).toContain('generate at least one case for EVERY endpoint');
     expect(caseMessages[1].content).toContain('existingSignatures');
-    expect(PROMPT_VERSIONS.testPlan).toBe('v4');
+    expect(PROMPT_VERSIONS.testPlan).toBe('v5');
     expect(PROMPT_VERSIONS.apiCases).toBe('v3');
   });
 
@@ -73,6 +101,10 @@ describe('ContextBuilder and prompts', () => {
       prompt: '缩小范围到 GET /todos',
     });
     expect(messages[0].content).toContain('Revise an existing');
+    expect(messages[0].content).toContain(
+      'complete endpoint catalog of this model snapshot, not a truncated sample',
+    );
+    expect(messages[0].content).toContain('Do not claim an endpoint is missing');
     expect(messages[0].content).toContain(
       'Do NOT restate or describe numeric pass criteria thresholds',
     );
