@@ -40,4 +40,13 @@ export const enTasks: Record<string, string> = {
   失败详情: 'Failure details',
   执行结果: 'Execution result',
   未找到任务详情: 'Task details not found',
+  执行耗时: 'Execution duration',
+  'AI 调用耗时': 'AI call duration',
+  '{count} 次调用': '{count} calls',
+  'Token 消耗': 'Token usage',
+  '总计 {count}': 'Total {count}',
+  '输入 {count}': 'Input {count}',
+  '输出 {count}': 'Output {count}',
+  '未消耗 Token（未调用模型或使用 Fixture 模式）':
+    'No tokens consumed (model not called or fixture mode)',
 };

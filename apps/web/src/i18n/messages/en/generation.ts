@@ -61,4 +61,16 @@ export const enGeneration: Record<string, string> = {
   '{minutes} 分 {seconds} 秒': '{minutes}m {seconds}s',
   '生成任务已创建，进度将在当前页面实时展示':
     'Generation task created. Progress is shown live on this page.',
+  按测试计划补齐测试用例: 'Generate missing test cases for test plan',
+  'AI 补齐缺失场景（{count}）': 'Fill missing scenarios with AI ({count})',
+  所有场景已覆盖: 'All scenarios covered',
+  '正在生成接口用例（{done}/{total} 个场景）':
+    'Generating API test cases ({done}/{total} scenarios)',
+  正在补齐缺失或未通过校验的场景: 'Regenerating missing or invalid scenarios',
+  '覆盖 {endpointCovered}/{endpointTotal} 接口 · 场景 {coveredCells}/{targetCells} · 建议复核 {needsReview} · 待补齐 {gapCells}':
+    'Endpoints {endpointCovered}/{endpointTotal} · Scenarios {coveredCells}/{targetCells} · Review {needsReview} · Gaps {gapCells}',
+  '覆盖 {endpointCovered}/{endpointTotal} 接口 · 生成 {generated} · 建议复核 {needsReview}':
+    'Endpoints {endpointCovered}/{endpointTotal} · Generated {generated} · Review {needsReview}',
+  '生成 {generated} / 采纳 {saved} / 建议复核 {needsReview} / 拒绝 {rejected}':
+    'Generated {generated} / Saved {saved} / Review {needsReview} / Rejected {rejected}',
 };
