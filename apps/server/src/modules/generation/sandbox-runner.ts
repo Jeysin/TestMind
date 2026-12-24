@@ -12,19 +12,29 @@ export interface SandboxResult {
   passed: boolean;
   status?: number;
   reason?: string;
+  /** 预检结果仅供参考，不代表用例无效。 */
+  advisory: true;
 }
 
-function seedForResource(resource: string): Record<string, unknown> {
-  if (resource === 'todos') {
-    return { id: '1', title: 'Sample todo', status: 'open', priority: 3 };
-  }
-  if (resource === 'books') {
-    return { id: '1', title: 'Sample book', author: 'TestMind', price: 0 };
-  }
-  if (resource === 'orders') {
-    return { id: '1', bookId: '1', quantity: 1 };
-  }
-  return { id: '1', name: resource };
+interface SandboxEndpoint {
+  method: string;
+  path: string;
+  parameters?: unknown;
+  requestSchema?: unknown;
+  responseSchema?: unknown;
+  successCode?: number;
+  requiresAuth?: boolean;
+  tags?: string[];
+  summary?: string | null;
+}
+
+const SUCCESS_SCENARIOS = new Set(['positive', 'boundary', 'idempotency']);
+const NOT_FOUND_SENTINEL =
+  /^(0+|999+|9999+|99999+|999999+|non-?existent|not[-_]?found|missing|invalid|does-not-exist|n\/a)$/i;
+
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
 }
 
 function typeMatches(value: unknown, expectedType: string): boolean {
@@ -46,13 +56,15 @@ function validateBody(
   if (!schema || typeof schema !== 'object') return [];
   const errors: string[] = [];
   const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
-  for (const field of Array.isArray(schema.required) ? schema.required.map(String) : []) {
-    if (!(field in record)) errors.push(`missing ${field}`);
+  const required = Array.isArray(schema.required) ? schema.required : [];
+  for (const field of required) {
+    const name = String(field);
+    if (!(name in record)) errors.push(`missing ${name}`);
   }
-  const properties = (schema.properties ?? {}) as Record<string, unknown>;
+  const properties = recordOf(schema.properties) ?? {};
   for (const [field, rawProp] of Object.entries(properties)) {
     if (!(field in record)) continue;
-    const prop = resolveSchema(schemas, rawProp) as Record<string, unknown> | undefined;
+    const prop = resolveSchema(schemas, rawProp);
     if (!prop) continue;
     const value = record[field];
     if (prop.type && !typeMatches(value, String(prop.type))) {
@@ -113,17 +125,94 @@ function getJsonPath(body: unknown, path: string): unknown {
   return current;
 }
 
+function mockValueFromSchema(
+  schemas: Record<string, unknown>,
+  rawSchema: unknown,
+  depth = 0,
+): unknown {
+  if (depth > 4) return null;
+  const schema = resolveSchema(schemas, rawSchema);
+  if (!schema) return undefined;
+  if (Array.isArray(schema.enum) && schema.enum.length > 0) return schema.enum[0];
+  const type = Array.isArray(schema.type) ? String(schema.type[0]) : schema.type;
+  switch (type) {
+    case 'string': {
+      const format = typeof schema.format === 'string' ? schema.format : '';
+      if (format === 'date') return '2026-01-01';
+      if (format === 'date-time') return '2026-01-01T00:00:00Z';
+      if (format === 'email') return 'demo@example.com';
+      return typeof schema.minLength === 'number' && schema.minLength > 6
+        ? 'sample-value'
+        : 'sample';
+    }
+    case 'integer':
+    case 'number':
+      return typeof schema.minimum === 'number' ? schema.minimum : 1;
+    case 'boolean':
+      return true;
+    case 'array': {
+      const item = mockValueFromSchema(schemas, schema.items, depth + 1);
+      return [item === undefined ? 'sample' : item];
+    }
+    case 'object': {
+      const properties = recordOf(schema.properties) ?? {};
+      const result: Record<string, unknown> = {};
+      let count = 0;
+      for (const [key, property] of Object.entries(properties)) {
+        if (count >= 30) break;
+        const value = mockValueFromSchema(schemas, property, depth + 1);
+        result[key] = value === undefined ? null : value;
+        count += 1;
+      }
+      return result;
+    }
+    default:
+      return undefined;
+  }
+}
+
+function fallbackPayload(rawBody: unknown): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    id: '1',
+    status: 'ok',
+    code: 0,
+    message: 'ok',
+    token: 'mock-token',
+    data: {},
+    list: [],
+    total: 0,
+  };
+  const body = recordOf(rawBody);
+  if (body) {
+    for (const [key, value] of Object.entries(body)) {
+      if (!(key in base)) base[key] = value;
+    }
+  }
+  return base;
+}
+
 function evaluateAssertions(
   assertions: ApiAssertion[],
   status: number,
   body: unknown,
   headers: Headers,
   durationMs: number,
+  scenario: string,
 ): { passed: boolean; reason?: string } {
   for (const assertion of assertions) {
+    if (!assertion || typeof assertion !== 'object') continue;
     if (assertion.type === 'status') {
-      if (status !== assertion.expected) {
-        return { passed: false, reason: `expected status ${assertion.expected}, got ${status}` };
+      const expected = Number(assertion.expected);
+      if (status !== expected) {
+        const tolerantSuccess =
+          SUCCESS_SCENARIOS.has(scenario) &&
+          expected >= 200 &&
+          expected < 300 &&
+          status >= 200 &&
+          status < 300;
+        if (!tolerantSuccess) {
+          return { passed: false, reason: `expected status ${expected}, got ${status}` };
+        }
       }
     } else if (assertion.type === 'jsonType') {
       const value = getJsonPath(body, String(assertion.path ?? '$'));
@@ -132,7 +221,9 @@ function evaluateAssertions(
           ? Array.isArray(value)
           : assertion.expected === 'object'
             ? value !== null && typeof value === 'object'
-            : typeof value === assertion.expected;
+            : assertion.expected === 'integer'
+              ? Number.isInteger(value)
+              : typeof value === assertion.expected;
       if (!ok) {
         return { passed: false, reason: `expected ${assertion.expected} at ${assertion.path}` };
       }
@@ -166,94 +257,148 @@ function evaluateAssertions(
   return { passed: true };
 }
 
+function routeSegments(template: string): Array<{ literal?: string; param?: string }> {
+  return template
+    .split('/')
+    .filter(Boolean)
+    .map((segment) => {
+      const match = /^\{([^}]+)\}$/.exec(segment);
+      return match ? { param: match[1] } : { literal: segment };
+    });
+}
+
+function matchEndpoint(
+  endpoints: SandboxEndpoint[],
+  method: string,
+  pathname: string,
+): { endpoint: SandboxEndpoint; pathParams: Record<string, string> } | null {
+  const pathSegments = pathname.split('/').filter(Boolean);
+  for (const endpoint of endpoints) {
+    if (endpoint.method.toUpperCase() !== method) continue;
+    const templateSegments = routeSegments(endpoint.path);
+    if (templateSegments.length !== pathSegments.length) continue;
+    const params: Record<string, string> = {};
+    let matched = true;
+    for (let index = 0; index < templateSegments.length; index += 1) {
+      const template = templateSegments[index];
+      const value = pathSegments[index];
+      if (template.literal !== undefined) {
+        if (template.literal !== value) {
+          matched = false;
+          break;
+        }
+      } else if (template.param) {
+        params[template.param] = decodeURIComponent(value);
+      }
+    }
+    if (matched) return { endpoint, pathParams: params };
+  }
+  return null;
+}
+
+function defaultSuccessStatus(method: string): number {
+  switch (method.toUpperCase()) {
+    case 'POST':
+      return 201;
+    case 'DELETE':
+      return 204;
+    default:
+      return 200;
+  }
+}
+
+function endpointParameters(endpoint: SandboxEndpoint): Array<Record<string, unknown>> {
+  if (!Array.isArray(endpoint.parameters)) return [];
+  return endpoint.parameters
+    .map((item) => recordOf(item))
+    .filter((item): item is Record<string, unknown> => Boolean(item));
+}
+
 export async function runCasesInSandbox(
   model: SystemModelLike,
   cases: GeneratedApiCase[],
 ): Promise<Map<string, SandboxResult>> {
   const schemas = model.schemas ?? {};
-  const endpoints = model.endpoints;
+  const endpoints = model.endpoints as unknown as SandboxEndpoint[];
 
   const server = createServer(async (req, res) => {
-    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-    const method = (req.method ?? 'GET').toUpperCase();
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(chunk as Buffer);
-    const rawBody = Buffer.concat(chunks).toString('utf8');
-    let body: unknown;
-    try {
-      body = rawBody ? JSON.parse(rawBody) : undefined;
-    } catch {
-      body = undefined;
-    }
-
-    const endpoint = endpoints.find((item) => {
-      if (item.method.toUpperCase() !== method) return false;
-      const pattern = new RegExp(`^${item.path.replace(/\{[^}]+\}/g, '[^/]+')}$`);
-      return pattern.test(url.pathname);
-    });
-
     const send = (status: number, payload?: unknown) => {
       res.writeHead(status, payload === undefined ? {} : { 'content-type': 'application/json' });
       res.end(payload === undefined ? undefined : JSON.stringify(payload));
     };
+    try {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const method = (req.method ?? 'GET').toUpperCase();
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const rawBody = Buffer.concat(chunks).toString('utf8');
+      let body: unknown;
+      try {
+        body = rawBody ? JSON.parse(rawBody) : undefined;
+      } catch {
+        body = undefined;
+      }
 
-    if (!endpoint) return send(404, { error: 'route not found' });
+      const matched = matchEndpoint(endpoints, method, url.pathname);
+      if (!matched) return send(404, { error: 'route not found' });
+      const { endpoint, pathParams } = matched;
 
-    if (endpoint.requiresAuth) {
-      const auth = req.headers.authorization ?? '';
-      if (!auth.startsWith('Bearer ')) return send(401, { error: 'unauthorized' });
-    }
+      if (endpoint.requiresAuth) {
+        const auth = req.headers.authorization ?? '';
+        if (!auth.startsWith('Bearer ')) return send(401, { error: 'unauthorized' });
+      }
 
-    if (url.pathname === '/health' && method === 'GET') {
-      return send(200, { status: 'ok' });
-    }
+      for (const parameter of endpointParameters(endpoint)) {
+        const name = typeof parameter.name === 'string' ? parameter.name : '';
+        const location = typeof parameter.in === 'string' ? parameter.in : '';
+        if (!name || parameter.required !== true) continue;
+        let value: string | undefined;
+        if (location === 'path') value = pathParams[name];
+        else if (location === 'query') value = url.searchParams.get(name) ?? undefined;
+        else if (location === 'header') {
+          const header = req.headers[name.toLowerCase()];
+          value = Array.isArray(header) ? header[0] : header;
+        }
+        if (!value) {
+          return send(400, { error: `missing required ${location || 'input'} parameter ${name}` });
+        }
+      }
 
-    const segments = url.pathname.split('/').filter(Boolean);
+      if (rawBody && body === undefined) return send(400, { error: 'invalid json' });
 
-    if (method === 'POST' && segments[segments.length - 1] === 'login') {
-      if (rawBody && !body) return send(400, { error: 'invalid json' });
-      const errors = validateBody(schemas, endpoint.requestSchema, body);
-      if (errors.length > 0) return send(400, { error: errors.join(', ') });
-      return send(200, { token: 'mock-token' });
-    }
+      if (Object.values(pathParams).some((value) => NOT_FOUND_SENTINEL.test(value))) {
+        return send(404, { error: 'not found' });
+      }
 
-    const resource = segments[0] ?? 'resource';
-    const itemId = segments[1];
-    const isCompleteAction =
-      method === 'POST' && segments.length >= 3 && segments[2] === 'complete';
-    const seed = seedForResource(resource);
+      const successStatus =
+        typeof endpoint.successCode === 'number' &&
+        endpoint.successCode >= 200 &&
+        endpoint.successCode < 400
+          ? endpoint.successCode
+          : defaultSuccessStatus(method);
 
-    if (isCompleteAction) {
-      return itemId === '1'
-        ? send(200, { ...seed, status: 'done' })
-        : send(404, { error: 'not found' });
-    }
+      if (['POST', 'PUT', 'PATCH'].includes(method)) {
+        const errors = validateBody(schemas, endpoint.requestSchema, body);
+        if (errors.length > 0) return send(400, { error: errors.join(', ') });
+      }
 
-    if (method === 'GET' && !itemId) {
-      const statusQuery = url.searchParams.get('status');
-      if (statusQuery) return send(200, [{ ...seed, status: statusQuery }]);
-      return send(200, [seed]);
+      if (successStatus === 204) return send(204);
+
+      const schemaPayload = mockValueFromSchema(schemas, endpoint.responseSchema);
+      let payload: unknown;
+      if (schemaPayload !== undefined) {
+        payload = schemaPayload;
+      } else if (method === 'POST' && /login/i.test(endpoint.path)) {
+        payload = { token: 'mock-token', ...fallbackPayload(body) };
+      } else if (method === 'POST' && /create|save|add|register/i.test(endpoint.path)) {
+        payload = fallbackPayload(body);
+      } else {
+        payload = fallbackPayload(body);
+      }
+      return send(successStatus, payload);
+    } catch (error) {
+      return send(500, { error: (error as Error).message });
     }
-    if (method === 'GET' && itemId) {
-      return itemId === '1' ? send(200, seed) : send(404, { error: 'not found' });
-    }
-    if (method === 'POST') {
-      if (rawBody && !body) return send(400, { error: 'invalid json' });
-      const errors = validateBody(schemas, endpoint.requestSchema, body);
-      if (errors.length > 0) return send(400, { error: errors.join(', ') });
-      return send(201, { ...seed, id: '2', ...(body as Record<string, unknown> | undefined) });
-    }
-    if (method === 'PATCH' || method === 'PUT') {
-      if (itemId !== '1') return send(404, { error: 'not found' });
-      if (rawBody && !body) return send(400, { error: 'invalid json' });
-      const errors = validateBody(schemas, endpoint.requestSchema, body);
-      if (errors.length > 0) return send(400, { error: errors.join(', ') });
-      return send(200, { ...seed, ...(body as Record<string, unknown> | undefined) });
-    }
-    if (method === 'DELETE') {
-      return itemId === '1' ? send(204) : send(404, { error: 'not found' });
-    }
-    return send(405, { error: 'method not allowed' });
   });
 
   await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
@@ -270,7 +415,7 @@ export async function runCasesInSandbox(
           item.path === testCase.path,
       );
       if (!endpoint) {
-        results.set(signature, { passed: false, reason: 'endpoint not found' });
+        results.set(signature, { passed: false, reason: 'endpoint not found', advisory: true });
         continue;
       }
       const variables: Record<string, string> = {};
@@ -322,16 +467,19 @@ export async function runCasesInSandbox(
           responseBody,
           response.headers,
           durationMs,
+          testCase.scenario,
         );
         results.set(signature, {
           passed: evaluation.passed,
           status: response.status,
           reason: evaluation.reason,
+          advisory: true,
         });
       } catch (error) {
         results.set(signature, {
           passed: false,
           reason: `sandbox request failed: ${(error as Error).message}`,
+          advisory: true,
         });
       }
     }

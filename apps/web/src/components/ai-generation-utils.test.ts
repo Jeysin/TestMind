@@ -108,6 +108,17 @@ describe('AI generation progress helpers', () => {
     expect(chunked.label).toBe('正在生成接口用例（2/5 个接口）');
     expect(chunked.stepIndex).toBe(1);
 
+    const cells = resolveGenerationStage(
+      makeTask({
+        type: 'api_cases',
+        stage: 'generated 12/40 cells',
+        progress: 50,
+      }),
+      zh,
+    );
+    expect(cells.label).toBe('正在生成接口用例（12/40 个场景）');
+    expect(cells.stepIndex).toBe(1);
+
     const unknown = resolveGenerationStage(makeTask({ stage: 'brand_new_stage' }), zh);
     expect(unknown.label).toBe('正在执行...');
   });
@@ -173,5 +184,28 @@ describe('AI generation progress helpers', () => {
       zh,
     );
     expect(summary).toBe('计划已生成（高风险）');
+
+    const coverageSummary = taskResultSummary(
+      makeTask({
+        type: 'api_cases',
+        status: 'succeeded',
+        progress: 100,
+        result: {
+          version: 2,
+          generatedCount: 20,
+          savedCount: 18,
+          needsReviewCount: 2,
+          gapCount: 4,
+          coverage: {
+            targetCells: 30,
+            coveredCells: 26,
+            endpointTotal: 10,
+            endpointCovered: 9,
+          },
+        },
+      }),
+      zh,
+    );
+    expect(coverageSummary).toBe('覆盖 9/10 接口 · 场景 26/30 · 建议复核 2 · 待补齐 4');
   });
 });

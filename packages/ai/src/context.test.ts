@@ -91,7 +91,7 @@ describe('ContextBuilder and prompts', () => {
     expect(caseMessages[0].content).toContain('generate at least one case for EVERY endpoint');
     expect(caseMessages[1].content).toContain('existingSignatures');
     expect(PROMPT_VERSIONS.testPlan).toBe('v6');
-    expect(PROMPT_VERSIONS.apiCases).toBe('v3');
+    expect(PROMPT_VERSIONS.apiCases).toBe('v4');
   });
 
   it('builds revision messages with current plan and user feedback', () => {

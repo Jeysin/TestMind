@@ -7,7 +7,7 @@ export const PROMPT_SAFETY_GUARD =
 
 export const PROMPT_VERSIONS = {
   testPlan: 'v6',
-  apiCases: 'v3',
+  apiCases: 'v4',
   testSuites: 'v1',
   testDataSets: 'v1',
   businessFlows: 'v1',
@@ -122,12 +122,23 @@ Rules:
   ];
 }
 
+export interface ApiCaseTargetCell {
+  cellKey: string;
+  method: string;
+  path: string;
+  scenario: string;
+  summary?: string | null;
+  successCode?: number;
+  requiresAuth?: boolean;
+}
+
 export function buildApiCasesMessages(
   context: SystemContext,
   options: {
     plan?: unknown;
     existingSignatures?: string[];
     endpointRefs?: string[];
+    targetCells?: ApiCaseTargetCell[];
     prompt?: string;
     locale?: OutputLocale;
   } = {},
@@ -137,6 +148,7 @@ Return JSON only with this shape:
 {
   "cases": [
     {
+      "cellKey": string,
       "method": "GET|POST|PUT|PATCH|DELETE",
       "path": "/path/{id}",
       "scenario": "positive|negative|boundary|auth|exception|idempotency|not_found",
@@ -164,16 +176,20 @@ Return JSON only with this shape:
 }
 Rules:
 - Only use endpoints from the provided system model. Keep method/path exactly as given.
-- When endpointRefs are provided (especially for a test plan scope), generate at least one case for EVERY endpoint in endpointRefs; do not skip any endpoint.
-- Every case must include at least one status assertion; prefer adding jsonRequired/jsonType assertions from the response schema.
+- When targetCells are provided, you MUST generate exactly ONE case for EVERY entry in targetCells; echo its cellKey exactly, and keep method, path and scenario identical to that target cell. Never skip a target cell and never invent cells outside targetCells.
+- When targetCells are NOT provided and endpointRefs are provided, generate at least one case for EVERY endpoint in endpointRefs; do not skip any endpoint.
+- Every case must include at least one status assertion with numeric expected value. Prefer adding jsonRequired/jsonType/jsonField assertions from the response schema.
+- Every assertion MUST be an object with a supported type: status, header, jsonField, jsonRequired, jsonType, responseTime, businessRule. Never omit "type".
 - Use scenario "auth" with request.auth=false and expect 401 for endpoints requiring auth.
-- Use scenario "not_found" with a non-existent id and expect 404 for endpoints with path params.
+- Use scenario "not_found" with a non-existent id (for example "999999") and expect 404 for endpoints with path params.
 - Use scenario "negative" with missing required fields and expect 400.
 - Use scenario "exception" with invalid field types and expect 400.
 - Use scenario "boundary" with valid boundary values (enum extremes / min-max values).
 - Use scenario "idempotency" for write operations; set an Idempotency-Key header variable and expect the success status.
+- For positive, boundary and idempotency scenarios, use the endpoint successCode from targetCells/context when provided (for example 200 or 201) instead of guessing a different 2xx status.
+- Provide every path parameter in request.pathParams for each "{name}" placeholder in the endpoint path; use a non-existent value such as "999999" for not_found scenarios.
+- Variables referenced as {{name}} MUST be declared in variables with a safe example value. Prefer literal sample values when a variable is not needed.
 - Do not generate duplicate cases with the same method + path + scenario.
-- Variables referenced as {{name}} must be declared in variables.
 - ${languageRule(options.locale)}
 - ${USER_PROMPT_RULE}
 - ${PROMPT_SAFETY_GUARD}
@@ -185,6 +201,7 @@ Rules:
       plan: options.plan ?? null,
       existingSignatures: options.existingSignatures ?? [],
       endpointRefs: options.endpointRefs ?? null,
+      targetCells: options.targetCells ?? null,
       ...(options.prompt ? { userPrompt: options.prompt } : {}),
     },
     null,

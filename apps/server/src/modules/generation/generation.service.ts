@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
+  type ApiCaseTargetCell,
   buildApiCasesMessages,
   buildBusinessFlowsMessages,
   buildEndpointSchemasMessages,
@@ -24,6 +25,7 @@ import {
   dedupeGeneratedCases,
   type GeneratedApiCase,
   type NormalizedEndpoint,
+  repairGeneratedCase,
   validateApiCase,
 } from '@testmind/core';
 import {
@@ -58,6 +60,15 @@ import {
   SystemModelService,
   toSystemModelLike,
 } from '../system-model/system-model.service';
+import {
+  buildPlanCoverage,
+  buildTargetCells,
+  type CoverageEndpoint,
+  type CoverageLinkedCase,
+  type CoveragePlanResult,
+  type CoverageTargetCell,
+  coverageCellKey,
+} from './case-coverage';
 import {
   buildCaseSnapshot,
   diffSnapshots,
@@ -203,6 +214,9 @@ function normalizeRawCase(raw: unknown, index: number): GeneratedApiCase {
     record.request && typeof record.request === 'object' ? record.request : {}
   ) as Record<string, unknown>;
   return {
+    ...(typeof record.cellKey === 'string' && record.cellKey.trim()
+      ? { cellKey: record.cellKey.trim() }
+      : {}),
     method: String(record.method ?? '').toUpperCase(),
     path: String(record.path ?? ''),
     scenario: String(record.scenario ?? 'positive'),
@@ -401,6 +415,8 @@ export class GenerationService {
       modelId?: string;
       prompt?: string;
       locale?: SupportedLocale;
+      mode?: 'full' | 'fill_gaps';
+      cellKeys?: string[];
     },
   ) {
     if (!SUPPORTED_TASK_TYPES.includes(input.type)) {
@@ -425,6 +441,8 @@ export class GenerationService {
           ...(input.modelId ? { modelId: input.modelId } : {}),
           ...(prompt ? { prompt } : {}),
           ...(locale ? { locale } : {}),
+          ...(input.mode ? { mode: input.mode } : {}),
+          ...(input.cellKeys && input.cellKeys.length > 0 ? { cellKeys: input.cellKeys } : {}),
         },
         createdBy: userId,
       })
@@ -772,68 +790,6 @@ export class GenerationService {
     const scopedEndpointRefs = scopedEndpoints.map(
       (endpoint) => `${endpoint.method} ${endpoint.path}`,
     );
-    const existingCases = await this.db.db
-      .select({ method: testCases.method, path: testCases.path, scenario: testCases.scenario })
-      .from(testCases)
-      .where(and(eq(testCases.projectId, task.projectId), ne(testCases.status, 'rejected')));
-    const existingSignatures = new Set(
-      existingCases.map((item) => `${item.method.toUpperCase()} ${item.path}::${item.scenario}`),
-    );
-
-    const ai = await this.ai.createGateway(task.projectId, task.id);
-    await this.patchTask(task.id, { stage: 'generating_api_cases', progress: 15 });
-
-    let rawCases: GeneratedApiCase[] = [];
-    let promptVersion: string;
-
-    if (ai.isFixture || !ai.gateway) {
-      rawCases = generateFixtureApiCases(modelLike, {
-        ...(plan ? { endpointRefs: scopedEndpointRefs } : {}),
-        locale,
-      }) as unknown as GeneratedApiCase[];
-      promptVersion = 'fixture-v1';
-      await this.patchTask(task.id, { stage: 'validating_cases', progress: 55 });
-    } else {
-      promptVersion = PROMPT_VERSIONS.apiCases;
-      const prompt = normalizePrompt(task.input.prompt);
-      // Iterate over every endpoint in scope; never rely on the token-trimmed context list.
-      const endpoints = modelLike.endpoints;
-      for (let index = 0; index < endpoints.length; index += CHUNK_SIZE) {
-        if (await this.isCancelled(task.id)) return;
-        const chunk = endpoints.slice(index, index + CHUNK_SIZE);
-        const chunkRefs = chunk.map((endpoint) => `${endpoint.method} ${endpoint.path}`);
-        const chunkContext = buildSystemContext(modelLike, {
-          endpointRefs: chunkRefs,
-          maxEndpoints: chunk.length,
-        });
-        const messages = buildApiCasesMessages(chunkContext, {
-          plan,
-          existingSignatures: [...existingSignatures],
-          endpointRefs: chunkRefs,
-          ...(prompt ? { prompt } : {}),
-          locale,
-        });
-        const response = await ai.gateway.completeJson<{ cases?: unknown[] }>({
-          messages,
-          purpose: 'api_cases',
-          temperature: 0.2,
-        });
-        const chunkCases = Array.isArray(response.data?.cases) ? response.data.cases : [];
-        rawCases.push(
-          ...chunkCases.map((item, caseIndex) => normalizeRawCase(item, index + caseIndex)),
-        );
-        const progress =
-          15 + Math.round((Math.min(index + CHUNK_SIZE, endpoints.length) / endpoints.length) * 40);
-        await this.patchTask(task.id, {
-          progress,
-          stage: `generated ${Math.min(index + CHUNK_SIZE, endpoints.length)}/${endpoints.length} endpoints`,
-        });
-      }
-      await this.patchTask(task.id, { stage: 'validating_cases', progress: 60 });
-    }
-
-    if (await this.isCancelled(task.id)) return;
-
     const endpoints = scopedEndpoints.map((endpoint) => ({
       method: endpoint.method,
       path: endpoint.path,
@@ -848,78 +804,353 @@ export class GenerationService {
       source: endpoint.source as 'openapi' | 'git',
       riskLevel: endpoint.riskLevel as 'high' | 'medium' | 'low',
     })) as unknown as NormalizedEndpoint[];
+    const schemas = modelDetail.schemas ?? {};
 
-    const rejected: Array<{ title: string; errors: string[] }> = [];
-    const validCandidates: GeneratedApiCase[] = [];
-    for (const testCase of rawCases) {
-      const validation = validateApiCase(testCase, endpoints);
-      if (!validation.valid) {
-        rejected.push({ title: testCase.title, errors: validation.errors });
-      } else {
-        validCandidates.push(testCase);
+    const projectCases = await this.db.db
+      .select({
+        id: testCases.id,
+        name: testCases.name,
+        status: testCases.status,
+        source: testCases.source,
+        method: testCases.method,
+        path: testCases.path,
+        scenario: testCases.scenario,
+        validationReport: testCases.validationReport,
+      })
+      .from(testCases)
+      .where(
+        and(
+          eq(testCases.projectId, task.projectId),
+          ne(testCases.status, 'rejected'),
+          ne(testCases.status, 'archived'),
+        ),
+      );
+    const projectCaseByKey = new Map<string, (typeof projectCases)[number]>();
+    for (const item of projectCases) {
+      const key = caseSignature(item);
+      const existing = projectCaseByKey.get(key);
+      if (!existing || (item.status === 'approved' && existing.status !== 'approved')) {
+        projectCaseByKey.set(key, item);
       }
+    }
+    const linkedKeys = new Set<string>();
+    if (plan) {
+      const linkedRows = await this.db.db
+        .select({
+          method: testCases.method,
+          path: testCases.path,
+          scenario: testCases.scenario,
+          status: testCases.status,
+        })
+        .from(testPlanCases)
+        .innerJoin(testCases, eq(testPlanCases.caseId, testCases.id))
+        .where(eq(testPlanCases.planId, plan.id));
+      for (const row of linkedRows) {
+        if (['rejected', 'archived'].includes(row.status)) continue;
+        linkedKeys.add(caseSignature(row));
+      }
+    }
+
+    let cellsToGenerate: CoverageTargetCell[] = [];
+    let reusedCount = 0;
+    if (plan) {
+      const targetCellsAll = buildTargetCells(
+        scopedEndpoints as unknown as CoverageEndpoint[],
+        plan.strategy?.scenarios ?? [],
+        schemas,
+      );
+      const requestedKeys = Array.isArray(task.input.cellKeys)
+        ? task.input.cellKeys.filter((item): item is string => typeof item === 'string')
+        : [];
+      let requestedCells = targetCellsAll;
+      if (requestedKeys.length > 0) {
+        const requestedSet = new Set(requestedKeys);
+        requestedCells = targetCellsAll.filter((cell) => requestedSet.has(cell.cellKey));
+      }
+      for (const cell of requestedCells) {
+        if (linkedKeys.has(cell.cellKey)) continue;
+        const existingCase = projectCaseByKey.get(cell.cellKey);
+        if (existingCase) {
+          await this.db.db
+            .insert(testPlanCases)
+            .values({ planId: plan.id, caseId: existingCase.id })
+            .onConflictDoNothing();
+          linkedKeys.add(cell.cellKey);
+          reusedCount += 1;
+        }
+      }
+      cellsToGenerate = requestedCells.filter((cell) => !linkedKeys.has(cell.cellKey));
+    }
+
+    const ai = await this.ai.createGateway(task.projectId, task.id);
+    await this.patchTask(task.id, { stage: 'generating_api_cases', progress: 15 });
+
+    let rawCases: GeneratedApiCase[] = [];
+    let promptVersion: string;
+
+    const targetCellByKey = new Map(cellsToGenerate.map((cell) => [cell.cellKey, cell]));
+    const targetKeys = new Set(cellsToGenerate.map((cell) => cell.cellKey));
+    const alignForPlan = (items: GeneratedApiCase[]): GeneratedApiCase[] => {
+      if (!plan) return items;
+      const aligned: GeneratedApiCase[] = [];
+      for (const item of items) {
+        const key =
+          item.cellKey && targetCellByKey.has(item.cellKey) ? item.cellKey : caseSignature(item);
+        const target = targetCellByKey.get(key);
+        if (!target) continue;
+        aligned.push({
+          ...item,
+          cellKey: target.cellKey,
+          method: target.method,
+          path: target.path,
+          scenario: target.scenario,
+        });
+      }
+      return aligned;
+    };
+
+    if (plan && cellsToGenerate.length === 0) {
+      promptVersion = ai.isFixture || !ai.gateway ? 'fixture-v1' : PROMPT_VERSIONS.apiCases;
+      await this.patchTask(task.id, { stage: 'validating_cases', progress: 60 });
+    } else if (ai.isFixture || !ai.gateway) {
+      rawCases = generateFixtureApiCases(modelLike, {
+        ...(plan || scopedEndpointRefs.length > 0 ? { endpointRefs: scopedEndpointRefs } : {}),
+        locale,
+      }) as unknown as GeneratedApiCase[];
+      promptVersion = 'fixture-v1';
+      await this.patchTask(task.id, { stage: 'validating_cases', progress: 55 });
+    } else {
+      promptVersion = PROMPT_VERSIONS.apiCases;
+      const prompt = normalizePrompt(task.input.prompt);
+      if (plan) {
+        const cellChunkSize = 16;
+        for (let index = 0; index < cellsToGenerate.length; index += cellChunkSize) {
+          if (await this.isCancelled(task.id)) return;
+          const chunk = cellsToGenerate.slice(index, index + cellChunkSize);
+          const chunkRefs = [...new Set(chunk.map((cell) => `${cell.method} ${cell.path}`))];
+          const chunkContext = buildSystemContext(modelLike, {
+            endpointRefs: chunkRefs,
+            maxEndpoints: chunkRefs.length,
+          });
+          const messages = buildApiCasesMessages(chunkContext, {
+            plan,
+            targetCells: chunk as ApiCaseTargetCell[],
+            endpointRefs: chunkRefs,
+            ...(prompt ? { prompt } : {}),
+            locale,
+          });
+          const response = await ai.gateway.completeJson<{ cases?: unknown[] }>({
+            messages,
+            purpose: 'api_cases',
+            temperature: 0.2,
+          });
+          const chunkCases = Array.isArray(response.data?.cases) ? response.data.cases : [];
+          rawCases.push(
+            ...chunkCases.map((item, caseIndex) => normalizeRawCase(item, index + caseIndex)),
+          );
+          const done = Math.min(index + cellChunkSize, cellsToGenerate.length);
+          const progress = 15 + Math.round((done / cellsToGenerate.length) * 40);
+          await this.patchTask(task.id, {
+            progress,
+            stage: `generated ${done}/${cellsToGenerate.length} cells`,
+          });
+        }
+      } else {
+        const chunkSize = CHUNK_SIZE;
+        for (let index = 0; index < endpoints.length; index += chunkSize) {
+          if (await this.isCancelled(task.id)) return;
+          const chunk = endpoints.slice(index, index + chunkSize);
+          const chunkRefs = chunk.map((endpoint) => `${endpoint.method} ${endpoint.path}`);
+          const chunkContext = buildSystemContext(modelLike, {
+            endpointRefs: chunkRefs,
+            maxEndpoints: chunk.length,
+          });
+          const messages = buildApiCasesMessages(chunkContext, {
+            plan,
+            existingSignatures: [],
+            endpointRefs: chunkRefs,
+            ...(prompt ? { prompt } : {}),
+            locale,
+          });
+          const response = await ai.gateway.completeJson<{ cases?: unknown[] }>({
+            messages,
+            purpose: 'api_cases',
+            temperature: 0.2,
+          });
+          const chunkCases = Array.isArray(response.data?.cases) ? response.data.cases : [];
+          rawCases.push(
+            ...chunkCases.map((item, caseIndex) => normalizeRawCase(item, index + caseIndex)),
+          );
+          const progress =
+            15 +
+            Math.round((Math.min(index + chunkSize, endpoints.length) / endpoints.length) * 40);
+          await this.patchTask(task.id, {
+            progress,
+            stage: `generated ${Math.min(index + chunkSize, endpoints.length)}/${endpoints.length} endpoints`,
+          });
+        }
+      }
+      await this.patchTask(task.id, { stage: 'validating_cases', progress: 60 });
+    }
+
+    if (await this.isCancelled(task.id)) return;
+
+    const repairAndValidate = (items: GeneratedApiCase[]) => {
+      const valid: Array<{ testCase: GeneratedApiCase; repairs: string[] }> = [];
+      const invalid: Array<{
+        testCase: GeneratedApiCase;
+        errors: string[];
+        repairs: string[];
+      }> = [];
+      for (const item of items) {
+        const { testCase, repairs } = repairGeneratedCase(item, endpoints);
+        if (plan) {
+          const key = coverageCellKey(testCase.method, testCase.path, testCase.scenario);
+          if (!targetKeys.has(key)) continue;
+          testCase.cellKey = key;
+        }
+        const validation = validateApiCase(testCase, endpoints);
+        if (validation.valid) valid.push({ testCase, repairs });
+        else invalid.push({ testCase, errors: validation.errors, repairs });
+      }
+      return { valid, invalid };
+    };
+
+    let alignedRaw = alignForPlan(rawCases);
+    let processed = repairAndValidate(alignedRaw);
+
+    if (plan && ai.gateway && !ai.isFixture) {
+      const validKeys = new Set(processed.valid.map((item) => caseSignature(item.testCase)));
+      const retryCells = cellsToGenerate.filter((cell) => !validKeys.has(cell.cellKey));
+      if (retryCells.length > 0) {
+        await this.patchTask(task.id, { stage: 'repairing_api_cases', progress: 65 });
+        const retryPrompt = normalizePrompt(task.input.prompt);
+        const retryRaw: GeneratedApiCase[] = [];
+        const retryChunkSize = 16;
+        for (let index = 0; index < retryCells.length; index += retryChunkSize) {
+          if (await this.isCancelled(task.id)) return;
+          const chunk = retryCells.slice(index, index + retryChunkSize);
+          const chunkRefs = [...new Set(chunk.map((cell) => `${cell.method} ${cell.path}`))];
+          const chunkContext = buildSystemContext(modelLike, {
+            endpointRefs: chunkRefs,
+            maxEndpoints: chunkRefs.length,
+          });
+          const retryHint =
+            locale === 'en-US'
+              ? 'Regenerate the target cells below that were missing or failed validation in the previous attempt. Strictly follow the output schema.'
+              : '请重新生成下列目标场景：上一次生成缺失或未通过校验。请严格按输出格式与校验规则输出。';
+          const messages = buildApiCasesMessages(chunkContext, {
+            plan,
+            targetCells: chunk as ApiCaseTargetCell[],
+            endpointRefs: chunkRefs,
+            prompt: retryPrompt ? `${retryPrompt}\n${retryHint}` : retryHint,
+            locale,
+          });
+          const response = await ai.gateway.completeJson<{ cases?: unknown[] }>({
+            messages,
+            purpose: 'api_cases',
+            temperature: 0.1,
+          });
+          const chunkCases = Array.isArray(response.data?.cases) ? response.data.cases : [];
+          retryRaw.push(
+            ...chunkCases.map((item, caseIndex) =>
+              normalizeRawCase(item, rawCases.length + index + caseIndex),
+            ),
+          );
+        }
+        if (retryRaw.length > 0) {
+          rawCases.push(...retryRaw);
+          alignedRaw = [...alignedRaw, ...alignForPlan(retryRaw)];
+          processed = repairAndValidate(alignedRaw);
+        }
+      }
+    }
+
+    const finalValidKeys = new Set(processed.valid.map((item) => caseSignature(item.testCase)));
+    const rejected: Array<{ title: string; errors: string[]; cellKey?: string }> = [];
+    for (const item of processed.invalid) {
+      if (finalValidKeys.has(caseSignature(item.testCase))) continue;
+      rejected.push({
+        title: item.testCase.title,
+        errors: item.errors,
+        ...(item.testCase.cellKey ? { cellKey: item.testCase.cellKey } : {}),
+      });
+    }
+
+    const repairMap = new Map<string, string[]>();
+    const validCandidates: GeneratedApiCase[] = [];
+    for (const item of processed.valid) {
+      const signature = caseSignature(item.testCase);
+      if (!repairMap.has(signature)) repairMap.set(signature, item.repairs);
+      validCandidates.push(item.testCase);
     }
 
     const { unique, duplicates } = dedupeGeneratedCases(validCandidates);
     const duplicateCount = duplicates.length;
     const freshCandidates: GeneratedApiCase[] = [];
+    let skippedExistingCount = 0;
     for (const testCase of unique) {
-      if (existingSignatures.has(caseSignature(testCase))) {
-        rejected.push({ title: testCase.title, errors: ['duplicate of existing case'] });
-      } else {
-        freshCandidates.push(testCase);
+      const signature = caseSignature(testCase);
+      if (plan) {
+        if (linkedKeys.has(signature)) {
+          skippedExistingCount += 1;
+          continue;
+        }
+        const existingCase = projectCaseByKey.get(signature);
+        if (existingCase) {
+          await this.db.db
+            .insert(testPlanCases)
+            .values({ planId: plan.id, caseId: existingCase.id })
+            .onConflictDoNothing();
+          linkedKeys.add(signature);
+          reusedCount += 1;
+          skippedExistingCount += 1;
+          continue;
+        }
+      } else if (projectCaseByKey.has(signature)) {
+        skippedExistingCount += 1;
+        continue;
       }
+      freshCandidates.push(testCase);
     }
 
     await this.patchTask(task.id, { stage: 'sandbox_execution', progress: 75 });
     const sandboxResults = await runCasesInSandbox(modelLike as SystemModelLike, freshCandidates);
-    const passed: Array<{
-      testCase: GeneratedApiCase;
-      validation: ReturnType<typeof validateApiCase>;
-      sandbox: { passed: boolean; status?: number; reason?: string };
-    }> = [];
-
-    for (const testCase of freshCandidates) {
-      const signature = caseSignature(testCase);
-      const sandbox = sandboxResults.get(signature) ?? { passed: false, reason: 'not executed' };
-      if (!sandbox.passed) {
-        rejected.push({
-          title: testCase.title,
-          errors: [`sandbox execution failed: ${sandbox.reason ?? 'unknown'}`],
-        });
-        continue;
-      }
-      passed.push({ testCase, validation: validateApiCase(testCase, endpoints), sandbox });
-    }
-
-    const coverage = computeCoverage(
-      [
-        ...existingCases.map((item) => ({ method: item.method, path: item.path })),
-        ...passed.map((item) => ({ method: item.testCase.method, path: item.testCase.path })),
-      ],
-      endpoints,
-    );
-    const strengths = passed.map((item) => item.validation.assertionStrength);
-    const distribution: Record<string, number> = {};
-    for (const strength of strengths) {
-      distribution[String(strength)] = (distribution[String(strength)] ?? 0) + 1;
-    }
-    const averageStrength =
-      strengths.length > 0
-        ? strengths.reduce((sum, value) => sum + value, 0) / strengths.length
-        : 0;
-    const averageConfidence =
-      passed.length > 0
-        ? passed.reduce((sum, item) => sum + (item.testCase.confidence ?? 0.75), 0) / passed.length
-        : 0;
-
-    if (await this.isCancelled(task.id)) return;
-    await this.patchTask(task.id, { stage: 'saving_cases', progress: 90 });
 
     const savedIds: string[] = [];
-    if (passed.length > 0) {
+    const savedCases: GeneratedApiCase[] = [];
+    let needsReviewCount = 0;
+    let repairedCount = 0;
+    const strengths: number[] = [];
+    const distribution: Record<string, number> = {};
+    let confidenceSum = 0;
+
+    if (freshCandidates.length > 0) {
+      await this.patchTask(task.id, { stage: 'saving_cases', progress: 90 });
       await this.db.db.transaction(async (tx) => {
-        for (const item of passed) {
+        for (const testCase of freshCandidates) {
+          const signature = caseSignature(testCase);
+          const validation = validateApiCase(testCase, endpoints);
+          const sandbox = sandboxResults.get(signature) ?? {
+            passed: false,
+            reason: 'not executed',
+            advisory: true as const,
+          };
+          const needsReview = !sandbox.passed;
+          if (needsReview) needsReviewCount += 1;
+          const repairs = repairMap.get(signature) ?? [];
+          if (repairs.length > 0) repairedCount += 1;
+          const warnings = [
+            ...validation.warnings,
+            ...(needsReview
+              ? [`sandbox precheck mismatch (advisory): ${sandbox.reason ?? 'unknown'}`]
+              : []),
+          ];
+          strengths.push(validation.assertionStrength);
+          distribution[String(validation.assertionStrength)] =
+            (distribution[String(validation.assertionStrength)] ?? 0) + 1;
+          confidenceSum += testCase.confidence ?? 0.75;
+
           const id = uuidv7();
           const [created] = await tx
             .insert(testCases)
@@ -928,33 +1159,40 @@ export class GenerationService {
               projectId: task.projectId,
               modelId: modelDetail.id,
               type: 'api',
-              name: item.testCase.title,
-              description: item.testCase.description ?? '',
-              method: item.testCase.method,
-              path: item.testCase.path,
-              scenario: item.testCase.scenario,
-              request: item.testCase.request as unknown as Record<string, unknown>,
-              assertions: item.testCase.assertions as unknown[],
-              variables: (item.testCase.variables ?? []) as unknown[],
+              name: testCase.title,
+              description: testCase.description ?? '',
+              method: testCase.method,
+              path: testCase.path,
+              scenario: testCase.scenario,
+              request: testCase.request as unknown as Record<string, unknown>,
+              assertions: testCase.assertions as unknown[],
+              variables: (testCase.variables ?? []) as unknown[],
               source: 'ai',
-              confidence: Math.max(0, Math.min(1, item.testCase.confidence ?? 0.75)),
-              assertionStrength: item.validation.assertionStrength,
+              confidence: Math.max(0, Math.min(1, testCase.confidence ?? 0.75)),
+              assertionStrength: validation.assertionStrength,
               validationReport: {
                 valid: true,
-                warnings: item.validation.warnings,
+                warnings,
                 errors: [],
-                sandbox: { passed: true, status: item.sandbox.status },
-                coverage: { ratio: coverage.ratio },
+                repairs,
+                sandbox: {
+                  passed: sandbox.passed,
+                  status: sandbox.status,
+                  reason: sandbox.reason,
+                  advisory: true,
+                },
+                reviewStatus: needsReview ? 'needs_review' : 'ok',
+                coverage: { cellKey: signature },
                 provider: ai.provider,
                 model: ai.model,
                 promptVersion,
-                rationale: item.testCase.rationale ?? '',
+                rationale: testCase.rationale ?? '',
               },
               status: 'draft',
               taskId: task.id,
               createdBy: task.createdBy,
               version: 1,
-              tags: [item.testCase.scenario],
+              tags: [testCase.scenario],
             })
             .returning();
           await tx.insert(testCaseVersions).values({
@@ -973,11 +1211,86 @@ export class GenerationService {
               .onConflictDoNothing();
           }
           savedIds.push(id);
+          savedCases.push(testCase);
         }
       });
     }
 
     if (await this.isCancelled(task.id)) return;
+
+    const gapReasons: Record<string, string> = {};
+    if (plan) {
+      const savedKeys = new Set(savedCases.map((item) => caseSignature(item)));
+      const invalidByKey = new Map<string, string>();
+      for (const item of processed.invalid) {
+        const key = item.testCase.cellKey ?? caseSignature(item.testCase);
+        if (!invalidByKey.has(key)) {
+          invalidByKey.set(key, `invalid: ${item.errors[0] ?? 'validation failed'}`);
+        }
+      }
+      for (const cell of cellsToGenerate) {
+        if (savedKeys.has(cell.cellKey) || linkedKeys.has(cell.cellKey)) continue;
+        gapReasons[cell.cellKey] = invalidByKey.get(cell.cellKey) ?? 'llm_missing';
+      }
+    }
+    const planCoverage = plan
+      ? await this.computePlanCoverage(plan, modelDetail, gapReasons)
+      : null;
+
+    let coverageResult: Record<string, unknown>;
+    if (plan && planCoverage) {
+      const summary = planCoverage.summary;
+      coverageResult = {
+        targetCells: summary.targetCells,
+        coveredCells: summary.coveredCells,
+        approvedCells: summary.approvedCells,
+        draftCells: summary.draftCells,
+        reviewCells: summary.reviewCells,
+        gapCells: summary.gapCells,
+        endpointTotal: summary.endpointTotal,
+        endpointCovered: summary.endpointCovered,
+        endpointApproved: summary.endpointApproved,
+        ratio: summary.targetCells === 0 ? 0 : summary.coveredCells / summary.targetCells,
+        uncovered: planCoverage.gaps
+          .map((gap) => `${gap.method} ${gap.path}::${gap.scenario}`)
+          .slice(0, 200),
+      };
+    } else {
+      const endpointCoverage = computeCoverage(
+        [
+          ...projectCases.map((item) => ({ method: item.method, path: item.path })),
+          ...savedCases.map((item) => ({ method: item.method, path: item.path })),
+        ],
+        endpoints,
+      );
+      coverageResult = {
+        endpointTotal: endpointCoverage.total,
+        endpointCovered: endpointCoverage.covered,
+        ratio: endpointCoverage.ratio,
+        uncovered: endpointCoverage.uncovered,
+      };
+    }
+
+    const rejectedByReason: Record<string, number> = {};
+    for (const item of rejected) {
+      for (const error of item.errors) {
+        rejectedByReason[error] = (rejectedByReason[error] ?? 0) + 1;
+      }
+    }
+    const averageStrength =
+      strengths.length > 0
+        ? strengths.reduce((sum, value) => sum + value, 0) / strengths.length
+        : 0;
+    const averageConfidence = savedCases.length > 0 ? confidenceSum / savedCases.length : 0;
+    const gaps =
+      planCoverage?.gaps.slice(0, 200).map((gap) => ({
+        cellKey: gap.cellKey,
+        method: gap.method,
+        path: gap.path,
+        scenario: gap.scenario,
+        reason: gap.reason,
+      })) ?? [];
+
     await this.finishTask(task.id, {
       status: 'succeeded',
       stage: 'completed',
@@ -986,20 +1299,24 @@ export class GenerationService {
       model: ai.model,
       promptVersion,
       result: {
+        version: 2,
         planId: plan?.id ?? null,
         modelId: modelDetail.id,
         modelVersion: modelDetail.version,
+        mode: task.input.mode === 'fill_gaps' ? 'fill_gaps' : 'full',
         generatedCount: rawCases.length,
         validCount: validCandidates.length,
         savedCount: savedIds.length,
         rejectedCount: rejected.length,
         duplicateCount,
-        coverage: {
-          covered: coverage.covered,
-          total: coverage.total,
-          ratio: coverage.ratio,
-          uncovered: coverage.uncovered,
-        },
+        repairedCount,
+        skippedExistingCount,
+        reusedCount,
+        needsReviewCount,
+        gapCount: planCoverage?.summary.gapCells ?? 0,
+        coverage: coverageResult,
+        gaps,
+        rejectedByReason,
         assertionStrength: {
           average: averageStrength,
           distribution,
@@ -1008,11 +1325,85 @@ export class GenerationService {
         provider: ai.provider,
         model: ai.model,
         promptVersion,
-        rejected: rejected.slice(0, 30),
+        rejected: rejected.slice(0, 100),
         caseIds: savedIds,
       },
       finishedAt: new Date(),
     });
+  }
+
+  private async computePlanCoverage(
+    plan: typeof testPlans.$inferSelect,
+    modelDetail: SystemModelDetail | null,
+    gapReasons: Record<string, string> = {},
+  ): Promise<CoveragePlanResult> {
+    const endpoints = filterEndpointsByPlanScope(modelDetail?.endpoints ?? [], plan.scope);
+    const linkedRows = await this.db.db
+      .select({
+        id: testCases.id,
+        name: testCases.name,
+        status: testCases.status,
+        source: testCases.source,
+        method: testCases.method,
+        path: testCases.path,
+        scenario: testCases.scenario,
+        validationReport: testCases.validationReport,
+      })
+      .from(testPlanCases)
+      .innerJoin(testCases, eq(testPlanCases.caseId, testCases.id))
+      .where(eq(testPlanCases.planId, plan.id));
+    const linkedCases: CoverageLinkedCase[] = linkedRows.map((row) => ({
+      ...row,
+      validationReport: row.validationReport as Record<string, unknown> | null,
+    }));
+    return buildPlanCoverage({
+      endpoints: endpoints as unknown as CoverageEndpoint[],
+      scenarios: plan.strategy?.scenarios ?? [],
+      schemas: modelDetail?.schemas ?? {},
+      linkedCases,
+      gapReasons,
+    });
+  }
+
+  async getPlanCoverage(projectId: string, planId: string) {
+    const [plan] = await this.db.db
+      .select()
+      .from(testPlans)
+      .where(and(eq(testPlans.id, planId), eq(testPlans.projectId, projectId)))
+      .limit(1);
+    if (!plan) {
+      throw notFound('Test plan not found');
+    }
+    const modelDetail = await this.systemModel.getLatest(projectId);
+    const gapReasons: Record<string, string> = {};
+    const [latestTask] = await this.db.db
+      .select({ id: generationTasks.id, result: generationTasks.result })
+      .from(generationTasks)
+      .where(
+        and(
+          eq(generationTasks.projectId, projectId),
+          eq(generationTasks.type, 'api_cases'),
+          sql`${generationTasks.input}->>'planId' = ${planId}`,
+        ),
+      )
+      .orderBy(desc(generationTasks.createdAt))
+      .limit(1);
+    const latestResult = latestTask?.result as Record<string, unknown> | undefined;
+    if (latestResult && Array.isArray(latestResult.gaps)) {
+      for (const rawGap of latestResult.gaps) {
+        if (!rawGap || typeof rawGap !== 'object') continue;
+        const gap = rawGap as Record<string, unknown>;
+        if (typeof gap.cellKey === 'string' && typeof gap.reason === 'string') {
+          gapReasons[gap.cellKey] = gap.reason;
+        }
+      }
+    }
+    const coverage = await this.computePlanCoverage(plan, modelDetail, gapReasons);
+    return {
+      planId: plan.id,
+      planName: plan.name,
+      ...coverage,
+    };
   }
 
   private async runBusinessFlowsTask(task: TaskRow, modelDetail: SystemModelDetail) {

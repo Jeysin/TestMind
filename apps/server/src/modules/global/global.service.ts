@@ -14,6 +14,7 @@ import {
 } from 'drizzle-orm';
 import { DbService } from '../../db/db.service';
 import {
+  aiCallLogs,
   apiEndpoints,
   auditLogs,
   businessFlows,
@@ -669,7 +670,24 @@ export class GlobalService {
     if (!task) return null;
     const accessible = await this.accessibleProjects(user);
     if (!accessible.some((item) => item.id === task.projectId)) return null;
-    return task;
+    const [usageRow] = await this.db.db
+      .select({
+        promptTokens: sql<number>`coalesce(sum(${aiCallLogs.promptTokens}), 0)`,
+        completionTokens: sql<number>`coalesce(sum(${aiCallLogs.completionTokens}), 0)`,
+        totalTokens: sql<number>`coalesce(sum(${aiCallLogs.totalTokens}), 0)`,
+        durationMs: sql<number>`coalesce(sum(${aiCallLogs.durationMs}), 0)`,
+        callCount: count(aiCallLogs.id),
+      })
+      .from(aiCallLogs)
+      .where(eq(aiCallLogs.taskId, task.id));
+    const usage = {
+      promptTokens: Number(usageRow?.promptTokens ?? 0),
+      completionTokens: Number(usageRow?.completionTokens ?? 0),
+      totalTokens: Number(usageRow?.totalTokens ?? 0),
+      durationMs: Number(usageRow?.durationMs ?? 0),
+      callCount: Number(usageRow?.callCount ?? 0),
+    };
+    return { ...task, usage };
   }
 
   async listAuditLogs(

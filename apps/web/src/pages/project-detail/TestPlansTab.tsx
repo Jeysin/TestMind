@@ -36,6 +36,7 @@ import {
   dataSetsApi,
   environmentsApi,
   listAllTestCases,
+  type PlanCoverageGap,
   type PlanEvaluation,
   type RunReport,
   type RunResult,
@@ -44,9 +45,11 @@ import {
   type TestCase,
   type TestPlan,
   type TestRun,
+  testCasesApi,
   testPlansApi,
 } from '@/services/api';
 import { AiGenerateButton } from './AiGenerateButton';
+import { PlanCoveragePanel } from './PlanCoveragePanel';
 import { PlanCriteriaHelp } from './PlanCriteriaHelp';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
@@ -202,6 +205,11 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
   const [addCaseIds, setAddCaseIds] = useState<string[]>([]);
   const [runningPlan, setRunningPlan] = useState<TestPlan | null>(null);
   const [reportRunId, setReportRunId] = useState<string | null>(null);
+  const [manualCaseGap, setManualCaseGap] = useState<PlanCoverageGap | null>(null);
+  const [gapCaseName, setGapCaseName] = useState('');
+  const [gapCaseDescription, setGapCaseDescription] = useState('');
+  const [gapCaseRequestText, setGapCaseRequestText] = useState('');
+  const [gapCaseAssertionsText, setGapCaseAssertionsText] = useState('');
   const [form] = Form.useForm<PlanFormValues>();
   const [runForm] = Form.useForm<RunFormValues>();
 
@@ -221,6 +229,11 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
   const planCasesQuery = useQuery({
     queryKey: ['project', projectId, 'test-plans', detailPlanId, 'cases'],
     queryFn: () => testPlansApi.listCases(projectId, detailPlanId as string),
+    enabled: Boolean(detailPlanId),
+  });
+  const planCoverageQuery = useQuery({
+    queryKey: ['project', projectId, 'test-plans', detailPlanId, 'coverage'],
+    queryFn: () => testPlansApi.coverage(projectId, detailPlanId as string),
     enabled: Boolean(detailPlanId),
   });
   const planRunsQuery = useQuery({
@@ -276,6 +289,15 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
     : null;
   const planCases = planCasesQuery.data?.items ?? [];
   const planRuns = planRunsQuery.data?.items ?? [];
+  const planCoverage = planCoverageQuery.data;
+  const draftPlanCaseIds = planCases
+    .filter((item) => item.status === 'draft')
+    .map((item) => item.id);
+  const coverageGapCount = planCoverage?.summary.gapCells ?? 0;
+  const coverageHasExisting = (planCoverage?.summary.coveredCells ?? 0) > 0;
+  const coverageComplete = Boolean(
+    planCoverage && planCoverage.summary.targetCells > 0 && planCoverage.summary.gapCells === 0,
+  );
   const isTaskActive = (task: (typeof tasks)[number]) =>
     task.status === 'pending' || task.status === 'running';
   const planHasActiveRevision = tasks.some((task) => {
@@ -374,6 +396,125 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
     },
     onError: (error: Error) => message.error(error.message),
   });
+
+  const bulkApprovePlanCasesMutation = useMutation({
+    mutationFn: (caseIds: string[]) => testCasesApi.bulkApprove(projectId, caseIds),
+    onSuccess: (result) => {
+      message.success(t('已确认 {count} 条用例', { count: result.approved }));
+      refresh();
+    },
+    onError: (error: Error) => message.error(error.message),
+  });
+
+  const createGapCaseMutation = useMutation({
+    mutationFn: async () => {
+      if (!manualCaseGap || !detailPlan) {
+        throw new Error(t('缺少测试计划或场景信息'));
+      }
+      let request: Record<string, unknown> = {
+        pathParams: {},
+        query: {},
+        headers: {},
+        auth: true,
+      };
+      if (gapCaseRequestText.trim()) {
+        try {
+          const parsed = JSON.parse(gapCaseRequestText);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('invalid');
+          }
+          request = parsed as Record<string, unknown>;
+        } catch {
+          throw new Error(t('请求配置必须是合法的 JSON 对象'));
+        }
+      }
+      let assertions: Array<Record<string, unknown>> = [];
+      if (gapCaseAssertionsText.trim()) {
+        try {
+          const parsed = JSON.parse(gapCaseAssertionsText);
+          if (!Array.isArray(parsed)) throw new Error('invalid');
+          assertions = parsed as Array<Record<string, unknown>>;
+        } catch {
+          throw new Error(t('断言配置必须是合法的 JSON 数组'));
+        }
+      }
+      if (assertions.length === 0) {
+        assertions = [
+          {
+            type: 'status',
+            expected:
+              manualCaseGap.scenario === 'auth'
+                ? 401
+                : manualCaseGap.scenario === 'negative' || manualCaseGap.scenario === 'exception'
+                  ? 400
+                  : manualCaseGap.scenario === 'not_found'
+                    ? 404
+                    : manualCaseGap.successCode,
+          },
+        ];
+      }
+      if (!gapCaseName.trim()) {
+        throw new Error(t('请输入用例名称'));
+      }
+      return testCasesApi.create(projectId, {
+        name: gapCaseName.trim(),
+        description: gapCaseDescription.trim(),
+        method: manualCaseGap.method,
+        path: manualCaseGap.path,
+        scenario: manualCaseGap.scenario,
+        request,
+        assertions,
+        planId: detailPlan.id,
+      });
+    },
+    onSuccess: () => {
+      message.success(t('已新增用例并关联到当前计划'));
+      setManualCaseGap(null);
+      refresh();
+    },
+    onError: (error: Error) => message.error(error.message),
+  });
+
+  const openManualCaseForGap = (gap: PlanCoverageGap) => {
+    const expected =
+      gap.scenario === 'auth'
+        ? 401
+        : gap.scenario === 'negative' || gap.scenario === 'exception'
+          ? 400
+          : gap.scenario === 'not_found'
+            ? 404
+            : gap.successCode;
+    const pathParams: Record<string, string> = {};
+    for (const match of gap.path.matchAll(/\{([^}]+)\}/g)) {
+      pathParams[match[1]] = gap.scenario === 'not_found' ? '999999' : '1';
+    }
+    setGapCaseName(`${enumLabel('scenario', gap.scenario, t)} - ${gap.method} ${gap.path}`);
+    setGapCaseDescription(gap.summary ?? '');
+    setGapCaseRequestText(
+      JSON.stringify(
+        {
+          pathParams,
+          query: {},
+          headers: {},
+          auth: gap.scenario !== 'auth',
+        },
+        null,
+        2,
+      ),
+    );
+    setGapCaseAssertionsText(JSON.stringify([{ type: 'status', expected }], null, 2));
+    setManualCaseGap(gap);
+  };
+
+  const handleFillGaps = (cellKeys?: string[]) => {
+    if (!detailPlanId) return;
+    createTask.mutate({
+      type: 'api_cases',
+      planId: detailPlanId,
+      mode: 'fill_gaps',
+      ...(cellKeys && cellKeys.length > 0 ? { cellKeys } : {}),
+    });
+  };
 
   const runPlanMutation = useMutation({
     mutationFn: ({ planId, values }: { planId: string; values: RunFormValues }) =>
@@ -1241,19 +1382,30 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                         </Button>
                         <AiGenerateButton
                           projectId={projectId}
-                          label={t('AI 生成测试用例')}
-                          title={t('按测试计划生成测试用例')}
+                          label={
+                            coverageComplete
+                              ? t('所有场景已覆盖')
+                              : coverageHasExisting && coverageGapCount > 0
+                                ? t('AI 补齐缺失场景（{count}）', { count: coverageGapCount })
+                                : t('AI 生成测试用例')
+                          }
+                          title={
+                            coverageHasExisting
+                              ? t('按测试计划补齐测试用例')
+                              : t('按测试计划生成测试用例')
+                          }
                           description={t(
-                            'AI 将依据计划「{name}」的覆盖范围、策略、风险与通过标准生成测试用例；有效用例会自动关联到该计划并保持草稿待确认。',
+                            'AI 将依据计划「{name}」的覆盖范围、策略、风险与通过标准，按「接口 × 场景」覆盖矩阵只生成缺失场景；已覆盖的场景自动复用，有效用例保存为草稿待确认。',
                             { name: detailPlan.name },
                           )}
-                          disabled={!canEdit || !hasModel || hasActiveTask}
+                          disabled={!canEdit || !hasModel || hasActiveTask || coverageComplete}
                           loading={createTask.isPending}
                           buttonType="default"
                           onGenerate={(prompt, locale) =>
                             createTask.mutate({
                               type: 'api_cases',
                               planId: detailPlan.id,
+                              mode: 'fill_gaps',
                               ...(prompt ? { prompt } : {}),
                               ...(locale ? { locale } : {}),
                             })
@@ -1267,6 +1419,22 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                         type="api_cases"
                         planId={detailPlan.id}
                       />
+                      {planCoverage && (
+                        <PlanCoveragePanel
+                          coverage={planCoverage}
+                          canEdit={canEdit}
+                          hasModel={hasModel}
+                          hasActiveTask={hasActiveTask}
+                          creatingTask={createTask.isPending}
+                          draftCaseIds={draftPlanCaseIds}
+                          bulkApproving={bulkApprovePlanCasesMutation.isPending}
+                          onFillGaps={handleFillGaps}
+                          onManualAdd={openManualCaseForGap}
+                          onBulkApprove={() =>
+                            bulkApprovePlanCasesMutation.mutate(draftPlanCaseIds)
+                          }
+                        />
+                      )}
                       <div
                         style={{
                           marginBottom: 10,
@@ -1322,10 +1490,24 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                           {
                             title: t('状态'),
                             dataIndex: 'status',
-                            width: 100,
-                            render: (value: string) => {
+                            width: 150,
+                            render: (value: string, record) => {
                               const meta = enumTagMeta('caseStatus', value, t);
-                              return <Tag color={meta.color}>{meta.label}</Tag>;
+                              const warnings = Array.isArray(record.validationReport?.warnings)
+                                ? (record.validationReport.warnings as unknown[]).join('\n')
+                                : '';
+                              const needsReview =
+                                record.validationReport?.reviewStatus === 'needs_review';
+                              return (
+                                <Space size={4} wrap>
+                                  <Tag color={meta.color}>{meta.label}</Tag>
+                                  {needsReview && (
+                                    <Tooltip title={warnings || t('沙箱预检存在提示，请人工复核')}>
+                                      <Tag color="orange">{t('建议复核')}</Tag>
+                                    </Tooltip>
+                                  )}
+                                </Space>
+                              );
                             },
                           },
                           {
@@ -1559,6 +1741,71 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             )}`,
           }))}
         />
+      </Modal>
+
+      <Modal
+        title={t('补齐缺失场景 — 人工新增用例')}
+        open={Boolean(manualCaseGap)}
+        onCancel={() => setManualCaseGap(null)}
+        onOk={() => createGapCaseMutation.mutate()}
+        confirmLoading={createGapCaseMutation.isPending}
+        width={720}
+        destroyOnHidden
+      >
+        {manualCaseGap && (
+          <div>
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 12 }}
+              message={
+                <span>
+                  <Tag color="blue">{manualCaseGap.method}</Tag>
+                  <span style={{ fontFamily: 'monospace' }}>{manualCaseGap.path}</span>
+                  <Tag
+                    color={enumColor('scenario', manualCaseGap.scenario)}
+                    style={{ marginLeft: 8 }}
+                  >
+                    {enumLabel('scenario', manualCaseGap.scenario, t)}
+                  </Tag>
+                </span>
+              }
+              description={t('保存后用例会自动关联到当前计划，并将该场景标记为待确认覆盖。')}
+            />
+            <Form layout="vertical" requiredMark={false}>
+              <Form.Item label={t('用例名称')} required>
+                <Input
+                  value={gapCaseName}
+                  onChange={(event) => setGapCaseName(event.target.value)}
+                  maxLength={300}
+                />
+              </Form.Item>
+              <Form.Item label={t('用例描述')}>
+                <Input.TextArea
+                  autoSize={{ minRows: 2, maxRows: 4 }}
+                  value={gapCaseDescription}
+                  onChange={(event) => setGapCaseDescription(event.target.value)}
+                />
+              </Form.Item>
+              <Form.Item label={t('请求配置（JSON）')}>
+                <Input.TextArea
+                  autoSize={{ minRows: 5, maxRows: 12 }}
+                  value={gapCaseRequestText}
+                  onChange={(event) => setGapCaseRequestText(event.target.value)}
+                  style={{ fontFamily: 'monospace' }}
+                />
+              </Form.Item>
+              <Form.Item label={t('断言配置（JSON 数组）')}>
+                <Input.TextArea
+                  autoSize={{ minRows: 4, maxRows: 10 }}
+                  value={gapCaseAssertionsText}
+                  onChange={(event) => setGapCaseAssertionsText(event.target.value)}
+                  style={{ fontFamily: 'monospace' }}
+                />
+              </Form.Item>
+            </Form>
+          </div>
+        )}
       </Modal>
 
       <Modal

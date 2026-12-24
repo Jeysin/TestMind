@@ -24,6 +24,7 @@ import {
 import { useDeferredValue, useMemo, useState } from 'react';
 import {
   displayGenerationError,
+  formatGenerationDuration,
   GENERATION_STATUS_META,
   GENERATION_TASK_TYPE_LABELS,
   resolveGenerationStage,
@@ -256,6 +257,16 @@ export default function TasksPage() {
   const extraInput = Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'prompt'));
   const result = selectedTask?.result ?? {};
   const hasResult = Object.keys(result).length > 0;
+  const usage = selectedTask?.usage;
+  const taskDurationSeconds = (() => {
+    if (!selectedTask?.startedAt) return null;
+    const startMs = new Date(selectedTask.startedAt).getTime();
+    const endMs = selectedTask.finishedAt
+      ? new Date(selectedTask.finishedAt).getTime()
+      : Date.now();
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return null;
+    return Math.max(0, Math.floor((endMs - startMs) / 1000));
+  })();
 
   return (
     <PageContainer
@@ -471,6 +482,33 @@ export default function TasksPage() {
               </Descriptions.Item>
               <Descriptions.Item label={t('完成时间')}>
                 {formatDateTime(selectedTask.finishedAt)}
+              </Descriptions.Item>
+              <Descriptions.Item label={t('执行耗时')}>
+                {taskDurationSeconds === null
+                  ? '-'
+                  : formatGenerationDuration(taskDurationSeconds, t)}
+              </Descriptions.Item>
+              <Descriptions.Item label={t('AI 调用耗时')}>
+                {usage
+                  ? `${formatGenerationDuration(Math.round(usage.durationMs / 1000), t)}${usage.callCount > 0 ? ` · ${t('{count} 次调用', { count: usage.callCount })}` : ''}`
+                  : '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label={t('Token 消耗')} span={2}>
+                {usage && usage.callCount > 0 ? (
+                  <Space wrap size={6}>
+                    <Tag color="blue">
+                      {t('总计 {count}', { count: usage.totalTokens.toLocaleString() })}
+                    </Tag>
+                    <Tag>{t('输入 {count}', { count: usage.promptTokens.toLocaleString() })}</Tag>
+                    <Tag>
+                      {t('输出 {count}', { count: usage.completionTokens.toLocaleString() })}
+                    </Tag>
+                  </Space>
+                ) : (
+                  <Typography.Text type="secondary">
+                    {t('未消耗 Token（未调用模型或使用 Fixture 模式）')}
+                  </Typography.Text>
+                )}
               </Descriptions.Item>
               <Descriptions.Item label={t('模型服务')}>
                 {[selectedTask.provider, selectedTask.model].filter(Boolean).join(' / ') || '-'}

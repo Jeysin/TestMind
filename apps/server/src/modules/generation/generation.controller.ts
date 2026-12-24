@@ -35,6 +35,8 @@ const createTaskSchema = z.object({
   modelId: z.string().uuid().optional(),
   prompt: z.string().max(2000).optional(),
   locale: z.enum(SUPPORTED_LOCALES).optional(),
+  mode: z.enum(['full', 'fill_gaps']).optional(),
+  cellKeys: z.array(z.string().min(1).max(600)).max(500).optional(),
 });
 
 const createPlanSchema = z.object({
@@ -267,6 +269,12 @@ export class TestPlansController {
   async remove(@Param('projectId') projectId: string, @Param('planId') planId: string) {
     await this.generation.deletePlan(projectId, planId);
     return { ok: true };
+  }
+
+  @Get(':planId/coverage')
+  @RequireRole('viewer')
+  async coverage(@Param('projectId') projectId: string, @Param('planId') planId: string) {
+    return this.generation.getPlanCoverage(projectId, planId);
   }
 
   @Get(':planId/cases')

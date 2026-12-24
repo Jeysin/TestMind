@@ -505,6 +505,63 @@ export interface TestPlan {
   updatedAt: string;
 }
 
+export interface PlanCoverageCell {
+  cellKey: string;
+  method: string;
+  path: string;
+  scenario: string;
+  status: 'covered_approved' | 'covered_draft' | 'needs_review' | 'gap';
+  case?: {
+    id: string;
+    name: string;
+    status: string;
+    source: string | null;
+    reviewStatus: string | null;
+  };
+  caseCount: number;
+  reason?: string;
+}
+
+export interface PlanCoverageGap {
+  cellKey: string;
+  method: string;
+  path: string;
+  scenario: string;
+  reason: string;
+  summary: string | null;
+  requiresAuth: boolean;
+  successCode: number;
+}
+
+export interface PlanCoverageEndpoint {
+  method: string;
+  path: string;
+  summary: string | null;
+  requiresAuth: boolean;
+  successCode: number;
+  riskLevel: string | null;
+}
+
+export interface PlanCoverage {
+  planId: string;
+  planName: string;
+  scenarios: string[];
+  endpoints: PlanCoverageEndpoint[];
+  cells: PlanCoverageCell[];
+  gaps: PlanCoverageGap[];
+  summary: {
+    targetCells: number;
+    coveredCells: number;
+    approvedCells: number;
+    draftCells: number;
+    reviewCells: number;
+    gapCells: number;
+    endpointTotal: number;
+    endpointCovered: number;
+    endpointApproved: number;
+  };
+}
+
 export interface TestCase {
   id: string;
   projectId: string;
@@ -963,7 +1020,16 @@ export interface GenerationTask {
   finishedAt: string | null;
 }
 
-export type GlobalGenerationTask = GenerationTask & { projectName: string };
+export type GlobalGenerationTask = GenerationTask & {
+  projectName: string;
+  usage?: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    durationMs: number;
+    callCount: number;
+  };
+};
 
 export const systemModelApi = {
   getLatest: (projectId: string) =>
@@ -1154,6 +1220,8 @@ export const generationApi = {
       modelId?: string;
       prompt?: string;
       locale?: 'zh-CN' | 'en-US';
+      mode?: 'full' | 'fill_gaps';
+      cellKeys?: string[];
     },
   ) =>
     apiRequest<GenerationTask>(`/projects/${projectId}/generation-tasks`, {
@@ -1220,6 +1288,8 @@ export const testPlansApi = {
     }),
   listCases: (projectId: string, planId: string) =>
     apiRequest<{ items: TestCase[] }>(`/projects/${projectId}/test-plans/${planId}/cases`),
+  coverage: (projectId: string, planId: string) =>
+    apiRequest<PlanCoverage>(`/projects/${projectId}/test-plans/${planId}/coverage`),
   addCases: (projectId: string, planId: string, caseIds: string[]) =>
     apiRequest<{ added: number; caseCount: number; approvedCaseCount: number }>(
       `/projects/${projectId}/test-plans/${planId}/cases`,

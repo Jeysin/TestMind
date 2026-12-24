@@ -108,6 +108,17 @@ export function resolveGenerationStage(task: GenerationTask, t: Translate): Gene
   }
 
   const stage = task.stage || 'queued';
+  const generatedCellsMatch = /^generated (\d+)\/(\d+) cells$/.exec(stage);
+  if (generatedCellsMatch) {
+    return {
+      label: t('正在生成接口用例（{done}/{total} 个场景）', {
+        done: generatedCellsMatch[1],
+        total: generatedCellsMatch[2],
+      }),
+      stepIndex: 1,
+      steps,
+    };
+  }
   const generatedMatch = /^generated (\d+)\/(\d+) endpoints$/.exec(stage);
   if (generatedMatch) {
     return {
@@ -130,6 +141,7 @@ export function resolveGenerationStage(task: GenerationTask, t: Translate): Gene
     saving_test_plan: { label: t('正在保存测试计划'), stepIndex: 2 },
     saving_test_plan_revision: { label: t('正在保存计划修订'), stepIndex: 2 },
     generating_api_cases: { label: t('正在生成接口用例'), stepIndex: 1 },
+    repairing_api_cases: { label: t('正在补齐缺失或未通过校验的场景'), stepIndex: 1 },
     validating_cases: { label: t('正在校验生成的用例质量'), stepIndex: 2 },
     sandbox_execution: { label: t('正在沙箱中试运行用例'), stepIndex: 2 },
     saving_cases: { label: t('正在保存用例'), stepIndex: lastIndex },
@@ -186,9 +198,34 @@ export function taskResultSummary(record: GenerationTask, t: Translate): string 
     });
   }
   if (record.type === 'api_cases') {
-    return t('生成 {generated} / 采纳候选 {saved} / 拒绝 {rejected}', {
+    const coverage = (result.coverage ?? {}) as Record<string, unknown>;
+    const targetCells = Number(coverage.targetCells ?? 0);
+    const endpointTotal = Number(coverage.endpointTotal ?? 0);
+    const endpointCovered = Number(coverage.endpointCovered ?? 0);
+    const needsReview = Number(result.needsReviewCount ?? coverage.reviewCells ?? 0);
+    if (targetCells > 0) {
+      const coveredCells = Number(coverage.coveredCells ?? 0);
+      const gapCells = Number(result.gapCount ?? coverage.gapCells ?? 0);
+      return t(
+        '覆盖 {endpointCovered}/{endpointTotal} 接口 · 场景 {coveredCells}/{targetCells} · 建议复核 {needsReview} · 待补齐 {gapCells}',
+        { endpointCovered, endpointTotal, coveredCells, targetCells, needsReview, gapCells },
+      );
+    }
+    if (endpointTotal > 0) {
+      return t(
+        '覆盖 {endpointCovered}/{endpointTotal} 接口 · 生成 {generated} · 建议复核 {needsReview}',
+        {
+          endpointCovered,
+          endpointTotal,
+          generated: result.generatedCount ?? 0,
+          needsReview,
+        },
+      );
+    }
+    return t('生成 {generated} / 采纳 {saved} / 建议复核 {needsReview} / 拒绝 {rejected}', {
       generated: result.generatedCount ?? 0,
       saved: result.savedCount ?? 0,
+      needsReview,
       rejected: result.rejectedCount ?? 0,
     });
   }

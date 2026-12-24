@@ -36,6 +36,7 @@ export interface ApiCaseVariable {
 
 export interface GeneratedApiCase {
   id?: string;
+  cellKey?: string;
   method: string;
   path: string;
   scenario: string;
