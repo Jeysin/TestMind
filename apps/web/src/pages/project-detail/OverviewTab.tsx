@@ -698,7 +698,7 @@ export function OverviewTab({
             <Button size="small" onClick={() => onNavigateTab('test-plans')}>
               {t('生成测试计划')}
             </Button>
-            <Button size="small" onClick={() => onNavigateTab('endpoints')}>
+            <Button size="small" onClick={() => onNavigateTab('test-cases')}>
               {t('生成接口用例')}
             </Button>
           </Space>

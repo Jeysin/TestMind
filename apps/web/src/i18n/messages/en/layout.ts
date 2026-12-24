@@ -110,10 +110,27 @@ export const enLayout: Record<string, string> = {
   接入接口模型: 'Connect API model',
   '导入 OpenAPI 或接入 Git 仓库': 'Import OpenAPI or connect a Git repository',
   '关联 AI 模型（可选）': 'Link AI model (optional)',
+  '已关联模型，可启用 AI 生成': 'Model linked, AI generation is available',
   '未关联时回退确定性 fixture / 规则层':
     'Falls back to the deterministic fixture / rule layer when not linked',
+  '下一步：导入 OpenAPI 文档或接入 Git 仓库，沉淀可测试的接口模型。':
+    'Next: import an OpenAPI document or connect a Git repository to build a testable API model.',
+  '可选：关联 AI 模型以启用 AI 生成，未关联时使用确定性 fixture / 规则层。':
+    'Optional: link an AI model to enable AI generation; otherwise the deterministic fixture / rule layer is used.',
+  生成测试计划: 'Generate test plans',
+  '确定测试范围、策略与通过标准': 'Define the test scope, strategy and pass criteria',
+  '接口模型已就绪，下一步：生成测试计划，明确本次测试的范围、策略与通过标准。':
+    'The API model is ready. Next: generate a test plan with clear scope, strategy and pass criteria.',
   生成测试计划与用例: 'Generate test plans and cases',
   'AI 生成测试计划、接口用例与 UI 用例': 'AI generates test plans, API cases and UI cases',
+  生成测试用例: 'Generate test cases',
+  'AI 生成或手工创建接口 / UI 用例': 'Generate API / UI cases with AI or create them manually',
+  '测试计划已就绪，下一步：生成接口测试用例，支持 AI 生成或手工创建。':
+    'The test plan is ready. Next: generate API test cases with AI or create them manually.',
+  '测试用例已就绪，下一步：将用例组织为测试套件并执行，即可获得执行结果。':
+    'Test cases are ready. Next: organize them into a suite and run it to get results.',
+  '测试正在执行或已排队，前往「测试报告」查看运行进度与结果。':
+    'Tests are queued or running. Go to Test reports to check progress and results.',
   创建套件并运行: 'Create a suite and run it',
   '接口 / 性能 / Web / 桌面 UI 统一执行':
     'Unified execution for API / performance / Web / desktop UI',
