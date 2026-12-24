@@ -28,6 +28,7 @@ import {
   DEFECT_TRANSITION_LABELS,
 } from '@/constants/defects';
 import { formatDateTime, useI18n } from '@/i18n';
+import { enumLabel, enumTagMeta } from '@/i18n/enums';
 import {
   type DefectDetail,
   type DefectItem,
@@ -42,12 +43,6 @@ import {
   membersApi,
   runsApi,
 } from '@/services/api';
-
-const RESULT_COLORS: Record<string, string> = {
-  passed: 'green',
-  failed: 'red',
-  error: 'orange',
-};
 
 const LINK_TYPE_LABELS: Record<string, string> = {
   case: '用例',
@@ -82,7 +77,13 @@ function failedAssertionMessages(
     (item) => (item as { passed?: boolean }).passed === false,
   ) as Array<{ message?: string; type?: string }>;
   return failed
-    .map((item) => item.message ?? t('{type} 断言失败', { type: item.type ?? 'assertion' }))
+    .map(
+      (item) =>
+        item.message ??
+        t('{type} 断言失败', {
+          type: enumLabel('assertionType', item.type ?? 'assertion', t),
+        }),
+    )
     .join('; ');
 }
 
@@ -98,17 +99,17 @@ function linkTargetSummary(
       method: String(target.method ?? ''),
       path: String(target.path ?? ''),
       version: String(target.version ?? '-'),
-      status: String(target.status ?? ''),
+      status: enumLabel('caseStatus', String(target.status ?? ''), t),
     });
   }
   if (link.targetType === 'run') {
     if (target.exists === false) return t('运行已删除（{id}）', { id: link.targetId });
-    return `${String(target.name ?? '')} · ${String(target.status ?? '')}`;
+    return `${String(target.name ?? '')} · ${enumLabel('runStatus', String(target.status ?? ''), t)}`;
   }
   if (link.targetType === 'result') {
     if (target.exists === false) return t('结果已删除（{id}）', { id: link.targetId });
     return t('{status} · 用例版本 v{version} · {time}', {
-      status: String(target.status ?? ''),
+      status: enumLabel('resultStatus', String(target.status ?? ''), t),
       version: String(target.caseVersion ?? '-'),
       time: formatDateTime(String(target.executedAt ?? '')),
     });
@@ -773,7 +774,7 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
                       {detail.regressionRun
                         ? t(' · 运行：{name}（{status}）', {
                             name: detail.regressionRun.name,
-                            status: detail.regressionRun.status,
+                            status: enumLabel('runStatus', detail.regressionRun.status, t),
                           })
                         : ''}
                     </>
@@ -819,7 +820,7 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
                 {detail.regressionRun
                   ? t('{name}（{status}）', {
                       name: detail.regressionRun.name,
-                      status: detail.regressionRun.status,
+                      status: enumLabel('runStatus', detail.regressionRun.status, t),
                     })
                   : '-'}
               </Descriptions.Item>
@@ -876,7 +877,12 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
                     dataSource={evidenceAssertions}
                     style={{ marginBottom: 8 }}
                     columns={[
-                      { title: t('断言'), dataIndex: 'type', width: 120 },
+                      {
+                        title: t('断言'),
+                        dataIndex: 'type',
+                        width: 120,
+                        render: (value: string) => enumLabel('assertionType', value ?? '', t),
+                      },
                       {
                         title: t('结果'),
                         dataIndex: 'passed',
@@ -969,7 +975,8 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
                             {record.path}
                           </div>
                           <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
-                            {record.name} · {record.scenario}
+                            {record.name} ·{' '}
+                            {record.scenario ? enumLabel('scenario', record.scenario, t) : '-'}
                           </div>
                         </div>
                       ) : (
@@ -1009,9 +1016,10 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
                     render: (_, record) =>
                       record.latestResult ? (
                         <div>
-                          <Tag color={RESULT_COLORS[record.latestResult.status] ?? 'default'}>
-                            {record.latestResult.status}
-                          </Tag>
+                          {(() => {
+                            const meta = enumTagMeta('resultStatus', record.latestResult.status, t);
+                            return <Tag color={meta.color}>{meta.label}</Tag>;
+                          })()}
                           <span style={{ fontSize: 12 }}>
                             v{record.latestResult.caseVersion} ·{' '}
                             {record.latestResult.runName ?? '-'} ·{' '}
@@ -1108,11 +1116,15 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
                       linkType === 'case'
                         ? (casesQuery.data ?? []).map((item) => ({
                             value: item.id,
-                            label: `${item.method} ${item.path} · ${item.name} [${item.scenario}] v${item.version}`,
+                            label: `${item.method} ${item.path} · ${item.name} [${enumLabel(
+                              'scenario',
+                              item.scenario,
+                              t,
+                            )}] v${item.version}`,
                           }))
                         : (runsQuery.data?.items ?? []).map((item) => ({
                             value: item.id,
-                            label: `${item.name} · ${item.status} · ${formatDateTime(item.createdAt)}`,
+                            label: `${item.name} · ${enumLabel('runStatus', item.status, t)} · ${formatDateTime(item.createdAt)}`,
                           }))
                     }
                   />
@@ -1138,7 +1150,7 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
                   <Space wrap size={4} style={{ marginTop: 4 }}>
                     {detail.relatedRuns.map((run) => (
                       <Tag key={run.id} color={run.isRegression ? 'purple' : 'blue'}>
-                        {run.name} · {run.status}
+                        {run.name} · {enumLabel('runStatus', run.status, t)}
                         {run.isRegression ? ` · ${t('回归')}` : ''}
                       </Tag>
                     ))}

@@ -186,7 +186,11 @@ export const enProjectAssets: Record<string, string> = {
   最低覆盖率: 'Minimum coverage',
   高风险最大失败数: 'Max high-risk failures',
   测试策略: 'Test strategy',
-  '覆盖场景（逗号分隔）': 'Covered scenarios (comma separated)',
+  覆盖场景类型: 'Covered scenario types',
+  '选择测试计划需要覆盖的场景类型（测试维度），用于生成用例、去重与筛选；不是业务流程或自由描述。':
+    'Select the scenario types (test dimensions) this plan should cover; used for case generation, deduplication and filtering. This is not a business flow or free-form description.',
+  请选择要覆盖的场景类型: 'Select scenario types to cover',
+  场景类型: 'Scenario type',
   '策略说明（每行一条）': 'Strategy notes (one per line)',
   '可选：补充测试策略注意事项': 'Optional: additional notes about the test strategy',
   '覆盖接口（每行一个，METHOD /path）': 'Covered endpoints (one per line, METHOD /path)',

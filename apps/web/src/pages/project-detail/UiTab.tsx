@@ -27,6 +27,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { GenerationLanguageSelect } from '@/components/GenerationLanguageSelect';
 import { formatDateTime, useI18n } from '@/i18n';
+import { enumLabel } from '@/i18n/enums';
 import {
   environmentsApi,
   type RunReport,
@@ -109,13 +110,6 @@ const PLATFORM_META: Record<string, { label: string; color: string }> = {
   windows: { label: 'Windows', color: 'purple' },
 };
 
-const SCENARIO_LABELS: Record<string, string> = {
-  login: '登录流程',
-  crud: '核心 CRUD',
-  critical_path: '关键路径',
-  smoke: '冒烟',
-};
-
 function formatPercent(value?: number): string {
   return `${((Number(value) || 0) * 100).toFixed(2)}%`;
 }
@@ -157,8 +151,8 @@ function stepActionLabel(action: string): string {
   return STEP_ACTION_LABELS[action] ?? action;
 }
 
-function scenarioLabel(scenario: string): string {
-  return SCENARIO_LABELS[scenario] ?? scenario;
+function scenarioLabel(scenario: string, t: Translate): string {
+  return enumLabel('scenario', scenario, t);
 }
 
 async function openResultArtifact(projectId: string, resultId: string, name: string) {
@@ -1109,7 +1103,7 @@ function CasesPane({
                       {t(PLATFORM_META[record.platform]?.label ?? record.platform)}
                     </Tag>
                   )}
-                  <Tag>{t(scenarioLabel(record.scenario))}</Tag>
+                  <Tag>{scenarioLabel(record.scenario, t)}</Tag>
                   <Tag>v{record.version}</Tag>
                   <Tag>{t('{count} 步', { count: record.steps?.length ?? 0 })}</Tag>
                   <Tag color={HEALTH_META[record.uiHealthStatus]?.color}>

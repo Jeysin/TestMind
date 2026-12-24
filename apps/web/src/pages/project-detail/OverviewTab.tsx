@@ -33,6 +33,7 @@ import { detectRepoMode, GitRepoFields, type RepoAddressMode } from '@/component
 import { ProjectOnboardingGuide } from '@/components/OnboardingGuide';
 import { ProjectSyncTag } from '@/components/ProjectSyncTag';
 import { formatDateTime, LOCALE_LABELS, SUPPORTED_LOCALES, useI18n } from '@/i18n';
+import { enumLabel } from '@/i18n/enums';
 import {
   type GenerationTask,
   generationApi,
@@ -762,7 +763,10 @@ export function OverviewTab({
                   }
                   const result = record.result ?? {};
                   if (record.type === 'test_plan' && result.planId) {
-                    return t('计划已生成（{riskLevel}）', { riskLevel: result.riskLevel });
+                    const riskLevel = result.riskLevel ? String(result.riskLevel) : '';
+                    return t('计划已生成（{riskLevel}）', {
+                      riskLevel: riskLevel ? enumLabel('riskLevel', riskLevel, t) : '-',
+                    });
                   }
                   if (record.type === 'api_cases' && record.status === 'succeeded') {
                     return t('生成 {generated} / 采纳候选 {saved} / 拒绝 {rejected}', {

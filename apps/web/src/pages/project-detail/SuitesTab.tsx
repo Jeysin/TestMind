@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input, Modal, message, Popconfirm, Select, Space, Table, Tag } from 'antd';
 import { useState } from 'react';
 import { useI18n } from '@/i18n';
+import { enumLabel, enumOptions, enumTagMeta } from '@/i18n/enums';
 import {
   dataSetsApi,
   environmentsApi,
@@ -11,12 +12,6 @@ import {
 } from '@/services/api';
 import { AiGenerateButton } from './AiGenerateButton';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
-
-const SUITE_TYPE_LABELS: Record<string, string> = {
-  smoke: '冒烟',
-  regression: '回归',
-  custom: '自定义',
-};
 
 interface SuiteFormValues {
   name: string;
@@ -187,13 +182,10 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
             title: t('类型'),
             dataIndex: 'type',
             width: 100,
-            render: (value: string) => (
-              <Tag
-                color={value === 'smoke' ? 'green' : value === 'regression' ? 'blue' : 'default'}
-              >
-                {t(SUITE_TYPE_LABELS[value] ?? value)}
-              </Tag>
-            ),
+            render: (value: string) => {
+              const meta = enumTagMeta('suiteType', value, t);
+              return <Tag color={meta.color}>{meta.label}</Tag>;
+            },
           },
           { title: t('描述'), dataIndex: 'description', ellipsis: true },
           {
@@ -209,12 +201,7 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
                 .filter(Boolean)
                 .slice(0, 3)
                 .map((item) => {
-                  const typeLabel =
-                    item?.type === 'ui_web'
-                      ? 'Web UI'
-                      : item?.type === 'ui_desktop'
-                        ? t('桌面 UI')
-                        : t('接口');
+                  const typeLabel = enumLabel('caseType', item?.type ?? '', t);
                   return `[${typeLabel}] ${item?.name ?? `${item?.method} ${item?.path}`}`;
                 });
               if (names.length === 0)
@@ -292,14 +279,7 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
             <Input.TextArea rows={2} />
           </Form.Item>
           <Form.Item label={t('类型')} name="type" rules={[{ required: true }]}>
-            <Select
-              style={{ width: 180 }}
-              options={[
-                { value: 'smoke', label: t('冒烟') },
-                { value: 'regression', label: t('回归') },
-                { value: 'custom', label: t('自定义') },
-              ]}
-            />
+            <Select style={{ width: 180 }} options={enumOptions('suiteType', t)} />
           </Form.Item>
           <Form.Item label={t('包含用例')} name="caseIds">
             <Select
@@ -312,12 +292,8 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
               options={cases.map((item) => ({
                 value: item.id,
                 label: `${
-                  item.type === 'ui_web'
-                    ? 'Web UI'
-                    : item.type === 'ui_desktop'
-                      ? t('桌面 UI')
-                      : item.method
-                } · ${item.name} [${item.scenario}] v${item.version}`,
+                  item.type === 'api' ? item.method : enumLabel('caseType', item.type, t)
+                } · ${item.name} [${enumLabel('scenario', item.scenario, t)}] v${item.version}`,
               }))}
             />
           </Form.Item>

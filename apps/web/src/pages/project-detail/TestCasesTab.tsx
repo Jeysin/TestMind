@@ -20,6 +20,15 @@ import {
 import { useEffect, useState } from 'react';
 import { formatDateTime, useI18n } from '@/i18n';
 import {
+  CASE_SCENARIO_VALUES,
+  CASE_TYPE_VALUES,
+  type EnumOption,
+  enumColor,
+  enumLabel,
+  enumOptions,
+  enumTagMeta,
+} from '@/i18n/enums';
+import {
   assetsApi,
   type CaseDiffEntry,
   type CaseRecentResult,
@@ -38,62 +47,6 @@ import {
 import { AiGenerateButton } from './AiGenerateButton';
 import { CaseEditorModal, type UiPlatformView } from './UiCaseEditorModal';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
-
-const SCENARIO_COLORS: Record<string, string> = {
-  positive: 'green',
-  negative: 'orange',
-  boundary: 'blue',
-  auth: 'purple',
-  exception: 'red',
-  idempotency: 'cyan',
-  not_found: 'default',
-  login: 'geekblue',
-  crud: 'cyan',
-  critical_path: 'blue',
-  smoke: 'green',
-};
-
-const RUN_STATUS_COLORS: Record<string, string> = {
-  passed: 'green',
-  failed: 'red',
-  error: 'orange',
-};
-
-const RUN_STATUS_LABELS: Record<string, string> = {
-  passed: '通过',
-  failed: '失败',
-  error: '错误',
-};
-
-const CASE_TYPE_META: Record<string, { label: string; color: string }> = {
-  api: { label: '接口', color: 'blue' },
-  ui_web: { label: 'Web UI', color: 'cyan' },
-  ui_desktop: { label: '桌面 UI', color: 'purple' },
-};
-
-const TYPE_FILTER_OPTIONS = [
-  { value: 'all', label: '全部' },
-  { value: 'api', label: '接口' },
-  { value: 'ui_web', label: 'Web UI' },
-  { value: 'ui_desktop', label: '桌面 UI' },
-];
-
-const UI_SCENARIO_LABELS: Record<string, string> = {
-  login: '登录流程',
-  crud: '核心 CRUD',
-  critical_path: '关键路径',
-  smoke: '冒烟',
-};
-
-const SCENARIO_OPTIONS = [
-  ...['positive', 'negative', 'boundary', 'auth', 'exception', 'idempotency', 'not_found'].map(
-    (value) => ({ value, label: value }),
-  ),
-  { value: 'login', label: 'login（登录流程）' },
-  { value: 'crud', label: 'crud（核心 CRUD）' },
-  { value: 'critical_path', label: 'critical_path（关键路径）' },
-  { value: 'smoke', label: 'smoke（冒烟）' },
-];
 
 const PLATFORM_LABELS: Record<string, string> = {
   web: 'Web',
@@ -139,9 +92,16 @@ function isUiCase(testCase: Pick<TestCase, 'type'>): boolean {
   return testCase.type === 'ui_web' || testCase.type === 'ui_desktop';
 }
 
-function scenarioLabel(value: string, t: Translate): string {
-  const label = UI_SCENARIO_LABELS[value];
-  return label ? t(label) : value;
+function scenarioOptionRender(option: { data: unknown }) {
+  const data = option.data as EnumOption;
+  return (
+    <div>
+      <div>{data.label}</div>
+      {data.description && (
+        <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>{data.description}</div>
+      )}
+    </div>
+  );
 }
 
 function formatValue(value: unknown): string {
@@ -619,8 +579,17 @@ export function TestCasesTab({
   const suites = suitesQuery.data?.items ?? [];
   const recentResults = resultsQuery.data?.recentResults ?? [];
 
-  const planStatusLabel = (status: string): string =>
-    status === 'approved' ? t('已确认') : status === 'archived' ? t('已归档') : t('草稿');
+  const planStatusLabel = (status: string): string => enumLabel('planStatus', status, t);
+  const caseTypeOptions = enumOptions('caseType', t, { values: CASE_TYPE_VALUES });
+  const caseStatusOptions = enumOptions('caseStatus', t);
+  const scenarioFilterOptions = enumOptions('scenario', t, {
+    values: CASE_SCENARIO_VALUES,
+    includeUnknown: [scenarioFilter, ...cases.map((item) => item.scenario)],
+  });
+  const caseScenarioOptions = enumOptions('scenario', t, {
+    values: CASE_SCENARIO_VALUES,
+    includeUnknown: editing ? [editing.scenario] : [],
+  });
 
   return (
     <div>
@@ -638,7 +607,10 @@ export function TestCasesTab({
             setTypeFilter(next === 'all' ? undefined : next);
             setScenarioFilter(undefined);
           }}
-          options={TYPE_FILTER_OPTIONS.map((item) => ({ ...item, label: t(item.label) }))}
+          options={[
+            { value: 'all', label: t('全部') },
+            ...caseTypeOptions.map((item) => ({ value: item.value, label: item.label })),
+          ]}
         />
         <Select
           allowClear
@@ -646,20 +618,17 @@ export function TestCasesTab({
           style={{ width: 130 }}
           value={statusFilter}
           onChange={setStatusFilter}
-          options={[
-            { value: 'draft', label: t('草稿') },
-            { value: 'approved', label: t('已采纳') },
-            { value: 'rejected', label: t('已拒绝') },
-            { value: 'archived', label: t('已归档') },
-          ]}
+          options={caseStatusOptions.map((item) => ({ value: item.value, label: item.label }))}
         />
         <Select
           allowClear
-          placeholder={t('场景')}
+          showSearch
+          optionFilterProp="label"
+          placeholder={t('场景类型')}
           style={{ width: 170 }}
           value={scenarioFilter}
           onChange={setScenarioFilter}
-          options={SCENARIO_OPTIONS.map((item) => ({ ...item, label: t(item.label) }))}
+          options={scenarioFilterOptions}
         />
         <Input
           allowClear
@@ -733,10 +702,10 @@ export function TestCasesTab({
             dataIndex: 'type',
             width: 100,
             render: (value: string, record) => {
-              const meta = CASE_TYPE_META[value] ?? { label: value, color: 'default' };
+              const meta = enumTagMeta('caseType', value, t);
               return (
                 <div>
-                  <Tag color={meta.color}>{t(meta.label)}</Tag>
+                  <Tag color={meta.color}>{meta.label}</Tag>
                   {isUiCase(record) && record.platform && (
                     <div style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
                       {PLATFORM_LABELS[record.platform] ?? record.platform}
@@ -750,34 +719,17 @@ export function TestCasesTab({
             title: t('状态'),
             dataIndex: 'status',
             width: 90,
-            render: (value: string) => (
-              <Tag
-                color={
-                  value === 'approved'
-                    ? 'green'
-                    : value === 'rejected'
-                      ? 'red'
-                      : value === 'archived'
-                        ? 'default'
-                        : 'blue'
-                }
-              >
-                {value === 'approved'
-                  ? t('已采纳')
-                  : value === 'rejected'
-                    ? t('已拒绝')
-                    : value === 'archived'
-                      ? t('已归档')
-                      : t('草稿')}
-              </Tag>
-            ),
+            render: (value: string) => {
+              const meta = enumTagMeta('caseStatus', value, t);
+              return <Tag color={meta.color}>{meta.label}</Tag>;
+            },
           },
           {
-            title: t('场景'),
+            title: t('场景类型'),
             dataIndex: 'scenario',
-            width: 110,
+            width: 120,
             render: (value: string) => (
-              <Tag color={SCENARIO_COLORS[value] ?? 'default'}>{scenarioLabel(value, t)}</Tag>
+              <Tag color={enumColor('scenario', value)}>{enumLabel('scenario', value, t)}</Tag>
             ),
           },
           {
@@ -863,9 +815,10 @@ export function TestCasesTab({
               <div style={{ fontSize: 12, lineHeight: '20px' }}>
                 <div>
                   {record.lastRunStatus ? (
-                    <Tag color={RUN_STATUS_COLORS[record.lastRunStatus] ?? 'default'}>
-                      {t(RUN_STATUS_LABELS[record.lastRunStatus] ?? record.lastRunStatus)}
-                    </Tag>
+                    (() => {
+                      const meta = enumTagMeta('resultStatus', record.lastRunStatus, t);
+                      return <Tag color={meta.color}>{meta.label}</Tag>;
+                    })()
                   ) : (
                     <Tag>{t('未运行')}</Tag>
                   )}
@@ -1017,18 +970,14 @@ export function TestCasesTab({
             >
               <Input style={{ width: 300 }} />
             </Form.Item>
-            <Form.Item label={t('场景')} name="scenario" rules={[{ required: true }]}>
+            <Form.Item label={t('场景类型')} name="scenario" rules={[{ required: true }]}>
               <Select
-                style={{ width: 150 }}
-                options={[
-                  'positive',
-                  'negative',
-                  'boundary',
-                  'auth',
-                  'exception',
-                  'idempotency',
-                  'not_found',
-                ].map((value) => ({ value, label: value }))}
+                style={{ width: 180 }}
+                showSearch
+                optionFilterProp="label"
+                popupMatchSelectWidth={300}
+                options={caseScenarioOptions}
+                optionRender={scenarioOptionRender}
               />
             </Form.Item>
           </Space>
@@ -1200,13 +1149,10 @@ export function TestCasesTab({
                   title: t('变更'),
                   dataIndex: 'kind',
                   width: 90,
-                  render: (value: string) => (
-                    <Tag
-                      color={value === 'added' ? 'green' : value === 'removed' ? 'red' : 'orange'}
-                    >
-                      {value}
-                    </Tag>
-                  ),
+                  render: (value: string) => {
+                    const meta = enumTagMeta('diffKind', value, t);
+                    return <Tag color={meta.color}>{meta.label}</Tag>;
+                  },
                 },
                 {
                   title: t('变更前'),
@@ -1236,9 +1182,10 @@ export function TestCasesTab({
                   title: t('状态'),
                   dataIndex: 'status',
                   width: 90,
-                  render: (value: string) => (
-                    <Tag color={RUN_STATUS_COLORS[value] ?? 'default'}>{value}</Tag>
-                  ),
+                  render: (value: string) => {
+                    const meta = enumTagMeta('resultStatus', value, t);
+                    return <Tag color={meta.color}>{meta.label}</Tag>;
+                  },
                 },
                 { title: t('运行'), dataIndex: 'runName', ellipsis: true },
                 {
@@ -1280,8 +1227,8 @@ export function TestCasesTab({
       >
         {resultsCase && isUiCase(resultsCase) && (
           <Space wrap style={{ marginBottom: 12 }}>
-            <Tag color={CASE_TYPE_META[resultsCase.type]?.color}>
-              {t(CASE_TYPE_META[resultsCase.type]?.label ?? resultsCase.type)}
+            <Tag color={enumColor('caseType', resultsCase.type)}>
+              {enumLabel('caseType', resultsCase.type, t)}
             </Tag>
             {resultsCase.platform && (
               <Tag>{PLATFORM_LABELS[resultsCase.platform] ?? resultsCase.platform}</Tag>
@@ -1326,12 +1273,15 @@ export function TestCasesTab({
               title: t('状态'),
               dataIndex: 'status',
               width: 100,
-              render: (value: string, record: CaseRecentResult) => (
-                <Space size={4}>
-                  <Tag color={RUN_STATUS_COLORS[value] ?? 'default'}>{value}</Tag>
-                  {record.healed && <Tag color="cyan">{t('自愈')}</Tag>}
-                </Space>
-              ),
+              render: (value: string, record: CaseRecentResult) => {
+                const meta = enumTagMeta('resultStatus', value, t);
+                return (
+                  <Space size={4}>
+                    <Tag color={meta.color}>{meta.label}</Tag>
+                    {record.healed && <Tag color="cyan">{t('自愈')}</Tag>}
+                  </Space>
+                );
+              },
             },
             { title: t('运行'), dataIndex: 'runName', ellipsis: true },
             {

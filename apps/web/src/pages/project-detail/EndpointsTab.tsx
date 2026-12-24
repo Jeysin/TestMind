@@ -21,6 +21,7 @@ import {
 } from 'antd';
 import { useMemo, useState } from 'react';
 import { useI18n } from '@/i18n';
+import { enumOptions, enumTagMeta } from '@/i18n/enums';
 import {
   type EndpointAnalysisMeta,
   type EndpointGap,
@@ -33,7 +34,6 @@ import { AiGenerateButton } from './AiGenerateButton';
 import { SystemModelActions } from './SystemModelActions';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
-const RISK_COLORS: Record<string, string> = { high: 'red', medium: 'orange', low: 'green' };
 const METHOD_COLORS: Record<string, string> = {
   GET: 'blue',
   POST: 'green',
@@ -771,7 +771,10 @@ export function EndpointsTab({
               title: t('风险'),
               dataIndex: 'riskLevel',
               width: 90,
-              render: (value: string) => <Tag color={RISK_COLORS[value]}>{value}</Tag>,
+              render: (value: string) => {
+                const meta = enumTagMeta('riskLevel', value, t);
+                return <Tag color={meta.color}>{meta.label}</Tag>;
+              },
             },
             {
               title: t('操作'),
@@ -823,7 +826,10 @@ export function EndpointsTab({
                 <Tag color={METHOD_COLORS[detail.method] ?? 'blue'}>{detail.method}</Tag>
               </Descriptions.Item>
               <Descriptions.Item label={t('风险')}>
-                <Tag color={RISK_COLORS[detail.riskLevel]}>{detail.riskLevel}</Tag>
+                {(() => {
+                  const meta = enumTagMeta('riskLevel', detail.riskLevel, t);
+                  return <Tag color={meta.color}>{meta.label}</Tag>;
+                })()}
               </Descriptions.Item>
               <Descriptions.Item label={t('路径')} span={2}>
                 {detail.path}
@@ -1096,14 +1102,7 @@ export function EndpointsTab({
               <Switch />
             </Form.Item>
             <Form.Item label={t('风险等级')} name="riskLevel" rules={[{ required: true }]}>
-              <Select
-                style={{ width: 130 }}
-                options={[
-                  { value: 'high', label: 'high' },
-                  { value: 'medium', label: 'medium' },
-                  { value: 'low', label: 'low' },
-                ]}
-              />
+              <Select style={{ width: 130 }} options={enumOptions('riskLevel', t)} />
             </Form.Item>
           </Space>
         </Form>

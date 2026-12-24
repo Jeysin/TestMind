@@ -22,6 +22,7 @@ import {
   DEFECT_STATUS_META,
 } from '@/constants/defects';
 import { formatDateTime, useI18n } from '@/i18n';
+import { enumLabel, enumOptions, enumTagMeta } from '@/i18n/enums';
 import {
   type AssertionResultView,
   type DefectPriority,
@@ -35,20 +36,6 @@ import {
   type TestRun,
 } from '@/services/api';
 import { copyToClipboard } from '@/utils/clipboard';
-
-const RUN_STATUS_META: Record<string, { label: string; color: string }> = {
-  queued: { label: '排队中', color: 'blue' },
-  running: { label: '运行中', color: 'processing' },
-  succeeded: { label: '成功', color: 'green' },
-  failed: { label: '失败', color: 'red' },
-  cancelled: { label: '已取消', color: 'default' },
-};
-
-const RESULT_STATUS_COLORS: Record<string, string> = {
-  passed: 'green',
-  failed: 'red',
-  error: 'orange',
-};
 
 function formatValue(value: unknown): string {
   if (value === undefined) return '-';
@@ -97,7 +84,12 @@ function ResultDetail({
         dataSource={result.assertions ?? []}
         style={{ marginBottom: 12 }}
         columns={[
-          { title: t('断言类型'), dataIndex: 'type', width: 130 },
+          {
+            title: t('断言类型'),
+            dataIndex: 'type',
+            width: 130,
+            render: (value: string) => enumLabel('assertionType', value, t),
+          },
           {
             title: t('结果'),
             dataIndex: 'passed',
@@ -313,9 +305,9 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
           style={{ width: 140 }}
           value={statusFilter}
           onChange={setStatusFilter}
-          options={Object.entries(RUN_STATUS_META).map(([value, meta]) => ({
-            value,
-            label: t(meta.label),
+          options={enumOptions('runStatus', t).map((item) => ({
+            value: item.value,
+            label: item.label,
           }))}
         />
         <Button onClick={() => refresh()}>{t('刷新')}</Button>
@@ -342,8 +334,8 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
             dataIndex: 'status',
             width: 150,
             render: (value: string) => {
-              const meta = RUN_STATUS_META[value] ?? { label: value, color: 'default' };
-              return <Tag color={meta.color}>{t(meta.label)}</Tag>;
+              const meta = enumTagMeta('runStatus', value, t);
+              return <Tag color={meta.color}>{meta.label}</Tag>;
             },
           },
           {
@@ -477,12 +469,10 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
           <div>
             <Descriptions size="small" column={3} bordered style={{ marginBottom: 12 }}>
               <Descriptions.Item label={t('状态')}>
-                <Tag color={(RUN_STATUS_META[report.summary.status] ?? { color: 'default' }).color}>
-                  {t(
-                    (RUN_STATUS_META[report.summary.status] ?? { label: report.summary.status })
-                      .label,
-                  )}
-                </Tag>
+                {(() => {
+                  const meta = enumTagMeta('runStatus', report.summary.status, t);
+                  return <Tag color={meta.color}>{meta.label}</Tag>;
+                })()}
               </Descriptions.Item>
               <Descriptions.Item label={t('通过率')}>
                 {Math.round((report.summary.passRate ?? 0) * 100)}%
@@ -525,7 +515,9 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
               <Descriptions.Item label={t('结束时间')}>
                 {formatDateTime(report.run.finishedAt)}
               </Descriptions.Item>
-              <Descriptions.Item label={t('触发方式')}>{report.run.trigger}</Descriptions.Item>
+              <Descriptions.Item label={t('触发方式')}>
+                {enumLabel('runTrigger', report.run.trigger, t)}
+              </Descriptions.Item>
             </Descriptions>
 
             {report.summary.planEvaluation && (
@@ -654,9 +646,10 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                   title: t('结果'),
                   dataIndex: 'status',
                   width: 80,
-                  render: (value: string) => (
-                    <Tag color={RESULT_STATUS_COLORS[value] ?? 'default'}>{value}</Tag>
-                  ),
+                  render: (value: string) => {
+                    const meta = enumTagMeta('resultStatus', value, t);
+                    return <Tag color={meta.color}>{meta.label}</Tag>;
+                  },
                 },
                 {
                   title: t('用例'),
@@ -667,7 +660,7 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                         {record.path}
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
-                        {record.caseName} · {record.scenario} · v{record.caseVersion}
+                        {`${record.caseName} · ${enumLabel('scenario', record.scenario, t)} · v${record.caseVersion}`}
                       </div>
                     </div>
                   ),
@@ -698,7 +691,10 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                             key={`${item.type}-${String(item.message ?? '')}-${String(item.expected ?? '')}`}
                             style={{ color: '#cf1322', fontSize: 12 }}
                           >
-                            {item.message ?? t('{type} 断言失败', { type: item.type })}
+                            {item.message ??
+                              t('{type} 断言失败', {
+                                type: enumLabel('assertionType', item.type, t),
+                              })}
                             {item.expected !== undefined || item.actual !== undefined
                               ? t('（预期 {expected} / 实际 {actual}）', {
                                   expected: formatValue(item.expected),
@@ -771,7 +767,13 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
               defectSource.error
                 ? defectSource.error
                 : (defectSource.failedAssertions ?? [])
-                    .map((item) => item.message ?? t('{type} 断言失败', { type: item.type }))
+                    .map(
+                      (item) =>
+                        item.message ??
+                        t('{type} 断言失败', {
+                          type: enumLabel('assertionType', item.type, t),
+                        }),
+                    )
                     .join('; ') || t('执行失败')
             }
           />

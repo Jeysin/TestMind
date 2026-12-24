@@ -21,6 +21,7 @@ import {
   DEFECT_STATUS_META,
 } from '@/constants/defects';
 import { formatDateTime, t as translateText, useI18n } from '@/i18n';
+import { enumColor, enumLabel } from '@/i18n/enums';
 import { type GlobalListParams, globalApi, type Paginated } from '@/services/api';
 import styles from './resources.module.css';
 
@@ -163,6 +164,28 @@ function metaTag(meta: Record<string, { label: string; color: string }>, value: 
   const key = String(value ?? '');
   const item = meta[key] ?? { label: key || '-', color: 'default' };
   return <Tag color={item.color}>{translateText(item.label)}</Tag>;
+}
+
+function scenarioTagsCell(value: unknown) {
+  if (!Array.isArray(value) || value.length === 0) return '-';
+  return (
+    <span className={styles.tagList}>
+      {value.map((scenario) => {
+        const key = String(scenario);
+        return (
+          <Tag key={key} color={enumColor('scenario', key)}>
+            {enumLabel('scenario', key, translateText)}
+          </Tag>
+        );
+      })}
+    </span>
+  );
+}
+
+function scenarioCell(value: unknown) {
+  const key = value === undefined || value === null ? '' : String(value);
+  if (!key) return '-';
+  return <Tag color={enumColor('scenario', key)}>{enumLabel('scenario', key, translateText)}</Tag>;
 }
 
 function tagsCell(value: unknown) {
@@ -378,6 +401,13 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
         render: (value: unknown) => metaTag(RISK_META, value),
       },
       {
+        title: '覆盖场景类型',
+        key: 'scenarios',
+        width: 200,
+        render: (_value: unknown, record: Row) =>
+          scenarioTagsCell((record.strategy as { scenarios?: unknown } | undefined)?.scenarios),
+      },
+      {
         title: '摘要',
         dataIndex: 'summary',
         width: 340,
@@ -420,10 +450,10 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
         render: (value: unknown) => metaTag(CASE_TYPE_META, value),
       },
       {
-        title: '场景',
+        title: '场景类型',
         dataIndex: 'scenario',
         width: 120,
-        render: (value: unknown) => <Tag>{text(value)}</Tag>,
+        render: (value: unknown) => scenarioCell(value),
       },
       {
         title: '接口',

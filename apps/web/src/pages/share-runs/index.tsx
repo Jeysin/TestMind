@@ -4,6 +4,7 @@ import { Alert, Button, Card, Descriptions, Result, Space, Spin, Table, Tag } fr
 import { BrandMark } from '@/components/BrandLogo';
 import { DEFECT_SEVERITY_META, DEFECT_STATUS_META } from '@/constants/defects';
 import { formatDateTime, useI18n } from '@/i18n';
+import { enumLabel, enumTagMeta } from '@/i18n/enums';
 import type {
   AssertionResultView,
   DefectReportItem,
@@ -14,20 +15,6 @@ import type {
 } from '@/services/api';
 import { apiRequest } from '@/services/http';
 import styles from './share.module.css';
-
-const STATUS_META: Record<string, { label: string; color: string }> = {
-  queued: { label: '排队中', color: 'blue' },
-  running: { label: '运行中', color: 'processing' },
-  succeeded: { label: '成功', color: 'green' },
-  failed: { label: '失败', color: 'red' },
-  cancelled: { label: '已取消', color: 'default' },
-};
-
-const RESULT_COLORS: Record<string, string> = {
-  passed: 'green',
-  failed: 'red',
-  error: 'orange',
-};
 
 function formatValue(value: unknown): string {
   if (value === undefined) return '-';
@@ -51,7 +38,12 @@ function ShareResultDetail({ result }: { result: RunResult }) {
         dataSource={result.assertions ?? []}
         style={{ marginBottom: 12 }}
         columns={[
-          { title: t('断言'), dataIndex: 'type', width: 120 },
+          {
+            title: t('断言'),
+            dataIndex: 'type',
+            width: 120,
+            render: (value: string) => enumLabel('assertionType', value, t),
+          },
           {
             title: t('结果'),
             dataIndex: 'passed',
@@ -138,10 +130,7 @@ export default function ShareRunPage() {
   }
 
   const report = reportQuery.data;
-  const statusMeta = STATUS_META[report.summary.status] ?? {
-    label: report.summary.status,
-    color: 'default',
-  };
+  const statusMeta = enumTagMeta('runStatus', report.summary.status, t);
 
   return (
     <div className={styles.page}>
@@ -162,7 +151,7 @@ export default function ShareRunPage() {
           </p>
         </div>
         <div className={styles.actions}>
-          <Tag color={statusMeta.color}>{t(statusMeta.label)}</Tag>
+          <Tag color={statusMeta.color}>{statusMeta.label}</Tag>
           <span className={styles.passRate}>
             {Math.round((report.summary.passRate ?? 0) * 100)}%<small>{t('通过率')}</small>
           </span>
@@ -173,7 +162,7 @@ export default function ShareRunPage() {
       <Card>
         <Descriptions size="small" column={3}>
           <Descriptions.Item label={t('状态')}>
-            <Tag color={statusMeta.color}>{t(statusMeta.label)}</Tag>
+            <Tag color={statusMeta.color}>{statusMeta.label}</Tag>
           </Descriptions.Item>
           <Descriptions.Item label={t('通过率')}>
             {Math.round((report.summary.passRate ?? 0) * 100)}%
@@ -273,9 +262,10 @@ export default function ShareRunPage() {
               title: t('结果'),
               dataIndex: 'status',
               width: 80,
-              render: (value: string) => (
-                <Tag color={RESULT_COLORS[value] ?? 'default'}>{value}</Tag>
-              ),
+              render: (value: string) => {
+                const meta = enumTagMeta('resultStatus', value, t);
+                return <Tag color={meta.color}>{meta.label}</Tag>;
+              },
             },
             {
               title: t('用例'),
@@ -286,7 +276,7 @@ export default function ShareRunPage() {
                     {record.path}
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
-                    {record.caseName} · {record.scenario} · v{record.caseVersion}
+                    {`${record.caseName} · ${enumLabel('scenario', record.scenario, t)} · v${record.caseVersion}`}
                   </div>
                 </div>
               ),
@@ -307,7 +297,13 @@ export default function ShareRunPage() {
                 return (
                   <span style={{ color: 'var(--tm-danger)', fontSize: 12 }}>
                     {record.failedAssertions
-                      .map((item) => item.message ?? t('{type} 断言失败', { type: item.type }))
+                      .map(
+                        (item) =>
+                          item.message ??
+                          t('{type} 断言失败', {
+                            type: enumLabel('assertionType', item.type, t),
+                          }),
+                      )
                       .join('; ')}
                   </span>
                 );

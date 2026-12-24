@@ -22,6 +22,7 @@ import {
 } from 'antd';
 import { useState } from 'react';
 import { formatDateTime, useI18n } from '@/i18n';
+import { enumLabel } from '@/i18n/enums';
 import {
   type ChangeEvent,
   type ChangeEventChange,
@@ -723,7 +724,7 @@ export function ChangesPanel({
                         <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
                           {record.caseName}
                           {record.caseVersion != null ? ` · v${record.caseVersion}` : ''}
-                          {record.scenario ? ` · ${record.scenario}` : ''}
+                          {record.scenario ? ` · ${enumLabel('scenario', record.scenario, t)}` : ''}
                         </div>
                       </div>
                     ),

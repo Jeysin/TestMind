@@ -16,11 +16,10 @@ import {
 } from 'antd';
 import { useState } from 'react';
 import { useI18n } from '@/i18n';
+import { enumOptions, enumTagMeta } from '@/i18n/enums';
 import { type SystemFlow, systemModelApi } from '@/services/api';
 import { AiGenerateButton } from './AiGenerateButton';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
-
-const RISK_COLORS: Record<string, string> = { high: 'red', medium: 'orange', low: 'green' };
 
 interface FlowFormValues {
   name: string;
@@ -235,7 +234,10 @@ export function FlowsTab({
               title: t('风险'),
               dataIndex: 'riskLevel',
               width: 90,
-              render: (value: string) => <Tag color={RISK_COLORS[value]}>{value}</Tag>,
+              render: (value: string) => {
+                const meta = enumTagMeta('riskLevel', value, t);
+                return <Tag color={meta.color}>{meta.label}</Tag>;
+              },
             },
             {
               title: t('操作'),
@@ -306,14 +308,7 @@ export function FlowsTab({
             />
           </Form.Item>
           <Form.Item label={t('风险等级')} name="riskLevel" rules={[{ required: true }]}>
-            <Select
-              style={{ width: 140 }}
-              options={[
-                { value: 'high', label: 'high' },
-                { value: 'medium', label: 'medium' },
-                { value: 'low', label: 'low' },
-              ]}
-            />
+            <Select style={{ width: 140 }} options={enumOptions('riskLevel', t)} />
           </Form.Item>
         </Form>
       </Modal>

@@ -22,6 +22,7 @@ import {
 } from 'antd';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { formatDateTime, useI18n } from '@/i18n';
+import { enumLabel } from '@/i18n/enums';
 import {
   type GenerationTask,
   type GlobalGenerationTask,
@@ -74,7 +75,10 @@ function taskResultSummary(record: GenerationTask, t: Translate): string {
   if (record.status === 'failed') return displayError(record.error, t);
   const result = record.result ?? {};
   if (record.type === 'test_plan' && result.planId) {
-    return t('计划已生成（{riskLevel}）', { riskLevel: result.riskLevel ?? '-' });
+    const riskLevel = result.riskLevel ? String(result.riskLevel) : '';
+    return t('计划已生成（{riskLevel}）', {
+      riskLevel: riskLevel ? enumLabel('riskLevel', riskLevel, t) : '-',
+    });
   }
   if (record.type === 'api_cases') {
     return t('生成 {generated} / 采纳候选 {saved} / 拒绝 {rejected}', {

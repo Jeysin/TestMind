@@ -25,6 +25,7 @@ import {
 import { useState } from 'react';
 import { GenerationLanguageSelect } from '@/components/GenerationLanguageSelect';
 import { formatDateTime, useI18n } from '@/i18n';
+import { enumLabel } from '@/i18n/enums';
 import {
   environmentsApi,
   type PerfBaseline,
@@ -656,7 +657,9 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
                       dataIndex: 'source',
                       width: 90,
                       render: (value: string) => (
-                        <Tag color={value === 'ai' ? 'geekblue' : 'default'}>{value}</Tag>
+                        <Tag color={value === 'ai' ? 'geekblue' : 'default'}>
+                          {enumLabel('perfSource', value, t)}
+                        </Tag>
                       ),
                     },
                     {

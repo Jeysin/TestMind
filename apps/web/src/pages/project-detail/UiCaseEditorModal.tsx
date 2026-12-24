@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Col, Form, Input, Modal, message, Row, Select } from 'antd';
 import { useEffect } from 'react';
 import { translate, useI18n } from '@/i18n';
+import { enumOptions, UI_SCENARIO_VALUES } from '@/i18n/enums';
 import { type UiCaseItem, type UiStepView, uiApi } from '@/services/api';
 
 export type UiPlatformView = 'web' | 'electron' | 'windows';
@@ -220,14 +221,14 @@ export function CaseEditorModal({
             </Form.Item>
           </Col>
           <Col span={4}>
-            <Form.Item name="scenario" label={t('场景')}>
+            <Form.Item name="scenario" label={t('场景类型')}>
               <Select
-                options={[
-                  { label: t('登录流程'), value: 'login' },
-                  { label: t('核心 CRUD'), value: 'crud' },
-                  { label: t('关键路径'), value: 'critical_path' },
-                  { label: t('冒烟'), value: 'smoke' },
-                ]}
+                showSearch
+                optionFilterProp="label"
+                options={enumOptions('scenario', t, {
+                  values: UI_SCENARIO_VALUES,
+                  includeUnknown: caseItem ? [caseItem.scenario] : [],
+                })}
               />
             </Form.Item>
           </Col>
