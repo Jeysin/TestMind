@@ -1095,6 +1095,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
               allowClear
               showSearch
               optionFilterProp="label"
+              style={{ width: '100%' }}
               placeholder={t('请选择要覆盖的场景类型')}
               options={createScenarioOptions}
               optionRender={scenarioOptionRender}
@@ -1446,6 +1447,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             allowClear
             showSearch
             optionFilterProp="label"
+            style={{ width: '100%' }}
             placeholder={t('请选择要覆盖的场景类型')}
             value={Array.isArray(fieldValue) ? fieldValue : []}
             onChange={(value) => setFieldValue(value)}
