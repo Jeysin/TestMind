@@ -101,6 +101,31 @@ function hasSchemaProperties(schema: Record<string, unknown> | undefined): boole
   );
 }
 
+export function reviseFixtureTestPlan(
+  currentPlan: TestPlanDraft,
+  prompt?: string,
+  locale?: OutputLocale | string | null,
+): TestPlanDraft {
+  const trimmed = prompt?.trim();
+  const notes = [...(currentPlan.strategy.notes ?? [])];
+  if (trimmed) {
+    notes.push(pickLocale(locale, `AI 修订意见：${trimmed}`, `AI revision request: ${trimmed}`));
+  }
+  return {
+    ...currentPlan,
+    scope: {
+      endpoints: [...currentPlan.scope.endpoints],
+      excluded: [...currentPlan.scope.excluded],
+    },
+    strategy: {
+      ...currentPlan.strategy,
+      scenarios: [...currentPlan.strategy.scenarios],
+      notes,
+    },
+    passCriteria: { ...currentPlan.passCriteria },
+  };
+}
+
 export function generateFixtureTestPlan(
   model: SystemModelLike,
   locale?: OutputLocale | string | null,

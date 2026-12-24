@@ -6,11 +6,13 @@ import {
   buildSystemContext,
   buildTestDataSetsMessages,
   buildTestPlanMessages,
+  buildTestPlanRevisionMessages,
   buildTestSuitesMessages,
   generateFixtureApiCases,
   generateFixtureTestPlan,
   type OutputLocale,
   PROMPT_VERSIONS,
+  reviseFixtureTestPlan,
   type SystemModelLike,
   type TestPlanDraft,
 } from '@testmind/ai';
@@ -57,6 +59,7 @@ import {
   summarizeChanges,
 } from './case-versions';
 import { filterEndpointsByPlanScope } from './plan-scope';
+import { stripPlanCriteriaText } from './plan-text';
 import { runCasesInSandbox } from './sandbox-runner';
 
 type TaskRow = typeof generationTasks.$inferSelect;
@@ -224,7 +227,7 @@ function normalizePlanDraft(
   const scope = (record.scope ?? {}) as Record<string, unknown>;
   const strategy = (record.strategy ?? {}) as Record<string, unknown>;
   const passCriteria = (record.passCriteria ?? {}) as Record<string, unknown>;
-  return {
+  return stripPlanCriteriaText({
     name: typeof record.name === 'string' && record.name ? record.name : fallbackName,
     scope: {
       endpoints: Array.isArray(scope.endpoints) ? scope.endpoints.map(String) : [],
@@ -251,7 +254,7 @@ function normalizePlanDraft(
         typeof passCriteria.maxHighRiskFailures === 'number' ? passCriteria.maxHighRiskFailures : 0,
     },
     summary: typeof record.summary === 'string' ? record.summary : '',
-  };
+  });
 }
 
 interface SuiteDraft {
@@ -647,15 +650,54 @@ export class GenerationService {
     const locale = await this.resolveTaskLocale(task);
     const modelLike = toSystemModelLike(modelDetail);
     const ai = await this.ai.createGateway(task.projectId, task.id);
-    await this.patchTask(task.id, { stage: 'generating_test_plan', progress: 25 });
+    const existingPlan = task.input.planId
+      ? await this.getPlan(task.projectId, String(task.input.planId))
+      : null;
+    const prompt = normalizePrompt(task.input.prompt);
+    await this.patchTask(task.id, {
+      stage: existingPlan ? 'revising_test_plan' : 'generating_test_plan',
+      progress: 25,
+    });
+
+    const currentDraft: TestPlanDraft | null = existingPlan
+      ? {
+          name: existingPlan.name,
+          scope: existingPlan.scope,
+          riskLevel:
+            existingPlan.riskLevel === 'high' ||
+            existingPlan.riskLevel === 'medium' ||
+            existingPlan.riskLevel === 'low'
+              ? existingPlan.riskLevel
+              : 'medium',
+          strategy: existingPlan.strategy,
+          passCriteria: existingPlan.passCriteria,
+          summary: existingPlan.summary,
+        }
+      : null;
 
     let plan: TestPlanDraft;
     let promptVersion: string;
     if (ai.isFixture || !ai.gateway) {
-      plan = generateFixtureTestPlan(modelLike, locale);
+      plan = stripPlanCriteriaText(
+        currentDraft
+          ? reviseFixtureTestPlan(currentDraft, prompt, locale)
+          : generateFixtureTestPlan(modelLike, locale),
+      );
       promptVersion = 'fixture-v1';
+    } else if (currentDraft) {
+      const messages = buildTestPlanRevisionMessages(buildSystemContext(modelLike), {
+        currentPlan: currentDraft,
+        ...(prompt ? { prompt } : {}),
+        locale,
+      });
+      const result = await ai.gateway.completeJson<TestPlanDraft>({
+        messages,
+        purpose: 'test_plan',
+        temperature: 0.2,
+      });
+      plan = normalizePlanDraft(result.data, existingPlan?.name ?? currentDraft.name, locale);
+      promptVersion = PROMPT_VERSIONS.testPlan;
     } else {
-      const prompt = normalizePrompt(task.input.prompt);
       const messages = buildTestPlanMessages(buildSystemContext(modelLike), {
         ...(prompt ? { prompt } : {}),
         locale,
@@ -674,24 +716,47 @@ export class GenerationService {
     }
 
     if (await this.isCancelled(task.id)) return;
-    await this.patchTask(task.id, { stage: 'saving_test_plan', progress: 80 });
+    await this.patchTask(task.id, {
+      stage: existingPlan ? 'saving_test_plan_revision' : 'saving_test_plan',
+      progress: 80,
+    });
 
-    const [created] = await this.db.db
-      .insert(testPlans)
-      .values({
-        id: uuidv7(),
-        projectId: task.projectId,
-        modelId: modelDetail.id,
-        name: plan.name,
-        scope: plan.scope,
-        riskLevel: plan.riskLevel,
-        strategy: plan.strategy,
-        passCriteria: plan.passCriteria,
-        summary: plan.summary ?? '',
-        status: 'draft',
-        createdBy: task.createdBy,
-      })
-      .returning();
+    let savedPlan: typeof testPlans.$inferSelect;
+    if (existingPlan) {
+      const [updated] = await this.db.db
+        .update(testPlans)
+        .set({
+          modelId: modelDetail.id,
+          name: plan.name,
+          scope: plan.scope,
+          riskLevel: plan.riskLevel,
+          strategy: plan.strategy,
+          passCriteria: plan.passCriteria,
+          summary: plan.summary ?? '',
+          updatedAt: new Date(),
+        })
+        .where(and(eq(testPlans.id, existingPlan.id), eq(testPlans.projectId, task.projectId)))
+        .returning();
+      savedPlan = updated;
+    } else {
+      const [created] = await this.db.db
+        .insert(testPlans)
+        .values({
+          id: uuidv7(),
+          projectId: task.projectId,
+          modelId: modelDetail.id,
+          name: plan.name,
+          scope: plan.scope,
+          riskLevel: plan.riskLevel,
+          strategy: plan.strategy,
+          passCriteria: plan.passCriteria,
+          summary: plan.summary ?? '',
+          status: 'draft',
+          createdBy: task.createdBy,
+        })
+        .returning();
+      savedPlan = created;
+    }
 
     if (await this.isCancelled(task.id)) return;
     await this.finishTask(task.id, {
@@ -702,10 +767,11 @@ export class GenerationService {
       model: ai.model,
       promptVersion,
       result: {
-        planId: created.id,
-        name: created.name,
-        riskLevel: created.riskLevel,
+        planId: savedPlan.id,
+        name: savedPlan.name,
+        riskLevel: savedPlan.riskLevel,
         endpointCount: modelDetail.endpoints.length,
+        updated: Boolean(existingPlan),
         provider: ai.provider,
         model: ai.model,
         promptVersion,

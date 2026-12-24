@@ -15,6 +15,7 @@ export function AiGenerateButton({
   loading,
   buttonType = 'primary',
   size,
+  requirePrompt = false,
   onGenerate,
 }: {
   projectId: string;
@@ -26,6 +27,7 @@ export function AiGenerateButton({
   loading?: boolean;
   buttonType?: 'primary' | 'default';
   size?: 'small' | 'middle' | 'large';
+  requirePrompt?: boolean;
   onGenerate: (prompt?: string, locale?: Locale) => void;
 }) {
   const { t } = useI18n();
@@ -57,7 +59,8 @@ export function AiGenerateButton({
         open={open}
         onCancel={() => setOpen(false)}
         onOk={submit}
-        okText={t('开始生成')}
+        okText={requirePrompt ? t('开始修改') : t('开始生成')}
+        okButtonProps={{ disabled: requirePrompt && !prompt.trim() }}
         cancelText={t('取消')}
         width={560}
         destroyOnHidden
@@ -86,7 +89,9 @@ export function AiGenerateButton({
             marginBottom: 6,
           }}
         >
-          <span style={{ fontWeight: 600 }}>{t('提示词（可选）')}</span>
+          <span style={{ fontWeight: 600 }}>
+            {requirePrompt ? t('修改意见（必填）') : t('提示词（可选）')}
+          </span>
           <span
             style={{
               fontSize: 12,
@@ -115,9 +120,11 @@ export function AiGenerateButton({
             color: 'var(--tm-text-secondary)',
           }}
         >
-          {t(
-            '不填写时将使用系统内置提示词；填写后会在内置提示词基础上进一步引导 AI，但不会改变生成结果的格式与校验规则。',
-          )}
+          {requirePrompt
+            ? t('请描述希望如何调整当前内容，AI 会在保留未提及字段的基础上生成修改后的完整内容。')
+            : t(
+                '不填写时将使用系统内置提示词；填写后会在内置提示词基础上进一步引导 AI，但不会改变生成结果的格式与校验规则。',
+              )}
         </div>
       </Modal>
     </>

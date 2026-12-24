@@ -3,7 +3,12 @@ import { resolve } from 'node:path';
 import { parseOpenApiDocument } from '@testmind/core';
 import { describe, expect, it } from 'vitest';
 import { buildSystemContext } from './context';
-import { buildApiCasesMessages, buildTestPlanMessages, PROMPT_VERSIONS } from './prompts';
+import {
+  buildApiCasesMessages,
+  buildTestPlanMessages,
+  buildTestPlanRevisionMessages,
+  PROMPT_VERSIONS,
+} from './prompts';
 import type { SystemModelLike } from './types';
 
 function loadModel(): SystemModelLike {
@@ -46,13 +51,28 @@ describe('ContextBuilder and prompts', () => {
     const planMessages = buildTestPlanMessages(context);
     expect(planMessages[0].role).toBe('system');
     expect(planMessages[0].content).toContain('"passCriteria"');
+    expect(planMessages[0].content).toContain(
+      'Do NOT restate or describe those numeric thresholds',
+    );
     const caseMessages = buildApiCasesMessages(context, {
       existingSignatures: ['GET /todos::positive'],
     });
     expect(caseMessages[0].content).toContain('"assertions"');
     expect(caseMessages[1].content).toContain('existingSignatures');
-    expect(PROMPT_VERSIONS.testPlan).toBe('v2');
+    expect(PROMPT_VERSIONS.testPlan).toBe('v3');
     expect(PROMPT_VERSIONS.apiCases).toBe('v2');
+  });
+
+  it('builds revision messages with current plan and user feedback', () => {
+    const context = buildSystemContext(loadModel());
+    const messages = buildTestPlanRevisionMessages(context, {
+      currentPlan: { name: 'Old plan', scope: { endpoints: ['GET /todos'], excluded: [] } },
+      prompt: '缩小范围到 GET /todos',
+    });
+    expect(messages[0].content).toContain('Revise an existing');
+    expect(messages[0].content).toContain('Do NOT restate or describe those numeric thresholds');
+    expect(messages[1].content).toContain('currentPlan');
+    expect(messages[1].content).toContain('缩小范围到 GET /todos');
   });
 
   it('passes optional user prompt guidance into messages', () => {

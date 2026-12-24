@@ -19,6 +19,7 @@ interface CaseRecord {
 interface PlanRecord {
   id: string;
   name: string;
+  updatedAt: string;
   caseCount: number;
   approvedCaseCount: number;
 }
@@ -180,6 +181,22 @@ test('test plan loop: multi-plan association, scoped generation, execution and e
   expect(result.planId).toBe(planA.id);
   const generatedIds = Array.isArray(result.caseIds) ? result.caseIds.map(String) : [];
   expect(generatedIds.length).toBeGreaterThan(0);
+
+  const revisionTaskResponse = await request.post(`${API}/projects/${projectId}/generation-tasks`, {
+    headers,
+    data: { type: 'test_plan', planId: planA.id, prompt: '补充鉴权场景的验证说明' },
+  });
+  expect(revisionTaskResponse.status()).toBe(201);
+  const revisionTask = (await revisionTaskResponse.json()) as { id: string };
+  const revisionFinished = await waitForTask(request, headers, projectId, revisionTask.id);
+  expect(revisionFinished.result?.planId).toBe(planA.id);
+  expect(revisionFinished.result?.updated).toBe(true);
+  const revisedPlan = (await (
+    await request.get(`${API}/projects/${projectId}/test-plans/${planA.id}`, { headers })
+  ).json()) as PlanRecord & { summary: string };
+  expect(revisedPlan.id).toBe(planA.id);
+  expect(revisedPlan.updatedAt).not.toBe(planA.updatedAt);
+  expect(revisedPlan.summary).not.toMatch(/通过率|覆盖率/);
 
   const planACases = (await (
     await request.get(`${API}/projects/${projectId}/test-plans/${planA.id}/cases`, { headers })

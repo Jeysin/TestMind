@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseOpenApiDocument, validateApiCase } from '@testmind/core';
 import { describe, expect, it } from 'vitest';
-import { generateFixtureApiCases, generateFixtureTestPlan } from './fixture';
+import { generateFixtureApiCases, generateFixtureTestPlan, reviseFixtureTestPlan } from './fixture';
 import { extractJson } from './gateway';
 
 function loadTodoModel() {
@@ -21,6 +21,17 @@ describe('fixture generator', () => {
     expect(plan.scope.endpoints.length).toBe(model.endpoints.length);
     expect(plan.riskLevel).toBe('high');
     expect(plan.strategy.scenarios).toContain('idempotency');
+  });
+
+  it('revises a test plan with the user feedback while preserving the draft shape', () => {
+    const model = loadTodoModel();
+    const plan = generateFixtureTestPlan(model, 'zh-CN');
+    const revised = reviseFixtureTestPlan(plan, '补充鉴权场景说明', 'zh-CN');
+    expect(revised.name).toBe(plan.name);
+    expect(revised.scope).toEqual(plan.scope);
+    expect(revised.passCriteria).toEqual(plan.passCriteria);
+    expect(revised.strategy.notes?.at(-1)).toContain('补充鉴权场景说明');
+    expect(plan.strategy.notes).not.toContain(revised.strategy.notes?.at(-1));
   });
 
   it('generates at least 30 valid, unique API cases for todo-api', () => {

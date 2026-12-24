@@ -9,6 +9,7 @@ import {
   buildPerfScenarioMessages,
   buildTestDataSetsMessages,
   buildTestPlanMessages,
+  buildTestPlanRevisionMessages,
   buildTestSuitesMessages,
   buildUiCasesMessages,
   buildUiHealMessages,
@@ -28,6 +29,10 @@ const emptyContext = {
 
 const builders: Array<[string, () => Array<{ role: string; content: string }>]> = [
   ['testPlan', () => buildTestPlanMessages(emptyContext)],
+  [
+    'testPlanRevision',
+    () => buildTestPlanRevisionMessages(emptyContext, { currentPlan: {}, prompt: '调整范围' }),
+  ],
   ['apiCases', () => buildApiCasesMessages(emptyContext)],
   ['testSuites', () => buildTestSuitesMessages({ context: {}, cases: [] })],
   ['testDataSets', () => buildTestDataSetsMessages({ context: {} })],
