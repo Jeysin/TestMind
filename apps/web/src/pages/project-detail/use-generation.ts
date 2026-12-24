@@ -52,7 +52,7 @@ export function useCreateGenerationTask(projectId: string) {
       locale?: 'zh-CN' | 'en-US';
     }) => generationApi.createTask(projectId, body),
     onSuccess: () => {
-      message.success(t('生成任务已创建，正在后台生成...'));
+      message.success(t('生成任务已创建，进度将在当前页面实时展示'));
       queryClient.invalidateQueries({ queryKey: ['project', projectId, 'generation-tasks'] });
       queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
     },

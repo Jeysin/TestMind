@@ -1,0 +1,237 @@
+import { enumLabel } from '../i18n/enums';
+import type { GenerationTask } from '../services/api';
+
+export type Translate = (key: string, vars?: Record<string, unknown>) => string;
+export type GenerationTaskType = GenerationTask['type'];
+
+export const GENERATION_TASK_TYPE_LABELS: Record<GenerationTaskType, string> = {
+  test_plan: '生成测试计划',
+  api_cases: '生成接口用例',
+  test_suites: '生成测试套件',
+  test_data_sets: '生成测试数据',
+  business_flows: '生成业务流',
+  endpoint_schemas: 'AI 补全接口模型',
+};
+
+export const GENERATION_STATUS_META: Record<
+  GenerationTask['status'],
+  { label: string; color: string }
+> = {
+  pending: { label: '等待中', color: 'default' },
+  running: { label: '运行中', color: 'processing' },
+  succeeded: { label: '成功', color: 'green' },
+  failed: { label: '失败', color: 'red' },
+  cancelled: { label: '已取消', color: 'default' },
+};
+
+const GENERATION_STEP_KEYS: Record<GenerationTaskType, string[]> = {
+  test_plan: ['读取系统模型', '生成测试计划方案', '保存测试计划'],
+  api_cases: ['读取系统模型', '生成接口用例', '校验与沙箱验证', '保存用例'],
+  test_suites: ['加载测试用例', '生成测试套件', '保存测试套件'],
+  test_data_sets: ['读取接口与测试用例', '生成测试数据', '保存测试数据'],
+  business_flows: ['读取项目上下文', '分析并生成业务流', '保存业务流'],
+  endpoint_schemas: ['读取源码上下文', '补全接口模型', '保存模型版本'],
+};
+
+export function isActiveGenerationTask(task: GenerationTask): boolean {
+  return task.status === 'pending' || task.status === 'running';
+}
+
+export function taskPlanId(task: GenerationTask): string | undefined {
+  const value = task.input?.planId;
+  return typeof value === 'string' && value ? value : undefined;
+}
+
+export function filterRelevantGenerationTasks(
+  tasks: GenerationTask[],
+  type: GenerationTaskType,
+  planId?: string,
+): GenerationTask[] {
+  return tasks
+    .filter((task) => {
+      if (task.type !== type) return false;
+      const inputPlanId = taskPlanId(task);
+      return planId ? inputPlanId === planId : !inputPlanId;
+    })
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
+export function pickDisplayedGenerationTask(tasks: GenerationTask[]): GenerationTask | undefined {
+  return tasks.find(isActiveGenerationTask) ?? tasks[0];
+}
+
+export function generationTaskTitle(task: GenerationTask, t: Translate): string {
+  if (task.type === 'test_plan' && taskPlanId(task)) return t('AI 修改测试计划');
+  if (task.type === 'api_cases' && taskPlanId(task)) return t('按测试计划生成测试用例');
+  return t(GENERATION_TASK_TYPE_LABELS[task.type]);
+}
+
+export function generationSteps(task: GenerationTask, t: Translate): string[] {
+  if (task.type === 'test_plan' && taskPlanId(task)) {
+    return [t('读取系统模型'), t('修订测试计划'), t('保存修订')];
+  }
+  return GENERATION_STEP_KEYS[task.type].map((key) => t(key));
+}
+
+export interface GenerationStageInfo {
+  label: string;
+  stepIndex: number;
+  steps: string[];
+}
+
+function stepIndexFromProgress(progress: number, total: number): number {
+  if (total <= 1) return 0;
+  const safeProgress = Math.min(100, Math.max(0, progress));
+  return Math.min(total - 1, Math.floor((safeProgress / 100) * total));
+}
+
+export function resolveGenerationStage(task: GenerationTask, t: Translate): GenerationStageInfo {
+  const steps = generationSteps(task, t);
+  const lastIndex = Math.max(0, steps.length - 1);
+  const fallbackIndex = stepIndexFromProgress(task.progress, steps.length);
+
+  if (task.status === 'succeeded') {
+    return { label: t('已完成'), stepIndex: steps.length, steps };
+  }
+  if (task.status === 'failed') {
+    return {
+      label: t('在「{step}」阶段失败', { step: steps[fallbackIndex] ?? '' }),
+      stepIndex: fallbackIndex,
+      steps,
+    };
+  }
+  if (task.status === 'cancelled') {
+    return { label: t('任务已取消'), stepIndex: fallbackIndex, steps };
+  }
+  if (task.status === 'pending') {
+    return { label: t('等待执行'), stepIndex: 0, steps };
+  }
+
+  const stage = task.stage || 'queued';
+  const generatedMatch = /^generated (\d+)\/(\d+) endpoints$/.exec(stage);
+  if (generatedMatch) {
+    return {
+      label: t('正在生成接口用例（{done}/{total} 个接口）', {
+        done: generatedMatch[1],
+        total: generatedMatch[2],
+      }),
+      stepIndex: 1,
+      steps,
+    };
+  }
+
+  const mapped: Record<string, { label: string; stepIndex: number }> = {
+    queued: { label: t('等待执行'), stepIndex: 0 },
+    loading_system_model: { label: t('正在读取系统模型'), stepIndex: 0 },
+    loading_source_context: { label: t('正在读取源码上下文'), stepIndex: 0 },
+    loading_test_cases: { label: t('正在加载测试用例'), stepIndex: 0 },
+    revising_test_plan: { label: t('正在根据修改意见修订测试计划'), stepIndex: 1 },
+    generating_test_plan: { label: t('正在根据系统模型生成测试计划'), stepIndex: 1 },
+    saving_test_plan: { label: t('正在保存测试计划'), stepIndex: 2 },
+    saving_test_plan_revision: { label: t('正在保存计划修订'), stepIndex: 2 },
+    generating_api_cases: { label: t('正在生成接口用例'), stepIndex: 1 },
+    validating_cases: { label: t('正在校验生成的用例质量'), stepIndex: 2 },
+    sandbox_execution: { label: t('正在沙箱中试运行用例'), stepIndex: 2 },
+    saving_cases: { label: t('正在保存用例'), stepIndex: lastIndex },
+    generating_business_flows: { label: t('正在分析并生成业务流'), stepIndex: 1 },
+    saving_business_flows: { label: t('正在保存业务流'), stepIndex: lastIndex },
+    generating_endpoint_schemas: { label: t('正在结合源码补全接口模型'), stepIndex: 1 },
+    saving_endpoint_schemas: { label: t('正在保存接口模型'), stepIndex: lastIndex },
+    generating_test_suites: { label: t('正在生成测试套件'), stepIndex: 1 },
+    saving_test_suites: { label: t('正在保存测试套件'), stepIndex: lastIndex },
+    generating_test_data_sets: { label: t('正在生成测试数据'), stepIndex: 1 },
+    saving_test_data_sets: { label: t('正在保存测试数据'), stepIndex: lastIndex },
+    completed: { label: t('已完成'), stepIndex: steps.length },
+  };
+  const found = mapped[stage];
+  if (found) {
+    return { ...found, stepIndex: Math.min(found.stepIndex, steps.length), steps };
+  }
+  return { label: t('正在执行...'), stepIndex: fallbackIndex, steps };
+}
+
+export type GenerationStepState = 'done' | 'active' | 'pending' | 'error' | 'cancelled';
+
+export function generationStepState(
+  task: GenerationTask,
+  index: number,
+  activeIndex: number,
+): GenerationStepState {
+  if (task.status === 'succeeded' || index < activeIndex) return 'done';
+  if (index > activeIndex) return 'pending';
+  if (task.status === 'failed') return 'error';
+  if (task.status === 'cancelled') return 'cancelled';
+  return 'active';
+}
+
+export function displayGenerationError(error: string | null | undefined, t: Translate): string {
+  if (!error) return t('任务执行失败，未返回具体失败原因');
+  const cleaned = error
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned || error;
+}
+
+export function taskResultSummary(record: GenerationTask, t: Translate): string {
+  if (record.status === 'pending') return t('等待执行');
+  if (record.status === 'running') return record.stage || t('执行中');
+  if (record.status === 'cancelled') return t('任务已取消');
+  if (record.status === 'failed') return displayGenerationError(record.error, t);
+  const result = record.result ?? {};
+  if (record.type === 'test_plan' && result.planId) {
+    const riskLevel = result.riskLevel ? String(result.riskLevel) : '';
+    return t('计划已生成（{riskLevel}）', {
+      riskLevel: riskLevel ? enumLabel('riskLevel', riskLevel, t) : '-',
+    });
+  }
+  if (record.type === 'api_cases') {
+    return t('生成 {generated} / 采纳候选 {saved} / 拒绝 {rejected}', {
+      generated: result.generatedCount ?? 0,
+      saved: result.savedCount ?? 0,
+      rejected: result.rejectedCount ?? 0,
+    });
+  }
+  if (record.type === 'test_suites') {
+    return t('生成并保存 {count} 个套件', { count: result.savedCount ?? 0 });
+  }
+  if (record.type === 'test_data_sets') {
+    return t('生成并保存 {count} 个数据集', { count: result.savedCount ?? 0 });
+  }
+  if (record.type === 'business_flows') {
+    return t('分析并生成 {count} 条业务流（模型 v{version}）', {
+      count: result.savedCount ?? 0,
+      version: result.modelVersion ?? '-',
+    });
+  }
+  if (record.type === 'endpoint_schemas') {
+    const updated = Number(result.updatedCount ?? 0);
+    const remaining = Number(result.remainingCount ?? 0);
+    if (updated > 0) {
+      return remaining > 0
+        ? t(
+            '补全 {updated} 个接口的请求参数 / 数据模型（模型 v{version}），仍有 {remaining} 个待补全',
+            {
+              updated,
+              version: result.modelVersion ?? '-',
+              remaining,
+            },
+          )
+        : t('补全 {updated} 个接口的请求参数 / 数据模型（模型 v{version}），已全部补全', {
+            updated,
+            version: result.modelVersion ?? '-',
+          });
+    }
+    return String(result.message ?? t('接口模型已完整'));
+  }
+  return '-';
+}
+
+export function formatGenerationDuration(seconds: number, t: Translate): string {
+  if (!Number.isFinite(seconds) || seconds < 1) return t('不到 1 秒');
+  if (seconds < 60) return t('{seconds} 秒', { seconds: Math.floor(seconds) });
+  return t('{minutes} 分 {seconds} 秒', {
+    minutes: Math.floor(seconds / 60),
+    seconds: Math.floor(seconds % 60),
+  });
+}

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input, Modal, message, Popconfirm, Space, Table, Tag } from 'antd';
 import { useState } from 'react';
+import { AiGenerationProgress } from '@/components/AiGenerationProgress';
 import { useI18n } from '@/i18n';
 import { dataSetsApi, type TestDataSet } from '@/services/api';
 import { AiGenerateButton } from './AiGenerateButton';
@@ -30,7 +31,7 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
   };
 
-  const { hasActiveTask } = useGenerationTasks(projectId, () => {
+  const { tasks, hasActiveTask } = useGenerationTasks(projectId, () => {
     refresh();
   });
   const createTask = useCreateGenerationTask(projectId);
@@ -117,6 +118,8 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
         </span>
         {hasActiveTask && <Tag color="processing">{t('生成中...')}</Tag>}
       </Space>
+
+      <AiGenerationProgress projectId={projectId} tasks={tasks} type="test_data_sets" />
 
       <Table<TestDataSet>
         rowKey="id"

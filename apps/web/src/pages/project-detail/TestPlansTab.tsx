@@ -21,6 +21,7 @@ import {
   Tooltip,
 } from 'antd';
 import { useState } from 'react';
+import { AiGenerationProgress } from '@/components/AiGenerationProgress';
 import { formatDateTime, useI18n } from '@/i18n';
 import {
   type EnumOption,
@@ -276,11 +277,6 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
   const planRuns = planRunsQuery.data?.items ?? [];
   const isTaskActive = (task: (typeof tasks)[number]) =>
     task.status === 'pending' || task.status === 'running';
-  const planHasActiveGeneration = tasks.some((task) => {
-    if (!isTaskActive(task) || task.type !== 'api_cases') return false;
-    const input = task.input as { planId?: string } | undefined;
-    return input?.planId === detailPlanId;
-  });
   const planHasActiveRevision = tasks.some((task) => {
     if (!isTaskActive(task) || task.type !== 'test_plan') return false;
     const input = task.input as { planId?: string } | undefined;
@@ -938,6 +934,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
         )}
         {hasActiveTask && <Tag color="processing">{t('生成中...')}</Tag>}
       </Space>
+      <AiGenerationProgress projectId={projectId} tasks={tasks} type="test_plan" />
       <Table<TestPlan>
         rowKey="id"
         loading={plansQuery.isLoading}
@@ -1184,14 +1181,12 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           </div>
         ) : (
           <div>
-            {planHasActiveRevision && (
-              <Alert
-                type="info"
-                showIcon
-                style={{ marginBottom: 12 }}
-                message={t('AI 正在根据你的修改意见更新该测试计划...')}
-              />
-            )}
+            <AiGenerationProgress
+              projectId={projectId}
+              tasks={tasks}
+              type="test_plan"
+              planId={detailPlan.id}
+            />
             <Tabs
               activeKey={detailTab}
               onChange={setDetailTab}
@@ -1237,11 +1232,14 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                         >
                           {t('执行测试计划')}
                         </Button>
-                        {planHasActiveGeneration && (
-                          <Tag color="processing">{t('该计划正在生成用例...')}</Tag>
-                        )}
                         {!hasModel && <Tag>{t('请先维护系统模型与接口')}</Tag>}
                       </Space>
+                      <AiGenerationProgress
+                        projectId={projectId}
+                        tasks={tasks}
+                        type="api_cases"
+                        planId={detailPlan.id}
+                      />
                       <div
                         style={{
                           marginBottom: 10,

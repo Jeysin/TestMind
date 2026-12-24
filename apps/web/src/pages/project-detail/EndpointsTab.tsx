@@ -20,6 +20,7 @@ import {
   Typography,
 } from 'antd';
 import { useMemo, useState } from 'react';
+import { AiGenerationProgress } from '@/components/AiGenerationProgress';
 import { useI18n } from '@/i18n';
 import { enumOptions, enumTagMeta } from '@/i18n/enums';
 import {
@@ -282,7 +283,7 @@ export function EndpointsTab({
     queryKey: ['project', projectId, 'system-model'],
     queryFn: () => systemModelApi.getLatest(projectId),
   });
-  const { hasActiveTask } = useGenerationTasks(projectId, () => {
+  const { tasks, hasActiveTask } = useGenerationTasks(projectId, () => {
     refresh();
   });
   const createTask = useCreateGenerationTask(projectId);
@@ -596,6 +597,8 @@ export function EndpointsTab({
           </Space>
         }
       >
+        <AiGenerationProgress projectId={projectId} tasks={tasks} type="endpoint_schemas" />
+        <AiGenerationProgress projectId={projectId} tasks={tasks} type="api_cases" />
         {model ? (
           <div style={{ marginBottom: 12 }}>
             <Tag>{t('来源：{source}', { source: model.sourceType })}</Tag>
@@ -821,6 +824,7 @@ export function EndpointsTab({
       >
         {detail && (
           <div>
+            <AiGenerationProgress projectId={projectId} tasks={tasks} type="endpoint_schemas" />
             <Descriptions size="small" bordered column={2} style={{ marginBottom: 16 }}>
               <Descriptions.Item label={t('方法')}>
                 <Tag color={METHOD_COLORS[detail.method] ?? 'blue'}>{detail.method}</Tag>

@@ -15,6 +15,7 @@ import {
   Typography,
 } from 'antd';
 import { useState } from 'react';
+import { AiGenerationProgress } from '@/components/AiGenerationProgress';
 import { useI18n } from '@/i18n';
 import { enumOptions, enumTagMeta } from '@/i18n/enums';
 import { type SystemFlow, systemModelApi } from '@/services/api';
@@ -56,7 +57,7 @@ export function FlowsTab({
     queryClient.invalidateQueries({ queryKey: ['projects'] });
   };
 
-  const { hasActiveTask } = useGenerationTasks(projectId, () => {
+  const { tasks, hasActiveTask } = useGenerationTasks(projectId, () => {
     refresh();
   });
   const createTask = useCreateGenerationTask(projectId);
@@ -183,6 +184,7 @@ export function FlowsTab({
           </Space>
         }
       >
+        <AiGenerationProgress projectId={projectId} tasks={tasks} type="business_flows" />
         {!model && !modelQuery.isLoading && (
           <Typography.Paragraph type="secondary">
             {t(

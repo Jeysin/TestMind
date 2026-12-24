@@ -21,106 +21,20 @@ import {
   Typography,
 } from 'antd';
 import { useDeferredValue, useMemo, useState } from 'react';
+import {
+  displayGenerationError,
+  GENERATION_STATUS_META,
+  GENERATION_TASK_TYPE_LABELS,
+  resolveGenerationStage,
+  taskResultSummary,
+} from '@/components/ai-generation-utils';
 import { formatDateTime, useI18n } from '@/i18n';
-import { enumLabel } from '@/i18n/enums';
 import {
   type GenerationTask,
   type GlobalGenerationTask,
   generationApi,
   globalApi,
 } from '@/services/api';
-
-type Translate = (key: string, vars?: Record<string, unknown>) => string;
-
-const TASK_TYPE_LABEL: Record<GenerationTask['type'], string> = {
-  test_plan: '生成测试计划',
-  api_cases: '生成接口用例',
-  test_suites: '生成测试套件',
-  test_data_sets: '生成测试数据',
-  business_flows: '生成业务流',
-  endpoint_schemas: 'AI 补全接口模型',
-};
-
-const TASK_TYPE_OPTIONS = Object.entries(TASK_TYPE_LABEL).map(([value, label]) => ({
-  value,
-  label,
-}));
-
-const TASK_STATUS_META: Record<GenerationTask['status'], { label: string; color: string }> = {
-  pending: { label: '等待中', color: 'default' },
-  running: { label: '运行中', color: 'processing' },
-  succeeded: { label: '成功', color: 'green' },
-  failed: { label: '失败', color: 'red' },
-  cancelled: { label: '已取消', color: 'default' },
-};
-
-const TASK_STATUS_OPTIONS = Object.entries(TASK_STATUS_META).map(([value, meta]) => ({
-  value,
-  label: meta.label,
-}));
-
-function displayError(error: string | null | undefined, t: Translate): string {
-  if (!error) return t('任务执行失败，未返回具体失败原因');
-  const cleaned = error
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return cleaned || error;
-}
-
-function taskResultSummary(record: GenerationTask, t: Translate): string {
-  if (record.status === 'pending') return t('等待执行');
-  if (record.status === 'running') return record.stage || t('执行中');
-  if (record.status === 'cancelled') return t('任务已取消');
-  if (record.status === 'failed') return displayError(record.error, t);
-  const result = record.result ?? {};
-  if (record.type === 'test_plan' && result.planId) {
-    const riskLevel = result.riskLevel ? String(result.riskLevel) : '';
-    return t('计划已生成（{riskLevel}）', {
-      riskLevel: riskLevel ? enumLabel('riskLevel', riskLevel, t) : '-',
-    });
-  }
-  if (record.type === 'api_cases') {
-    return t('生成 {generated} / 采纳候选 {saved} / 拒绝 {rejected}', {
-      generated: result.generatedCount ?? 0,
-      saved: result.savedCount ?? 0,
-      rejected: result.rejectedCount ?? 0,
-    });
-  }
-  if (record.type === 'test_suites') {
-    return t('生成并保存 {count} 个套件', { count: result.savedCount ?? 0 });
-  }
-  if (record.type === 'test_data_sets') {
-    return t('生成并保存 {count} 个数据集', { count: result.savedCount ?? 0 });
-  }
-  if (record.type === 'business_flows') {
-    return t('分析并生成 {count} 条业务流（模型 v{version}）', {
-      count: result.savedCount ?? 0,
-      version: result.modelVersion ?? '-',
-    });
-  }
-  if (record.type === 'endpoint_schemas') {
-    const updated = Number(result.updatedCount ?? 0);
-    const remaining = Number(result.remainingCount ?? 0);
-    if (updated > 0) {
-      return remaining > 0
-        ? t(
-            '补全 {updated} 个接口的请求参数 / 数据模型（模型 v{version}），仍有 {remaining} 个待补全',
-            {
-              updated,
-              version: result.modelVersion ?? '-',
-              remaining,
-            },
-          )
-        : t('补全 {updated} 个接口的请求参数 / 数据模型（模型 v{version}），已全部补全', {
-            updated,
-            version: result.modelVersion ?? '-',
-          });
-    }
-    return String(result.message ?? t('接口模型已完整'));
-  }
-  return '-';
-}
 
 export default function TasksPage() {
   const { t } = useI18n();
@@ -227,7 +141,7 @@ export default function TasksPage() {
       title: t('任务类型'),
       dataIndex: 'type',
       width: 150,
-      render: (value: GenerationTask['type']) => t(TASK_TYPE_LABEL[value] ?? value),
+      render: (value: GenerationTask['type']) => t(GENERATION_TASK_TYPE_LABELS[value] ?? value),
     },
     {
       title: t('所属项目'),
@@ -252,7 +166,7 @@ export default function TasksPage() {
       dataIndex: 'status',
       width: 100,
       render: (value: GenerationTask['status']) => {
-        const meta = TASK_STATUS_META[value];
+        const meta = GENERATION_STATUS_META[value];
         return <Tag color={meta.color}>{t(meta.label)}</Tag>;
       },
     },
@@ -276,7 +190,7 @@ export default function TasksPage() {
             }
           />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {record.stage || '-'}
+            {resolveGenerationStage(record, t).label}
           </Typography.Text>
         </div>
       ),
@@ -366,9 +280,9 @@ export default function TasksPage() {
               setStatusFilter(value);
               setPage(1);
             }}
-            options={TASK_STATUS_OPTIONS.map((option) => ({
-              value: option.value,
-              label: t(option.label),
+            options={Object.entries(GENERATION_STATUS_META).map(([value, meta]) => ({
+              value,
+              label: t(meta.label),
             }))}
           />
           <Select
@@ -380,9 +294,9 @@ export default function TasksPage() {
               setTypeFilter(value);
               setPage(1);
             }}
-            options={TASK_TYPE_OPTIONS.map((option) => ({
-              value: option.value,
-              label: t(option.label),
+            options={Object.entries(GENERATION_TASK_TYPE_LABELS).map(([value, label]) => ({
+              value,
+              label: t(label),
             }))}
           />
           <Input
@@ -484,7 +398,7 @@ export default function TasksPage() {
                 message={t('任务执行失败')}
                 description={
                   <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                    {displayError(selectedTask.error, t)}
+                    {displayGenerationError(selectedTask.error, t)}
                   </div>
                 }
               />
@@ -510,12 +424,13 @@ export default function TasksPage() {
 
             <Descriptions bordered column={2} size="small">
               <Descriptions.Item label={t('任务类型')}>
-                {t(TASK_TYPE_LABEL[selectedTask.type] ?? selectedTask.type)}
+                {t(GENERATION_TASK_TYPE_LABELS[selectedTask.type] ?? selectedTask.type)}
               </Descriptions.Item>
               <Descriptions.Item label={t('状态')}>
-                <Tag color={TASK_STATUS_META[selectedTask.status].color}>
-                  {t(TASK_STATUS_META[selectedTask.status].label)}
-                </Tag>
+                {(() => {
+                  const meta = GENERATION_STATUS_META[selectedTask.status];
+                  return <Tag color={meta.color}>{t(meta.label)}</Tag>;
+                })()}
               </Descriptions.Item>
               <Descriptions.Item label={t('所属项目')} span={2}>
                 <Button
@@ -542,7 +457,9 @@ export default function TasksPage() {
                   }
                 />
               </Descriptions.Item>
-              <Descriptions.Item label={t('阶段')}>{selectedTask.stage || '-'}</Descriptions.Item>
+              <Descriptions.Item label={t('阶段')}>
+                {resolveGenerationStage(selectedTask, t).label}
+              </Descriptions.Item>
               <Descriptions.Item label={t('创建时间')}>
                 {formatDateTime(selectedTask.createdAt)}
               </Descriptions.Item>

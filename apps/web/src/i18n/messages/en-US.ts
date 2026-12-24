@@ -2,6 +2,7 @@ import { enAuth } from './en/auth';
 import { enCommon } from './en/common';
 import { enEnums } from './en/enums';
 import { enErrors } from './en/errors';
+import { enGeneration } from './en/generation';
 import { enLayout } from './en/layout';
 import { enMembers } from './en/members';
 import { enProjectAssets } from './en/project-assets';
@@ -28,4 +29,5 @@ export const enUS: Record<string, string> = {
   ...enSettings,
   ...enTasks,
   ...enEnums,
+  ...enGeneration,
 };

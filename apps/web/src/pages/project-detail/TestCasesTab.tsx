@@ -18,6 +18,7 @@ import {
   Tooltip,
 } from 'antd';
 import { useEffect, useState } from 'react';
+import { AiGenerationProgress } from '@/components/AiGenerationProgress';
 import { formatDateTime, useI18n } from '@/i18n';
 import {
   CASE_SCENARIO_VALUES,
@@ -255,7 +256,7 @@ export function TestCasesTab({
     queryFn: () => suitesApi.list(projectId),
     enabled: Boolean(suiteCase),
   });
-  const { hasActiveTask } = useGenerationTasks(projectId, () => {
+  const { tasks, hasActiveTask } = useGenerationTasks(projectId, () => {
     refresh();
   });
   const createTask = useCreateGenerationTask(projectId);
@@ -689,6 +690,8 @@ export function TestCasesTab({
           {t('共 {total} 条', { total: cases.length })}
         </span>
       </Space>
+
+      <AiGenerationProgress projectId={projectId} tasks={tasks} type="api_cases" />
 
       <Table<TestCase>
         rowKey="id"

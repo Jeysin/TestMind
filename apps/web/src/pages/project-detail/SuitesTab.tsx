@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input, Modal, message, Popconfirm, Select, Space, Table, Tag } from 'antd';
 import { useState } from 'react';
+import { AiGenerationProgress } from '@/components/AiGenerationProgress';
 import { useI18n } from '@/i18n';
 import { enumLabel, enumOptions, enumTagMeta } from '@/i18n/enums';
 import {
@@ -58,7 +59,7 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
   };
 
-  const { hasActiveTask } = useGenerationTasks(projectId, () => {
+  const { tasks, hasActiveTask } = useGenerationTasks(projectId, () => {
     refresh();
   });
   const createTask = useCreateGenerationTask(projectId);
@@ -170,6 +171,8 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
         {cases.length === 0 && <Tag>{t('请先在「测试用例」中创建或生成用例')}</Tag>}
         {hasActiveTask && <Tag color="processing">{t('生成中...')}</Tag>}
       </Space>
+
+      <AiGenerationProgress projectId={projectId} tasks={tasks} type="test_suites" />
 
       <Table<TestSuite>
         rowKey="id"
