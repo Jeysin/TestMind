@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input, Modal, message, Popconfirm, Select, Space, Table, Tag } from 'antd';
 import { useState } from 'react';
 import { AiGenerationProgress } from '@/components/AiGenerationProgress';
+import { EllipsisText } from '@/components/EllipsisText';
 import { useI18n } from '@/i18n';
 import { enumLabel, enumOptions, enumTagMeta } from '@/i18n/enums';
 import {
@@ -179,8 +180,9 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
         loading={suitesQuery.isLoading}
         dataSource={suitesQuery.data?.items ?? []}
         pagination={false}
+        scroll={{ x: 1230 }}
         columns={[
-          { title: t('套件名称'), dataIndex: 'name' },
+          { title: t('套件名称'), dataIndex: 'name', width: 240, ellipsis: true },
           {
             title: t('类型'),
             dataIndex: 'type',
@@ -190,7 +192,7 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
               return <Tag color={meta.color}>{meta.label}</Tag>;
             },
           },
-          { title: t('描述'), dataIndex: 'description', ellipsis: true },
+          { title: t('描述'), dataIndex: 'description', width: 280, ellipsis: true },
           {
             title: t('用例数'),
             width: 90,
@@ -198,6 +200,7 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
           },
           {
             title: t('用例预览'),
+            width: 320,
             render: (_, record) => {
               const names = (record.caseIds ?? [])
                 .map((id) => caseMap.get(id))
@@ -209,13 +212,15 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
                 });
               if (names.length === 0)
                 return <span style={{ color: 'var(--tm-text-tertiary)' }}>{t('暂无用例')}</span>;
+              const preview = `${names.join(t('；'))}${
+                (record.caseIds?.length ?? 0) > 3
+                  ? t(' 等 {count} 条', { count: record.caseIds.length })
+                  : ''
+              }`;
               return (
-                <span style={{ fontSize: 12 }}>
-                  {names.join(t('；'))}
-                  {(record.caseIds?.length ?? 0) > 3
-                    ? t(' 等 {count} 条', { count: record.caseIds.length })
-                    : ''}
-                </span>
+                <EllipsisText title={preview} style={{ fontSize: 12 }}>
+                  {preview}
+                </EllipsisText>
               );
             },
           },

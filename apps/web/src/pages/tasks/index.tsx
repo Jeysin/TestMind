@@ -18,6 +18,7 @@ import {
   Space,
   Table,
   Tag,
+  Tooltip,
   Typography,
 } from 'antd';
 import { useDeferredValue, useMemo, useState } from 'react';
@@ -28,6 +29,7 @@ import {
   resolveGenerationStage,
   taskResultSummary,
 } from '@/components/ai-generation-utils';
+import { EllipsisText } from '@/components/EllipsisText';
 import { formatDateTime, useI18n } from '@/i18n';
 import {
   type GenerationTask,
@@ -148,17 +150,21 @@ export default function TasksPage() {
       dataIndex: 'projectName',
       width: 170,
       render: (_: string, record) => (
-        <Button
-          type="link"
-          size="small"
-          style={{ paddingInline: 0 }}
-          onClick={(event) => {
-            event.stopPropagation();
-            history.push(`/projects/${record.projectId}`);
-          }}
-        >
-          {record.projectName || t('未知项目')}
-        </Button>
+        <Tooltip title={record.projectName || t('未知项目')}>
+          <Button
+            type="link"
+            size="small"
+            style={{ paddingInline: 0, maxWidth: '100%', height: 'auto', textAlign: 'left' }}
+            onClick={(event) => {
+              event.stopPropagation();
+              history.push(`/projects/${record.projectId}`);
+            }}
+          >
+            <EllipsisText tooltip={false} title={record.projectName || t('未知项目')}>
+              {record.projectName || t('未知项目')}
+            </EllipsisText>
+          </Button>
+        </Tooltip>
       ),
     },
     {

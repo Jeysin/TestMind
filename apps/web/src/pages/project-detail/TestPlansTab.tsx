@@ -22,6 +22,7 @@ import {
 } from 'antd';
 import { useState } from 'react';
 import { AiGenerationProgress } from '@/components/AiGenerationProgress';
+import { EllipsisText } from '@/components/EllipsisText';
 import { formatDateTime, useI18n } from '@/i18n';
 import {
   type EnumOption,
@@ -940,14 +941,37 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
         loading={plansQuery.isLoading}
         dataSource={plansQuery.data?.items ?? []}
         pagination={false}
+        scroll={{ x: 1380 }}
         columns={[
           {
             title: t('计划名称'),
             dataIndex: 'name',
+            width: 300,
             render: (value: string, record) => (
-              <Button type="link" style={{ paddingInline: 0 }} onClick={() => openDetail(record)}>
-                {value}
-              </Button>
+              <Tooltip title={value}>
+                <Button
+                  type="link"
+                  style={{
+                    paddingInline: 0,
+                    maxWidth: '100%',
+                    height: 'auto',
+                    textAlign: 'left',
+                  }}
+                  onClick={() => openDetail(record)}
+                >
+                  <span
+                    style={{
+                      display: 'block',
+                      maxWidth: '100%',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {value}
+                  </span>
+                </Button>
+              </Tooltip>
             ),
           },
           {
@@ -961,13 +985,13 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           },
           {
             title: t('覆盖场景类型'),
-            width: 200,
+            width: 240,
             render: (_, record) => renderScenarioTags(record.strategy.scenarios),
           },
           {
             title: t('状态'),
             dataIndex: 'status',
-            width: 100,
+            width: 90,
             render: (value: string) => {
               const meta = enumTagMeta('planStatus', value, t);
               return <Tag color={meta.color}>{meta.label}</Tag>;
@@ -975,9 +999,9 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           },
           {
             title: t('关联用例'),
-            width: 140,
+            width: 150,
             render: (_, record) => (
-              <Space size={4}>
+              <Space size={4} wrap>
                 <Tag color="geekblue">{t('{count} 条', { count: record.caseCount ?? 0 })}</Tag>
                 <Tooltip title={t('仅已确认用例会被计划执行')}>
                   <Tag color="green">
@@ -992,10 +1016,18 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             width: 90,
             render: (_, record) => record.scope.endpoints?.length ?? 0,
           },
-          { title: t('摘要'), dataIndex: 'summary', ellipsis: true },
+          {
+            title: t('摘要'),
+            dataIndex: 'summary',
+            width: 260,
+            render: (value: string) => (
+              <EllipsisText title={value || '-'}>{value || '-'}</EllipsisText>
+            ),
+          },
           {
             title: t('操作'),
-            width: 280,
+            width: 200,
+            fixed: 'right',
             render: (_, record) => (
               <Space size={0} wrap>
                 <Button type="link" size="small" onClick={() => openDetail(record)}>
@@ -1126,7 +1158,9 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
         title={
           detailPlan ? (
             <Space wrap size={8}>
-              <span>{detailPlan.name}</span>
+              <EllipsisText title={detailPlan.name} style={{ maxWidth: 420 }}>
+                {detailPlan.name}
+              </EllipsisText>
               {(() => {
                 const meta = enumTagMeta('riskLevel', detailPlan.riskLevel, t);
                 return <Tag color={meta.color}>{meta.label}</Tag>;
@@ -1257,6 +1291,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                         loading={planCasesQuery.isLoading}
                         dataSource={planCases}
                         pagination={{ pageSize: 10 }}
+                        scroll={{ x: 840 }}
                         columns={[
                           {
                             title: t('类型'),
@@ -1269,18 +1304,27 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                           },
                           {
                             title: t('用例'),
-                            render: (_, record) => (
-                              <div>
-                                <div>{record.name}</div>
-                                <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
-                                  {`${
-                                    record.type === 'api'
-                                      ? `${record.method} ${record.path}`
-                                      : record.path || '/'
-                                  } · ${enumLabel('scenario', record.scenario, t)} · v${record.version}`}
+                            width: 440,
+                            render: (_, record) => {
+                              const subline = `${
+                                record.type === 'api'
+                                  ? `${record.method} ${record.path}`
+                                  : record.path || '/'
+                              } · ${enumLabel('scenario', record.scenario, t)} · v${record.version}`;
+                              return (
+                                <div style={{ minWidth: 0 }}>
+                                  <EllipsisText title={record.name} style={{ fontWeight: 500 }}>
+                                    {record.name}
+                                  </EllipsisText>
+                                  <EllipsisText
+                                    title={subline}
+                                    style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}
+                                  >
+                                    {subline}
+                                  </EllipsisText>
                                 </div>
-                              </div>
-                            ),
+                              );
+                            },
                           },
                           {
                             title: t('状态'),
@@ -1350,10 +1394,12 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                         loading={planRunsQuery.isLoading}
                         dataSource={planRuns}
                         pagination={{ pageSize: 10 }}
+                        scroll={{ x: 900 }}
                         columns={[
                           {
                             title: t('执行名称'),
                             dataIndex: 'name',
+                            width: 240,
                             ellipsis: true,
                           },
                           {

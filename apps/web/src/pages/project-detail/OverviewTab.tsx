@@ -29,6 +29,7 @@ import {
   Typography,
 } from 'antd';
 import { useState } from 'react';
+import { EllipsisText } from '@/components/EllipsisText';
 import { detectRepoMode, GitRepoFields, type RepoAddressMode } from '@/components/GitRepoFields';
 import { ProjectOnboardingGuide } from '@/components/OnboardingGuide';
 import { ProjectSyncTag } from '@/components/ProjectSyncTag';
@@ -714,11 +715,12 @@ export function OverviewTab({
             loading={tasksLoading}
             dataSource={tasks}
             pagination={{ pageSize: 5 }}
+            scroll={{ x: 1180 }}
             columns={[
               {
                 title: t('类型'),
                 dataIndex: 'type',
-                width: 110,
+                width: 120,
                 render: (value: string) =>
                   t(
                     (
@@ -754,56 +756,79 @@ export function OverviewTab({
                   />
                 ),
               },
-              { title: t('阶段'), dataIndex: 'stage', width: 180 },
+              {
+                title: t('阶段'),
+                dataIndex: 'stage',
+                width: 180,
+                render: (value: string) => (
+                  <EllipsisText title={value || '-'}>{value || '-'}</EllipsisText>
+                ),
+              },
               {
                 title: t('结果 / 错误'),
+                width: 320,
                 render: (_, record) => {
+                  let summary = '-';
+                  let danger = false;
                   if (record.error) {
-                    return <span style={{ color: 'var(--tm-danger)' }}>{record.error}</span>;
-                  }
-                  const result = record.result ?? {};
-                  if (record.type === 'test_plan' && result.planId) {
-                    const riskLevel = result.riskLevel ? String(result.riskLevel) : '';
-                    return t('计划已生成（{riskLevel}）', {
-                      riskLevel: riskLevel ? enumLabel('riskLevel', riskLevel, t) : '-',
-                    });
-                  }
-                  if (record.type === 'api_cases' && record.status === 'succeeded') {
-                    return t('生成 {generated} / 采纳候选 {saved} / 拒绝 {rejected}', {
-                      generated: result.generatedCount ?? 0,
-                      saved: result.savedCount ?? 0,
-                      rejected: result.rejectedCount ?? 0,
-                    });
-                  }
-                  if (record.type === 'test_suites' && record.status === 'succeeded') {
-                    return t('生成并保存 {count} 个套件', { count: result.savedCount ?? 0 });
-                  }
-                  if (record.type === 'test_data_sets' && record.status === 'succeeded') {
-                    return t('生成并保存 {count} 个数据集', { count: result.savedCount ?? 0 });
-                  }
-                  if (record.type === 'business_flows' && record.status === 'succeeded') {
-                    return t('分析并生成 {count} 条业务流（模型 v{version}）', {
-                      count: result.savedCount ?? 0,
-                      version: result.modelVersion ?? '-',
-                    });
-                  }
-                  if (record.type === 'endpoint_schemas' && record.status === 'succeeded') {
-                    const updated = Number(result.updatedCount ?? 0);
-                    const remaining = Number(result.remainingCount ?? 0);
-                    if (updated > 0) {
-                      return remaining > 0
-                        ? t(
-                            '补全 {updated} 个接口的请求参数 / 数据模型（模型 v{version}），仍有 {remaining} 个待补全',
-                            { updated, remaining, version: result.modelVersion ?? '-' },
-                          )
-                        : t(
-                            '补全 {updated} 个接口的请求参数 / 数据模型（模型 v{version}），已全部补全',
-                            { updated, version: result.modelVersion ?? '-' },
-                          );
+                    danger = true;
+                    summary = record.error;
+                  } else {
+                    const result = record.result ?? {};
+                    if (record.type === 'test_plan' && result.planId) {
+                      const riskLevel = result.riskLevel ? String(result.riskLevel) : '';
+                      summary = t('计划已生成（{riskLevel}）', {
+                        riskLevel: riskLevel ? enumLabel('riskLevel', riskLevel, t) : '-',
+                      });
+                    } else if (record.type === 'api_cases' && record.status === 'succeeded') {
+                      summary = t('生成 {generated} / 采纳候选 {saved} / 拒绝 {rejected}', {
+                        generated: result.generatedCount ?? 0,
+                        saved: result.savedCount ?? 0,
+                        rejected: result.rejectedCount ?? 0,
+                      });
+                    } else if (record.type === 'test_suites' && record.status === 'succeeded') {
+                      summary = t('生成并保存 {count} 个套件', {
+                        count: result.savedCount ?? 0,
+                      });
+                    } else if (record.type === 'test_data_sets' && record.status === 'succeeded') {
+                      summary = t('生成并保存 {count} 个数据集', {
+                        count: result.savedCount ?? 0,
+                      });
+                    } else if (record.type === 'business_flows' && record.status === 'succeeded') {
+                      summary = t('分析并生成 {count} 条业务流（模型 v{version}）', {
+                        count: result.savedCount ?? 0,
+                        version: result.modelVersion ?? '-',
+                      });
+                    } else if (
+                      record.type === 'endpoint_schemas' &&
+                      record.status === 'succeeded'
+                    ) {
+                      const updated = Number(result.updatedCount ?? 0);
+                      const remaining = Number(result.remainingCount ?? 0);
+                      if (updated > 0) {
+                        summary =
+                          remaining > 0
+                            ? t(
+                                '补全 {updated} 个接口的请求参数 / 数据模型（模型 v{version}），仍有 {remaining} 个待补全',
+                                { updated, remaining, version: result.modelVersion ?? '-' },
+                              )
+                            : t(
+                                '补全 {updated} 个接口的请求参数 / 数据模型（模型 v{version}），已全部补全',
+                                { updated, version: result.modelVersion ?? '-' },
+                              );
+                      } else {
+                        summary = String(result.message ?? t('接口模型已完整'));
+                      }
                     }
-                    return String(result.message ?? t('接口模型已完整'));
                   }
-                  return '-';
+                  return (
+                    <EllipsisText
+                      title={summary}
+                      style={{ color: danger ? 'var(--tm-danger)' : undefined }}
+                    >
+                      {summary}
+                    </EllipsisText>
+                  );
                 },
               },
               {

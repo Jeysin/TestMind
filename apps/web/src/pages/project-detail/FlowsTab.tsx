@@ -203,6 +203,7 @@ export function FlowsTab({
           loading={modelQuery.isLoading}
           dataSource={model?.flows ?? []}
           pagination={false}
+          scroll={{ x: 960 }}
           locale={{
             emptyText: model
               ? t('暂无业务流，可「新建业务流」或点击「AI 生成业务流」')
@@ -225,8 +226,14 @@ export function FlowsTab({
             ),
           }}
           columns={[
-            { title: t('业务流'), dataIndex: 'name', width: 200 },
-            { title: t('描述'), dataIndex: 'description', render: (value: string) => value || '-' },
+            { title: t('业务流'), dataIndex: 'name', width: 240, ellipsis: true },
+            {
+              title: t('描述'),
+              dataIndex: 'description',
+              width: 360,
+              ellipsis: true,
+              render: (value: string) => value || '-',
+            },
             {
               title: t('关联接口数'),
               width: 120,

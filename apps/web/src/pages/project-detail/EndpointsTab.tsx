@@ -21,6 +21,7 @@ import {
 } from 'antd';
 import { useMemo, useState } from 'react';
 import { AiGenerationProgress } from '@/components/AiGenerationProgress';
+import { EllipsisText } from '@/components/EllipsisText';
 import { useI18n } from '@/i18n';
 import { enumOptions, enumTagMeta } from '@/i18n/enums';
 import {
@@ -695,6 +696,7 @@ export function EndpointsTab({
           loading={modelQuery.isLoading}
           dataSource={endpoints}
           pagination={{ pageSize: 20 }}
+          scroll={{ x: 1420 }}
           locale={{
             emptyText: model
               ? onlyIncompleteActive
@@ -712,11 +714,16 @@ export function EndpointsTab({
             {
               title: t('路径'),
               dataIndex: 'path',
+              width: 300,
               render: (value: string, record) => (
-                <Space size={6} wrap>
-                  <span>{value}</span>
-                  {record.source === 'manual' && <Tag>{t('手工')}</Tag>}
-                </Space>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                  <EllipsisText title={value} style={{ flex: 1, minWidth: 0 }}>
+                    {value}
+                  </EllipsisText>
+                  {record.source === 'manual' && (
+                    <Tag style={{ marginInlineEnd: 0, flexShrink: 0 }}>{t('手工')}</Tag>
+                  )}
+                </div>
               ),
             },
             {
@@ -748,7 +755,14 @@ export function EndpointsTab({
                 );
               },
             },
-            { title: t('说明'), dataIndex: 'summary', render: (value: string) => value || '-' },
+            {
+              title: t('说明'),
+              dataIndex: 'summary',
+              width: 240,
+              render: (value: string) => (
+                <EllipsisText title={value || '-'}>{value || '-'}</EllipsisText>
+              ),
+            },
             {
               title: t('标签'),
               dataIndex: 'tags',
@@ -816,7 +830,15 @@ export function EndpointsTab({
       </Card>
 
       <Drawer
-        title={detail ? `${detail.method} ${detail.path}` : t('接口详情')}
+        title={
+          detail ? (
+            <EllipsisText title={`${detail.method} ${detail.path}`}>
+              {`${detail.method} ${detail.path}`}
+            </EllipsisText>
+          ) : (
+            t('接口详情')
+          )
+        }
         open={Boolean(detail)}
         width={760}
         onClose={() => setDetail(null)}

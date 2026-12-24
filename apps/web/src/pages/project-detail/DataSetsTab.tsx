@@ -126,9 +126,10 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
         loading={dataSetsQuery.isLoading}
         dataSource={dataSetsQuery.data?.items ?? []}
         pagination={false}
+        scroll={{ x: 1110 }}
         columns={[
-          { title: t('名称'), dataIndex: 'name' },
-          { title: t('描述'), dataIndex: 'description', ellipsis: true },
+          { title: t('名称'), dataIndex: 'name', width: 240, ellipsis: true },
+          { title: t('描述'), dataIndex: 'description', width: 320, ellipsis: true },
           {
             title: t('数据行数'),
             width: 100,
@@ -138,6 +139,7 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
           },
           {
             title: t('字段'),
+            width: 300,
             render: (_, record) => {
               const keys = new Set<string>();
               for (const row of record.rows ?? []) {

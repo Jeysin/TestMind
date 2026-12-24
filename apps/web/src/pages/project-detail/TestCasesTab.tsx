@@ -19,6 +19,7 @@ import {
 } from 'antd';
 import { useEffect, useState } from 'react';
 import { AiGenerationProgress } from '@/components/AiGenerationProgress';
+import { EllipsisText } from '@/components/EllipsisText';
 import { formatDateTime, useI18n } from '@/i18n';
 import {
   CASE_SCENARIO_VALUES,
@@ -698,7 +699,7 @@ export function TestCasesTab({
         loading={casesQuery.isLoading}
         dataSource={cases}
         pagination={{ pageSize: 20 }}
-        scroll={{ x: 1680 }}
+        scroll={{ x: 1920 }}
         columns={[
           {
             title: t('类型'),
@@ -737,52 +738,84 @@ export function TestCasesTab({
           },
           {
             title: t('接口 / 流程'),
-            width: 250,
-            render: (_, record) =>
-              isUiCase(record) ? (
-                <span>
-                  <Tag color="purple">UI</Tag>
-                  {record.path || '/'}
-                  <Tag style={{ marginLeft: 4 }}>
+            width: 280,
+            render: (_, record) => {
+              const targetPath = record.path || '/';
+              return isUiCase(record) ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+                  <Tag color="purple" style={{ marginInlineEnd: 0, flexShrink: 0 }}>
+                    UI
+                  </Tag>
+                  <EllipsisText title={targetPath} style={{ flex: 1, minWidth: 0 }}>
+                    {targetPath}
+                  </EllipsisText>
+                  <Tag style={{ marginInlineEnd: 0, flexShrink: 0 }}>
                     {t('{count} 步', { count: record.steps?.length ?? 0 })}
                   </Tag>
-                </span>
+                </div>
               ) : (
-                <span>
-                  <Tag color="blue">{record.method}</Tag>
-                  {record.path}
-                </span>
-              ),
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+                  <Tag color="blue" style={{ marginInlineEnd: 0, flexShrink: 0 }}>
+                    {record.method}
+                  </Tag>
+                  <EllipsisText title={targetPath} style={{ flex: 1, minWidth: 0 }}>
+                    {targetPath}
+                  </EllipsisText>
+                </div>
+              );
+            },
           },
           {
             title: t('用例'),
-            render: (_, record) => (
-              <div>
-                <Tooltip
-                  title={
-                    (record.validationReport as { rationale?: string } | undefined)?.rationale ??
-                    record.description
-                  }
-                >
-                  <span>{record.name}</span>
-                </Tooltip>
-                <div style={{ marginTop: 4 }}>
-                  {(record.tags ?? []).map((tag) => (
-                    <Tag
-                      key={tag}
-                      color="geekblue"
-                      style={{ marginBottom: 2, cursor: 'pointer' }}
-                      onClick={() => {
-                        setTagInput(tag);
-                        setTagFilter(tag);
+            width: 360,
+            render: (_, record) => {
+              const rationale = (record.validationReport as { rationale?: string } | undefined)
+                ?.rationale;
+              return (
+                <div style={{ minWidth: 0 }}>
+                  <Tooltip
+                    title={
+                      rationale || record.description ? (
+                        <div>
+                          <div>{record.name}</div>
+                          <div style={{ marginTop: 4, opacity: 0.85 }}>
+                            {rationale ?? record.description}
+                          </div>
+                        </div>
+                      ) : (
+                        record.name
+                      )
+                    }
+                  >
+                    <span
+                      style={{
+                        display: 'block',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
                       }}
                     >
-                      {tag}
-                    </Tag>
-                  ))}
+                      {record.name}
+                    </span>
+                  </Tooltip>
+                  <div style={{ marginTop: 4 }}>
+                    {(record.tags ?? []).map((tag) => (
+                      <Tag
+                        key={tag}
+                        color="geekblue"
+                        style={{ marginBottom: 2, cursor: 'pointer' }}
+                        onClick={() => {
+                          setTagInput(tag);
+                          setTagFilter(tag);
+                        }}
+                      >
+                        {tag}
+                      </Tag>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ),
+              );
+            },
           },
           {
             title: t('计划'),
