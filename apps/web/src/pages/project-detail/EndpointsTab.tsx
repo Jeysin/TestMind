@@ -8,13 +8,13 @@ import {
   Form,
   Input,
   InputNumber,
-  Modal,
   message,
   Popconfirm,
   Select,
   Space,
   Switch,
   Table,
+  Tabs,
   Tag,
   Tooltip,
   Typography,
@@ -1025,17 +1025,35 @@ export function EndpointsTab({
         )}
       </Drawer>
 
-      <Modal
+      <Drawer
         title={editing ? t('编辑接口') : t('新建接口')}
         open={modalOpen}
-        onCancel={() => {
+        onClose={() => {
           setModalOpen(false);
           setEditing(null);
         }}
-        onOk={() => form.submit()}
-        confirmLoading={saveMutation.isPending}
-        width={760}
+        width={900}
         destroyOnHidden
+        footer={
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button
+              onClick={() => {
+                setModalOpen(false);
+                setEditing(null);
+              }}
+            >
+              {t('取消')}
+            </Button>
+            <Button
+              type="primary"
+              loading={saveMutation.isPending}
+              disabled={!canEdit}
+              onClick={() => form.submit()}
+            >
+              {t('保存')}
+            </Button>
+          </div>
+        }
       >
         <Form
           form={form}
@@ -1043,96 +1061,142 @@ export function EndpointsTab({
           requiredMark={false}
           onFinish={(values) => saveMutation.mutate(values)}
         >
-          <Space size={16} wrap>
-            <Form.Item label={t('方法')} name="method" rules={[{ required: true }]}>
-              <Select style={{ width: 130 }} options={METHOD_OPTIONS} />
-            </Form.Item>
-            <Form.Item
-              label={t('路径')}
-              name="path"
-              rules={[{ required: true, message: t('请输入路径') }]}
-            >
-              <Input style={{ width: 320 }} placeholder="/api/orders/{id}" maxLength={500} />
-            </Form.Item>
-            <Form.Item label="operationId" name="operationId">
-              <Input
-                style={{ width: 200 }}
-                placeholder={t('可选，如 createOrder')}
-                maxLength={200}
-              />
-            </Form.Item>
-          </Space>
-          <Form.Item label={t('说明')} name="summary">
-            <Input.TextArea rows={2} placeholder={t('可选：接口用途说明')} maxLength={2000} />
-          </Form.Item>
-          <Form.Item label={t('标签')} name="tags">
-            <Select mode="tags" placeholder={t('输入标签后回车，如 order / core')} />
-          </Form.Item>
-          <Form.Item
-            label={t('请求参数（JSON 数组，如 path / query / header 参数）')}
-            name="parametersText"
-            rules={[
+          <Tabs
+            items={[
               {
-                validator: (_, value) => validateJsonText(_, value, t('请求参数'), t, true),
+                key: 'basic',
+                label: t('基本信息'),
+                forceRender: true,
+                children: (
+                  <div>
+                    <Space size={16} wrap>
+                      <Form.Item label={t('方法')} name="method" rules={[{ required: true }]}>
+                        <Select style={{ width: 130 }} options={METHOD_OPTIONS} />
+                      </Form.Item>
+                      <Form.Item
+                        label={t('路径')}
+                        name="path"
+                        rules={[{ required: true, message: t('请输入路径') }]}
+                      >
+                        <Input
+                          style={{ width: 380 }}
+                          placeholder="/api/orders/{id}"
+                          maxLength={500}
+                        />
+                      </Form.Item>
+                      <Form.Item label="operationId" name="operationId">
+                        <Input
+                          style={{ width: 220 }}
+                          placeholder={t('可选，如 createOrder')}
+                          maxLength={200}
+                        />
+                      </Form.Item>
+                    </Space>
+                    <Form.Item label={t('说明')} name="summary">
+                      <Input.TextArea
+                        rows={3}
+                        placeholder={t('可选：接口用途说明')}
+                        maxLength={2000}
+                      />
+                    </Form.Item>
+                    <Form.Item label={t('标签')} name="tags">
+                      <Select mode="tags" placeholder={t('输入标签后回车，如 order / core')} />
+                    </Form.Item>
+                    <Space size={16} wrap align="start">
+                      <Form.Item label={t('请求 Content-Type')} name="requestContentType">
+                        <Input
+                          style={{ width: 260 }}
+                          placeholder={t('例如 application/json')}
+                          maxLength={100}
+                        />
+                      </Form.Item>
+                      <Form.Item label={t('成功状态码')} name="successCode">
+                        <InputNumber min={100} max={599} style={{ width: 130 }} />
+                      </Form.Item>
+                      <Form.Item label={t('需要鉴权')} name="requiresAuth" valuePropName="checked">
+                        <Switch />
+                      </Form.Item>
+                      <Form.Item
+                        label={t('风险等级')}
+                        name="riskLevel"
+                        rules={[{ required: true }]}
+                      >
+                        <Select style={{ width: 130 }} options={enumOptions('riskLevel', t)} />
+                      </Form.Item>
+                    </Space>
+                  </div>
+                ),
+              },
+              {
+                key: 'parameters',
+                label: t('请求参数'),
+                forceRender: true,
+                children: (
+                  <Form.Item
+                    label={t('请求参数（JSON 数组，如 path / query / header 参数）')}
+                    name="parametersText"
+                    rules={[
+                      {
+                        validator: (_, value) => validateJsonText(_, value, t('请求参数'), t, true),
+                      },
+                    ]}
+                  >
+                    <Input.TextArea
+                      rows={16}
+                      style={JSON_TEXT_STYLE}
+                      placeholder='[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]'
+                    />
+                  </Form.Item>
+                ),
+              },
+              {
+                key: 'requestSchema',
+                label: t('请求模型'),
+                forceRender: true,
+                children: (
+                  <Form.Item
+                    label={t('请求数据模型（Request Schema，JSON Schema）')}
+                    name="requestSchemaText"
+                    rules={[
+                      {
+                        validator: (_, value) => validateJsonText(_, value, t('请求数据模型'), t),
+                      },
+                    ]}
+                  >
+                    <Input.TextArea
+                      rows={18}
+                      style={JSON_TEXT_STYLE}
+                      placeholder='{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}'
+                    />
+                  </Form.Item>
+                ),
+              },
+              {
+                key: 'responseSchema',
+                label: t('响应模型'),
+                forceRender: true,
+                children: (
+                  <Form.Item
+                    label={t('响应数据模型（Response Schema，JSON Schema）')}
+                    name="responseSchemaText"
+                    rules={[
+                      {
+                        validator: (_, value) => validateJsonText(_, value, t('响应数据模型'), t),
+                      },
+                    ]}
+                  >
+                    <Input.TextArea
+                      rows={18}
+                      style={JSON_TEXT_STYLE}
+                      placeholder='{"type":"object","properties":{"id":{"type":"string"}}}'
+                    />
+                  </Form.Item>
+                ),
               },
             ]}
-          >
-            <Input.TextArea
-              rows={4}
-              style={JSON_TEXT_STYLE}
-              placeholder='[{"name":"id","in":"path","required":true,"schema":{"type":"string"}}]'
-            />
-          </Form.Item>
-          <Form.Item label={t('请求 Content-Type')} name="requestContentType">
-            <Input
-              style={{ width: 260 }}
-              placeholder={t('例如 application/json')}
-              maxLength={100}
-            />
-          </Form.Item>
-          <Form.Item
-            label={t('请求数据模型（Request Schema，JSON Schema）')}
-            name="requestSchemaText"
-            rules={[
-              {
-                validator: (_, value) => validateJsonText(_, value, t('请求数据模型'), t),
-              },
-            ]}
-          >
-            <Input.TextArea
-              rows={5}
-              style={JSON_TEXT_STYLE}
-              placeholder='{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}'
-            />
-          </Form.Item>
-          <Form.Item
-            label={t('响应数据模型（Response Schema，JSON Schema）')}
-            name="responseSchemaText"
-            rules={[
-              {
-                validator: (_, value) => validateJsonText(_, value, t('响应数据模型'), t),
-              },
-            ]}
-          >
-            <Input.TextArea
-              rows={5}
-              style={JSON_TEXT_STYLE}
-              placeholder='{"type":"object","properties":{"id":{"type":"string"}}}'
-            />
-          </Form.Item>
-          <Space size={16} wrap align="start">
-            <Form.Item label={t('成功状态码')} name="successCode">
-              <InputNumber min={100} max={599} style={{ width: 130 }} />
-            </Form.Item>
-            <Form.Item label={t('需要鉴权')} name="requiresAuth" valuePropName="checked">
-              <Switch />
-            </Form.Item>
-            <Form.Item label={t('风险等级')} name="riskLevel" rules={[{ required: true }]}>
-              <Select style={{ width: 130 }} options={enumOptions('riskLevel', t)} />
-            </Form.Item>
-          </Space>
+          />
         </Form>
-      </Modal>
+      </Drawer>
     </div>
   );
 }

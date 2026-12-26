@@ -46,7 +46,10 @@
 
   /* Data surfaces */
   --tm-table-head-bg: rgba(244, 247, 253, 0.85);
+  --tm-table-head-bg-solid: #f4f7fd;
+  --tm-table-row-bg: #ffffff;
   --tm-row-hover: rgba(47, 98, 255, 0.045);
+  --tm-row-hover-solid: #f1f5ff;
   --tm-code-bg: #f5f7fc;
   --tm-code-text: #22304f;
 
@@ -135,7 +138,10 @@ html[data-theme="paper"] {
   --tm-shadow-pop: 0 20px 48px -18px rgba(70, 55, 30, 0.28);
 
   --tm-table-head-bg: #f5eddc;
+  --tm-table-head-bg-solid: #f5eddc;
+  --tm-table-row-bg: #fdf8ec;
   --tm-row-hover: rgba(47, 109, 142, 0.05);
+  --tm-row-hover-solid: #f3ead8;
   --tm-code-bg: #f5eddc;
   --tm-code-text: #4a3f2c;
 
@@ -217,7 +223,10 @@ html[data-theme="dark"] {
   --tm-shadow-pop: 0 6px 16px rgba(0, 0, 0, 0.5);
 
   --tm-table-head-bg: #1a1a1a;
+  --tm-table-head-bg-solid: #1a1a1a;
+  --tm-table-row-bg: #141414;
   --tm-row-hover: rgba(255, 255, 255, 0.04);
+  --tm-row-hover-solid: #1f1f1f;
   --tm-code-bg: #1a1a1a;
   --tm-code-text: rgba(255, 255, 255, 0.85);
 
@@ -297,7 +306,10 @@ html[data-theme="dark-classic"] {
   --tm-shadow-pop: 0 28px 70px -18px rgba(0, 0, 0, 0.8);
 
   --tm-table-head-bg: rgba(120, 140, 200, 0.07);
+  --tm-table-head-bg-solid: #131b2e;
+  --tm-table-row-bg: #0d1324;
   --tm-row-hover: rgba(91, 124, 255, 0.08);
+  --tm-row-hover-solid: #131c31;
   --tm-code-bg: #070c17;
   --tm-code-text: #cfd9f5;
 
@@ -1067,6 +1079,21 @@ body {
 .ant-table-wrapper .ant-table-tbody > tr.ant-table-row:hover > td,
 .ant-table-wrapper .ant-table-tbody > tr.ant-table-row-selected > td {
   background: var(--tm-row-hover) !important;
+}
+
+/* 固定列必须使用不透明背景，否则横向滚动时下层单元格内容会透出并重叠。
+   Ant Design 6 使用 ant-table-cell-fix / -start / -end，旧版本使用 -fix-left / -fix-right，这里统一用属性匹配。 */
+.ant-table-wrapper .ant-table-thead > tr > th[class*="ant-table-cell-fix"] {
+  background: var(--tm-table-head-bg-solid) !important;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td[class*="ant-table-cell-fix"] {
+  background: var(--tm-table-row-bg) !important;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row:hover > td[class*="ant-table-cell-fix"],
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row-selected > td[class*="ant-table-cell-fix"] {
+  background: var(--tm-row-hover-solid) !important;
 }
 
 .ant-table-wrapper .ant-table-tbody > tr.ant-table-placeholder > td {

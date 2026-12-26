@@ -195,17 +195,17 @@ test('M4 UI: defect creation from failed result, regression loop and close', asy
     page.locator('[role="tabpanel"]:visible').getByText('失败').first(),
   ).toBeVisible({ timeout: 15000 });
   await page.getByRole('button', { name: '查看报告' }).first().click();
-  const reportModal = page.locator('.ant-modal', { hasText: '运行报告 —' });
-  await expect(reportModal).toBeVisible();
-  await reportModal.locator('.ant-table-row-expand-icon').first().click();
-  await reportModal.getByRole('button', { name: '创建缺陷' }).click();
+  const reportDrawer = page.locator('.ant-drawer:visible', { hasText: '运行报告 —' });
+  await expect(reportDrawer).toBeVisible();
+  await reportDrawer.locator('.ant-table-row-expand-icon').first().click();
+  await reportDrawer.getByRole('button', { name: '创建缺陷' }).click();
   await expect(page.locator('.ant-modal-title', { hasText: '创建缺陷' })).toBeVisible();
   await page.getByPlaceholder('如 1.0.0').fill('1.0.0');
   await page.locator('.ant-modal-footer .ant-btn-primary').last().click();
   await expect(page.getByText(/已创建缺陷 BUG-1/)).toBeVisible();
   await expect(page.getByText('关联缺陷（共 1')).toBeVisible();
-  await reportModal.locator('.ant-modal-footer button').click();
-  await expect(page.locator('.ant-modal-title', { hasText: '运行报告 —' })).toHaveCount(0);
+  await reportDrawer.locator('.ant-drawer-footer button').click();
+  await expect(page.locator('.ant-drawer-title', { hasText: '运行报告 —' })).toHaveCount(0);
 
   // Defects tab -> open detail drawer
   await openProjectTab(page, '缺陷管理');
@@ -249,9 +249,9 @@ test('M4 UI: defect creation from failed result, regression loop and close', asy
 
   // Manual defect creation through UI
   await page.getByRole('button', { name: '新建缺陷' }).click();
-  await expect(page.locator('.ant-modal-title', { hasText: '新建缺陷' })).toBeVisible();
+  await expect(page.locator('.ant-drawer-title', { hasText: '新建缺陷' })).toBeVisible();
   await page.getByLabel('缺陷标题').fill('E2E manual defect');
-  await page.locator('.ant-modal-footer .ant-btn-primary').last().click();
+  await page.locator('.ant-drawer-footer .ant-btn-primary').last().click();
   await expect(page.getByText(/已创建缺陷 BUG-2/)).toBeVisible();
   const secondDrawer = page.locator('.ant-drawer-body', { hasText: 'BUG-2' });
   await expect(secondDrawer).toBeVisible();

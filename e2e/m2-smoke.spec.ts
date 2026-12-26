@@ -55,6 +55,8 @@ test('import OpenAPI and generate API cases through the UI', async ({ page, requ
   ).toBeVisible({ timeout: 15000 });
 
   await page.getByRole('button', { name: 'AI 生成接口用例' }).click();
+  await page.getByRole('button', { name: '全选' }).click();
+  await page.locator('.ant-modal-footer .ant-btn-primary').last().click();
   await expect(page.getByText(/生成任务已创建/)).toBeVisible();
   await expect
     .poll(

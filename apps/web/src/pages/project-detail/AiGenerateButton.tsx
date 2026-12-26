@@ -1,5 +1,5 @@
 import { Button, Input, Modal } from 'antd';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { GenerationLanguageSelect } from '@/components/GenerationLanguageSelect';
 import { type Locale, useI18n } from '@/i18n';
 
@@ -16,6 +16,9 @@ export function AiGenerateButton({
   buttonType = 'primary',
   size,
   requirePrompt = false,
+  extra,
+  okDisabled = false,
+  onOpenChange,
   onGenerate,
 }: {
   projectId: string;
@@ -28,6 +31,9 @@ export function AiGenerateButton({
   buttonType?: 'primary' | 'default';
   size?: 'small' | 'middle' | 'large';
   requirePrompt?: boolean;
+  extra?: ReactNode;
+  okDisabled?: boolean;
+  onOpenChange?: (open: boolean) => void;
   onGenerate: (prompt?: string, locale?: Locale) => void;
 }) {
   const { t } = useI18n();
@@ -35,10 +41,15 @@ export function AiGenerateButton({
   const [prompt, setPrompt] = useState('');
   const [localeOverride, setLocaleOverride] = useState<Locale | ''>('');
 
+  const updateOpen = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
+
   const submit = () => {
     const trimmed = prompt.trim();
     onGenerate(trimmed || undefined, localeOverride || undefined);
-    setOpen(false);
+    updateOpen(false);
     setPrompt('');
     setLocaleOverride('');
   };
@@ -50,19 +61,20 @@ export function AiGenerateButton({
         size={size}
         disabled={disabled}
         loading={loading}
-        onClick={() => setOpen(true)}
+        onClick={() => updateOpen(true)}
       >
         {label}
       </Button>
       <Modal
         title={title ?? label}
         open={open}
-        onCancel={() => setOpen(false)}
+        onCancel={() => updateOpen(false)}
         onOk={submit}
         okText={requirePrompt ? t('开始修改') : t('开始生成')}
-        okButtonProps={{ disabled: requirePrompt && !prompt.trim() }}
+        okButtonProps={{ disabled: (requirePrompt && !prompt.trim()) || okDisabled }}
         cancelText={t('取消')}
-        width={560}
+        width={extra ? 680 : 560}
+        styles={{ body: { maxHeight: 'calc(100vh - 240px)', overflowY: 'auto' } }}
         destroyOnHidden
       >
         {description && (
@@ -76,6 +88,7 @@ export function AiGenerateButton({
             {description}
           </div>
         )}
+        {extra}
         <GenerationLanguageSelect
           projectId={projectId}
           value={localeOverride}

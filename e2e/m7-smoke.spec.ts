@@ -119,9 +119,9 @@ test('M7 UI: generate UI cases, run with Playwright, layer-2 heal, proposals and
 
   // Edit modal opens (manual editing entry)
   await loginCaseRow.getByRole('button', { name: /编\s*辑/ }).click();
-  await expect(page.locator('.ant-modal-title', { hasText: '编辑 UI 用例' })).toBeVisible();
-  await page.locator('.ant-modal-close').last().click();
-  await expect(page.locator('.ant-modal-title', { hasText: '编辑 UI 用例' })).toHaveCount(0);
+  await expect(page.locator('.ant-drawer-title', { hasText: '编辑 UI 用例' })).toBeVisible();
+  await page.locator('.ant-drawer-close').last().click();
+  await expect(page.locator('.ant-drawer-title', { hasText: '编辑 UI 用例' })).toHaveCount(0);
 
   // Run the login case and view report drawer (steps + artifacts)
   await loginCaseRow.getByRole('button', { name: /运\s*行/ }).click();

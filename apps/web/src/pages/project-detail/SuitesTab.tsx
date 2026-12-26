@@ -1,5 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Form, Input, Modal, message, Popconfirm, Select, Space, Table, Tag } from 'antd';
+import {
+  Button,
+  Drawer,
+  Form,
+  Input,
+  message,
+  Popconfirm,
+  Select,
+  Space,
+  Table,
+  Tabs,
+  Tag,
+} from 'antd';
 import { useState } from 'react';
 import { AiGenerationProgress } from '@/components/AiGenerationProgress';
 import { EllipsisText } from '@/components/EllipsisText';
@@ -261,14 +273,25 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
         ]}
       />
 
-      <Modal
+      <Drawer
         title={editing ? t('编辑套件') : t('新建套件')}
         open={modalOpen}
-        onCancel={() => setModalOpen(false)}
-        onOk={() => form.submit()}
-        confirmLoading={saveMutation.isPending}
-        width={760}
+        onClose={() => setModalOpen(false)}
+        width={800}
         destroyOnHidden
+        footer={
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button onClick={() => setModalOpen(false)}>{t('取消')}</Button>
+            <Button
+              type="primary"
+              loading={saveMutation.isPending}
+              disabled={!canEdit}
+              onClick={() => form.submit()}
+            >
+              {t('保存')}
+            </Button>
+          </div>
+        }
       >
         <Form
           form={form}
@@ -276,45 +299,78 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
           requiredMark={false}
           onFinish={(values) => saveMutation.mutate(values)}
         >
-          <Form.Item
-            label={t('套件名称')}
-            name="name"
-            rules={[{ required: true, message: t('请输入套件名称') }]}
-          >
-            <Input maxLength={200} placeholder={t('例如：核心链路冒烟')} />
-          </Form.Item>
-          <Form.Item label={t('描述')} name="description">
-            <Input.TextArea rows={2} />
-          </Form.Item>
-          <Form.Item label={t('类型')} name="type" rules={[{ required: true }]}>
-            <Select style={{ width: 180 }} options={enumOptions('suiteType', t)} />
-          </Form.Item>
-          <Form.Item label={t('包含用例')} name="caseIds">
-            <Select
-              mode="multiple"
-              allowClear
-              showSearch
-              optionFilterProp="label"
-              placeholder={t('选择要加入套件的测试用例（接口 / UI）')}
-              loading={casesQuery.isLoading}
-              options={cases.map((item) => ({
-                value: item.id,
-                label: `${
-                  item.type === 'api' ? item.method : enumLabel('caseType', item.type, t)
-                } · ${item.name} [${enumLabel('scenario', item.scenario, t)}] v${item.version}`,
-              }))}
-            />
-          </Form.Item>
+          <Tabs
+            items={[
+              {
+                key: 'basic',
+                label: t('基本信息'),
+                forceRender: true,
+                children: (
+                  <div>
+                    <Form.Item
+                      label={t('套件名称')}
+                      name="name"
+                      rules={[{ required: true, message: t('请输入套件名称') }]}
+                    >
+                      <Input maxLength={200} placeholder={t('例如：核心链路冒烟')} />
+                    </Form.Item>
+                    <Form.Item label={t('描述')} name="description">
+                      <Input.TextArea rows={3} />
+                    </Form.Item>
+                    <Form.Item label={t('类型')} name="type" rules={[{ required: true }]}>
+                      <Select style={{ width: 200 }} options={enumOptions('suiteType', t)} />
+                    </Form.Item>
+                  </div>
+                ),
+              },
+              {
+                key: 'cases',
+                label: t('用例编排'),
+                forceRender: true,
+                children: (
+                  <Form.Item label={t('包含用例')} name="caseIds">
+                    <Select
+                      mode="multiple"
+                      allowClear
+                      showSearch
+                      optionFilterProp="label"
+                      style={{ width: '100%' }}
+                      placeholder={t('选择要加入套件的测试用例（接口 / UI）')}
+                      loading={casesQuery.isLoading}
+                      options={cases.map((item) => ({
+                        value: item.id,
+                        label: `${
+                          item.type === 'api' ? item.method : enumLabel('caseType', item.type, t)
+                        } · ${item.name} [${enumLabel('scenario', item.scenario, t)}] v${item.version}`,
+                      }))}
+                    />
+                  </Form.Item>
+                ),
+              },
+            ]}
+          />
         </Form>
-      </Modal>
+      </Drawer>
 
-      <Modal
+      <Drawer
         title={t('运行套件 — {name}', { name: runningSuite?.name ?? '' })}
         open={Boolean(runningSuite)}
-        onCancel={() => setRunningSuite(null)}
-        onOk={() => runForm.submit()}
-        confirmLoading={runMutation.isPending}
+        onClose={() => setRunningSuite(null)}
+        width={620}
         destroyOnHidden
+        footer={
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button onClick={() => setRunningSuite(null)}>{t('取消')}</Button>
+            <Button
+              type="primary"
+              loading={runMutation.isPending}
+              disabled={!canEdit}
+              onClick={() => runForm.submit()}
+            >
+              {t('开始运行')}
+            </Button>
+          </div>
+        }
       >
         <Form
           form={runForm}
@@ -352,7 +408,7 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
             />
           </Form.Item>
         </Form>
-      </Modal>
+      </Drawer>
     </div>
   );
 }

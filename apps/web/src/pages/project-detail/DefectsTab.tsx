@@ -7,7 +7,6 @@ import {
   Drawer,
   Form,
   Input,
-  Modal,
   message,
   Popconfirm,
   Select,
@@ -649,14 +648,25 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
         ]}
       />
 
-      <Modal
+      <Drawer
         title={t('新建缺陷')}
         open={createOpen}
-        onCancel={() => setCreateOpen(false)}
-        onOk={() => createForm.submit()}
-        confirmLoading={createMutation.isPending}
-        width={760}
+        onClose={() => setCreateOpen(false)}
+        width={800}
         destroyOnHidden
+        footer={
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button onClick={() => setCreateOpen(false)}>{t('取消')}</Button>
+            <Button
+              type="primary"
+              loading={createMutation.isPending}
+              disabled={!canEdit}
+              onClick={() => createForm.submit()}
+            >
+              {t('创建')}
+            </Button>
+          </div>
+        }
       >
         <Form
           form={createForm}
@@ -666,16 +676,27 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
         >
           {renderFormFields(false)}
         </Form>
-      </Modal>
+      </Drawer>
 
-      <Modal
+      <Drawer
         title={t('编辑缺陷')}
         open={editOpen}
-        onCancel={() => setEditOpen(false)}
-        onOk={() => editForm.submit()}
-        confirmLoading={editMutation.isPending}
-        width={760}
+        onClose={() => setEditOpen(false)}
+        width={800}
         destroyOnHidden
+        footer={
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button onClick={() => setEditOpen(false)}>{t('取消')}</Button>
+            <Button
+              type="primary"
+              loading={editMutation.isPending}
+              disabled={!canEdit}
+              onClick={() => editForm.submit()}
+            >
+              {t('保存')}
+            </Button>
+          </div>
+        }
       >
         <Form
           form={editForm}
@@ -685,7 +706,7 @@ export function DefectsTab({ projectId, role }: { projectId: string; role: strin
         >
           {renderFormFields(true)}
         </Form>
-      </Modal>
+      </Drawer>
 
       <Drawer
         title={detail ? `${detail.code} · ${detail.title}` : t('缺陷详情')}

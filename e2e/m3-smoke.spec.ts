@@ -185,22 +185,24 @@ test('M3 UI: asset versions, suites, runs/reports and share page', async ({ page
   await expect(page.getByText('共 1 条')).toBeVisible();
   const healthRow = page.locator('tr', { hasText: 'GET /health - positive' }).first();
   await healthRow.getByRole('button', { name: '版本' }).click();
-  await expect(page.getByText(/版本历史与执行记录/)).toBeVisible();
-  await expect(page.locator('.ant-modal').getByText('v1', { exact: true }).first()).toBeVisible();
-  await page.locator('.ant-modal-close').last().click();
+  await expect(page.getByText('版本历史').first()).toBeVisible();
+  await expect(page.locator('.ant-drawer').getByText('v1', { exact: true }).first()).toBeVisible();
+  await page.locator('.ant-drawer-close').last().click();
 
   await healthRow.getByRole('button', { name: '编辑' }).click();
-  await expect(page.getByText('编辑用例')).toBeVisible();
+  await expect(page.locator('.ant-drawer')).toBeVisible();
   await page.getByLabel('描述').fill('E2E 更新描述');
   await page.getByLabel('变更说明').fill('E2E 变更说明');
-  await page.locator('.ant-modal-footer .ant-btn-primary').last().click();
+  await page.locator('.ant-drawer-footer .ant-btn-primary').last().click();
   await expect(page.getByText(/用例已保存/)).toBeVisible();
 
   await healthRow.getByRole('button', { name: '版本' }).click();
-  await expect(page.getByText(/版本历史与执行记录/)).toBeVisible();
-  await expect(page.locator('.ant-modal').getByText('v2', { exact: true }).first()).toBeVisible();
-  await expect(page.locator('.ant-modal').getByText('description', { exact: true })).toBeVisible();
-  await page.locator('.ant-modal-close').last().click();
+  await expect(page.getByText('版本历史').first()).toBeVisible();
+  await expect(page.locator('.ant-drawer').getByText('v2', { exact: true }).first()).toBeVisible();
+  await expect(
+    page.locator('.ant-drawer').getByText('description', { exact: true }),
+  ).toBeVisible();
+  await page.locator('.ant-drawer-close').last().click();
 
   await searchInput.fill('');
   await searchInput.press('Enter');
@@ -210,10 +212,10 @@ test('M3 UI: asset versions, suites, runs/reports and share page', async ({ page
   await openProjectTab(page, '测试套件');
   await expect(page.getByText('e2e-smoke-suite')).toBeVisible();
   await page.getByRole('button', { name: '运行' }).click();
-  await expect(page.locator('.ant-modal-title', { hasText: '运行套件' })).toBeVisible();
-  await page.locator('.ant-modal-footer .ant-btn-primary').last().click();
+  await expect(page.locator('.ant-drawer-title', { hasText: '运行套件' })).toBeVisible();
+  await page.locator('.ant-drawer-footer .ant-btn-primary').last().click();
   await expect(page.getByText(/已创建运行/)).toBeVisible();
-  await expect(page.locator('.ant-modal-title', { hasText: '运行套件' })).toHaveCount(0);
+  await expect(page.locator('.ant-drawer-title', { hasText: '运行套件' })).toHaveCount(0);
 
   // Runs tab: wait for success and open the report
   await openProjectTab(page, '测试报告');
@@ -223,9 +225,9 @@ test('M3 UI: asset versions, suites, runs/reports and share page', async ({ page
   await page.getByRole('button', { name: '查看报告' }).first().click();
   await expect(page.getByText(/运行报告 —/)).toBeVisible();
   await expect(page.getByText('通过率').first()).toBeVisible();
-  await page.locator('.ant-modal .ant-table-row-expand-icon').first().click();
+  await page.locator('.ant-drawer .ant-table-row-expand-icon').first().click();
   await expect(page.getByText('请求快照')).toBeVisible();
-  await page.locator('.ant-modal-footer button').click();
+  await page.locator('.ant-drawer-footer button').click();
 
   // Share page (public read-only report)
   const runsResponse = (await (
@@ -245,8 +247,9 @@ test('M3 UI: asset versions, suites, runs/reports and share page', async ({ page
   await openProjectTab(page, '测试数据');
   await page.getByRole('button', { name: '新建数据集' }).click();
   await page.getByLabel('名称').fill('e2e-dataset');
+  await page.getByRole('tab', { name: '数据行' }).click();
   await page.getByLabel('数据行（JSON 对象数组）').fill('[{"statusFilter":"open"}]');
-  await page.locator('.ant-modal-footer .ant-btn-primary').last().click();
+  await page.locator('.ant-drawer-footer .ant-btn-primary').last().click();
   await expect(page.getByText(/数据集已创建/)).toBeVisible();
   await expect(page.getByText('e2e-dataset')).toBeVisible();
 });

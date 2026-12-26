@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   Descriptions,
+  Drawer,
   Form,
   Input,
   Modal,
@@ -454,11 +455,15 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
         ]}
       />
 
-      <Modal
+      <Drawer
         title={t('运行报告 — {name}', { name: report?.run.name ?? '' })}
         open={Boolean(reportRunId)}
-        onCancel={() => setReportRunId(null)}
-        footer={<Button onClick={() => setReportRunId(null)}>{t('关闭')}</Button>}
+        onClose={() => setReportRunId(null)}
+        footer={
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Button onClick={() => setReportRunId(null)}>{t('关闭')}</Button>
+          </div>
+        }
         width={1080}
         destroyOnHidden
       >
@@ -715,7 +720,7 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
             />
           </div>
         )}
-      </Modal>
+      </Drawer>
 
       <Modal
         title={t('分享报告（只读链接）')}

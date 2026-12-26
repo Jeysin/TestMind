@@ -462,4 +462,40 @@ export const enProjectAssets: Record<string, string> = {
   已新增用例并关联到当前计划: 'Case created and linked to this plan',
   '已确认 {count} 条用例': 'Confirmed {count} cases',
   '沙箱预检存在提示，请人工复核': 'Sandbox precheck has notices; please review manually',
+
+  // Endpoint selection & case drawer
+  选择要生成用例的接口: 'Select endpoints to generate cases for',
+  全选: 'Select all',
+  清空: 'Clear',
+  '已选 {selected} / {total} 个接口': 'Selected {selected} / {total} endpoints',
+  '搜索接口方法、路径或说明': 'Search endpoint method, path or summary',
+  没有匹配的接口: 'No matching endpoints',
+  '仅针对所选接口生成用例；未选择的接口不会调用 AI 生成。':
+    'Cases are generated only for the selected endpoints; unselected endpoints will not call AI.',
+  'AI 将基于所选接口与当前系统模型生成可执行接口用例；请先选择目标接口，并可补充关注重点、场景或风格要求。':
+    'AI generates executable API test cases based on the selected endpoints and the current system model. Select target endpoints first, then optionally add focus points, scenarios or style requirements.',
+  '置信 {percent}%': 'Confidence {percent}%',
+  '断言 {strength}/4': 'Assertions {strength}/4',
+  '置信度 {percent}%': 'Confidence {percent}%',
+  '断言强度 {strength}/4': 'Assertion strength {strength}/4',
+  'UI 自动化用例使用结构化编辑器维护步骤与定位器，可点击下方按钮进入编辑。':
+    'UI automation cases use a structured editor for steps and locators. Click the button below to edit.',
+  '编辑 UI 用例': 'Edit UI case',
+  '入口 / 路径': 'Entry / path',
+  步骤数: 'Steps',
+  基本信息: 'Basic info',
+  请求配置: 'Request config',
+  断言与提取: 'Assertions & extraction',
+  脚本: 'Scripts',
+  版本历史: 'Version history',
+  运行与自愈: 'Runs & healing',
+  '请求体为 JSON 对象，支持 {{变量}} 与 {{secret:KEY}} 占位符。':
+    'The request body is a JSON object and supports {{variable}} and {{secret:KEY}} placeholders.',
+  保存修改: 'Save changes',
+  创建用例: 'Create case',
+  用例编排: 'Cases',
+  数据行: 'Data rows',
+  变量: 'Variables',
+  负载与阈值: 'Load & thresholds',
+  '运行报告 — {name}': 'Run report — {name}',
 };

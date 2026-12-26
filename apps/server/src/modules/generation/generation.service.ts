@@ -417,6 +417,7 @@ export class GenerationService {
       locale?: SupportedLocale;
       mode?: 'full' | 'fill_gaps';
       cellKeys?: string[];
+      endpointRefs?: string[];
     },
   ) {
     if (!SUPPORTED_TASK_TYPES.includes(input.type)) {
@@ -443,6 +444,9 @@ export class GenerationService {
           ...(locale ? { locale } : {}),
           ...(input.mode ? { mode: input.mode } : {}),
           ...(input.cellKeys && input.cellKeys.length > 0 ? { cellKeys: input.cellKeys } : {}),
+          ...(input.endpointRefs && input.endpointRefs.length > 0
+            ? { endpointRefs: input.endpointRefs }
+            : {}),
         },
         createdBy: userId,
       })
@@ -779,11 +783,26 @@ export class GenerationService {
     const plan = task.input.planId
       ? await this.getPlan(task.projectId, String(task.input.planId))
       : null;
-    const scopedEndpoints = plan
+    const planScopedEndpoints = plan
       ? filterEndpointsByPlanScope(modelDetail.endpoints, plan.scope)
       : modelDetail.endpoints;
-    if (plan && scopedEndpoints.length === 0) {
+    if (plan && planScopedEndpoints.length === 0) {
       throw new Error('测试计划范围内没有可用于生成用例的接口，请检查计划的覆盖接口与排除接口配置');
+    }
+    const requestedEndpointRefs = Array.isArray(task.input.endpointRefs)
+      ? task.input.endpointRefs.filter(
+          (item): item is string => typeof item === 'string' && item.trim().length > 0,
+        )
+      : [];
+    const requestedEndpointRefSet = new Set(requestedEndpointRefs);
+    const scopedEndpoints =
+      requestedEndpointRefSet.size > 0
+        ? planScopedEndpoints.filter((endpoint) =>
+            requestedEndpointRefSet.has(`${endpoint.method} ${endpoint.path}`),
+          )
+        : planScopedEndpoints;
+    if (requestedEndpointRefSet.size > 0 && scopedEndpoints.length === 0) {
+      throw new Error('所选接口在当前系统模型中不存在，请刷新后重新选择要生成用例的接口');
     }
     const scopedModelDetail = { ...modelDetail, endpoints: scopedEndpoints };
     const modelLike = toSystemModelLike(scopedModelDetail);

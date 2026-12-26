@@ -1044,18 +1044,29 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
         </Form>
       </Modal>
 
-      <Modal
+      <Drawer
         title={
           editingScenario
             ? t('编辑性能场景（当前 v{version}）', { version: editingScenario.version })
             : t('新建性能场景')
         }
         open={scenarioModalOpen}
-        onCancel={() => setScenarioModalOpen(false)}
-        onOk={() => scenarioForm.submit()}
-        confirmLoading={saveScenarioMutation.isPending}
-        width={860}
+        onClose={() => setScenarioModalOpen(false)}
+        width={960}
         destroyOnHidden
+        footer={
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button onClick={() => setScenarioModalOpen(false)}>{t('取消')}</Button>
+            <Button
+              type="primary"
+              loading={saveScenarioMutation.isPending}
+              disabled={!canEdit}
+              onClick={() => scenarioForm.submit()}
+            >
+              {t('保存')}
+            </Button>
+          </div>
+        }
       >
         <Form
           form={scenarioForm}
@@ -1063,66 +1074,107 @@ export function PerfTab({ projectId, role }: { projectId: string; role: string }
           requiredMark={false}
           onFinish={(values) => saveScenarioMutation.mutate(values)}
         >
-          <Form.Item
-            label={t('场景名称')}
-            name="name"
-            rules={[{ required: true, message: t('请输入场景名称') }]}
-          >
-            <Input maxLength={200} />
-          </Form.Item>
-          <Form.Item label={t('描述')} name="description">
-            <Input.TextArea rows={2} />
-          </Form.Item>
-          <Space size={16} wrap>
-            <Form.Item label={t('负载模板')} name="template" rules={[{ required: true }]}>
-              <Select
-                style={{ width: 200 }}
-                options={Object.entries(TEMPLATE_LABELS).map(([value, label]) => ({
-                  value,
-                  label: t(label),
-                }))}
-              />
-            </Form.Item>
-            <Form.Item label={t('目标接口')} name="targetEndpoints" style={{ minWidth: 420 }}>
-              <Select
-                mode="multiple"
-                allowClear
-                showSearch
-                optionFilterProp="label"
-                style={{ minWidth: 420 }}
-                options={endpointOptions}
-              />
-            </Form.Item>
-          </Space>
-          <Form.Item
-            label={t('负载阶段（JSON 数组，如 [{"duration":"10s","target":5}]）')}
-            name="stagesText"
-            rules={[{ required: true, message: t('请输入负载阶段') }]}
-          >
-            <Input.TextArea rows={4} />
-          </Form.Item>
-          <Space size={16} wrap>
-            <Form.Item label={t('P95 阈值 (ms)')} name="p95Ms">
-              <InputNumber min={1} style={{ width: 140 }} />
-            </Form.Item>
-            <Form.Item label={t('P99 阈值 (ms)')} name="p99Ms">
-              <InputNumber min={1} style={{ width: 140 }} />
-            </Form.Item>
-            <Form.Item label={t('错误率阈值 (0-1)')} name="errorRate">
-              <InputNumber min={0} max={0.99} step={0.01} style={{ width: 160 }} />
-            </Form.Item>
-            <Form.Item label={t('最小 RPS（可选）')} name="rpsMin">
-              <InputNumber min={0} style={{ width: 150 }} />
-            </Form.Item>
-          </Space>
-          <Form.Item label={t('k6 脚本（可查看/编辑；勾选下方选项可自动重新生成）')} name="script">
-            <Input.TextArea rows={10} style={{ fontFamily: 'monospace', fontSize: 12 }} />
-          </Form.Item>
-          <Form.Item name="regenerateScript" valuePropName="checked">
-            <Checkbox>{t('保存时按负载模型与阈值重新生成 k6 脚本（忽略上方脚本内容）')}</Checkbox>
-          </Form.Item>
+          <Tabs
+            items={[
+              {
+                key: 'basic',
+                label: t('基本信息'),
+                forceRender: true,
+                children: (
+                  <div>
+                    <Form.Item
+                      label={t('场景名称')}
+                      name="name"
+                      rules={[{ required: true, message: t('请输入场景名称') }]}
+                    >
+                      <Input maxLength={200} />
+                    </Form.Item>
+                    <Form.Item label={t('描述')} name="description">
+                      <Input.TextArea rows={3} />
+                    </Form.Item>
+                    <Form.Item label={t('负载模板')} name="template" rules={[{ required: true }]}>
+                      <Select
+                        style={{ width: 260 }}
+                        options={Object.entries(TEMPLATE_LABELS).map(([value, label]) => ({
+                          value,
+                          label: t(label),
+                        }))}
+                      />
+                    </Form.Item>
+                    <Form.Item label={t('目标接口')} name="targetEndpoints">
+                      <Select
+                        mode="multiple"
+                        allowClear
+                        showSearch
+                        optionFilterProp="label"
+                        style={{ width: '100%' }}
+                        options={endpointOptions}
+                      />
+                    </Form.Item>
+                  </div>
+                ),
+              },
+              {
+                key: 'load',
+                label: t('负载与阈值'),
+                forceRender: true,
+                children: (
+                  <div>
+                    <Form.Item
+                      label={t('负载阶段（JSON 数组，如 [{"duration":"10s","target":5}]）')}
+                      name="stagesText"
+                      rules={[{ required: true, message: t('请输入负载阶段') }]}
+                    >
+                      <Input.TextArea rows={10} />
+                    </Form.Item>
+                    <Space size={16} wrap>
+                      <Form.Item label={t('P95 阈值 (ms)')} name="p95Ms">
+                        <InputNumber min={1} style={{ width: 140 }} />
+                      </Form.Item>
+                      <Form.Item label={t('P99 阈值 (ms)')} name="p99Ms">
+                        <InputNumber min={1} style={{ width: 140 }} />
+                      </Form.Item>
+                      <Form.Item label={t('错误率阈值 (0-1)')} name="errorRate">
+                        <InputNumber min={0} max={0.99} step={0.01} style={{ width: 160 }} />
+                      </Form.Item>
+                      <Form.Item label={t('最小 RPS（可选）')} name="rpsMin">
+                        <InputNumber min={0} style={{ width: 150 }} />
+                      </Form.Item>
+                    </Space>
+                  </div>
+                ),
+              },
+              {
+                key: 'script',
+                label: t('k6 脚本'),
+                forceRender: true,
+                children: (
+                  <div>
+                    <Form.Item
+                      label={t('k6 脚本（可查看/编辑；勾选下方选项可自动重新生成）')}
+                      name="script"
+                    >
+                      <Input.TextArea
+                        rows={20}
+                        style={{
+                          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+                          fontSize: 12,
+                          lineHeight: 1.6,
+                        }}
+                      />
+                    </Form.Item>
+                    <Form.Item name="regenerateScript" valuePropName="checked">
+                      <Checkbox>
+                        {t('保存时按负载模型与阈值重新生成 k6 脚本（忽略上方脚本内容）')}
+                      </Checkbox>
+                    </Form.Item>
+                  </div>
+                ),
+              },
+            ]}
+          />
         </Form>
-      </Modal>
+      </Drawer>
 
       <Modal
         title={t('运行性能场景 — {name}', { name: runTarget?.name ?? '' })}

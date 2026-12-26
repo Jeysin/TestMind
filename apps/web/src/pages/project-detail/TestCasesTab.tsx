@@ -1,9 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+﻿import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   Button,
+  Checkbox,
   Descriptions,
+  Drawer,
   Dropdown,
+  Empty,
   Form,
   Input,
   type MenuProps,
@@ -13,7 +16,9 @@ import {
   Segmented,
   Select,
   Space,
+  Spin,
   Table,
+  Tabs,
   Tag,
   Tooltip,
 } from 'antd';
@@ -190,6 +195,22 @@ interface CaseFormValues {
   changeSummary?: string;
 }
 
+type CaseDrawerTab = 'basic' | 'request' | 'assertions' | 'scripts' | 'history' | 'runtime';
+
+const METHOD_COLORS: Record<string, string> = {
+  GET: 'blue',
+  POST: 'green',
+  PUT: 'orange',
+  PATCH: 'gold',
+  DELETE: 'red',
+};
+
+const JSON_TEXT_STYLE = {
+  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+  fontSize: 12,
+  lineHeight: 1.6,
+};
+
 export function TestCasesTab({
   projectId,
   role,
@@ -208,12 +229,11 @@ export function TestCasesTab({
   const [qFilter, setQFilter] = useState<string | undefined>();
   const [tagInput, setTagInput] = useState('');
   const [tagFilter, setTagFilter] = useState<string | undefined>();
-  const [editing, setEditing] = useState<TestCase | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerCase, setDrawerCase] = useState<TestCase | null>(null);
+  const [drawerTab, setDrawerTab] = useState<CaseDrawerTab>('basic');
   const [uiEditorOpen, setUiEditorOpen] = useState(false);
   const [uiEditing, setUiEditing] = useState<UiCaseItem | null>(null);
-  const [versionsCase, setVersionsCase] = useState<TestCase | null>(null);
-  const [resultsCase, setResultsCase] = useState<TestCase | null>(null);
   const [planCase, setPlanCase] = useState<TestCase | null>(null);
   const [planValues, setPlanValues] = useState<string[]>([]);
   const [suiteCase, setSuiteCase] = useState<TestCase | null>(null);
@@ -221,6 +241,8 @@ export function TestCasesTab({
   const [diffFrom, setDiffFrom] = useState<number | undefined>();
   const [diffTo, setDiffTo] = useState<number | undefined>();
   const [exporting, setExporting] = useState<'json' | 'yaml' | null>(null);
+  const [apiGenEndpointRefs, setApiGenEndpointRefs] = useState<string[]>([]);
+  const [apiGenEndpointSearch, setApiGenEndpointSearch] = useState('');
   const [form] = Form.useForm<CaseFormValues>();
 
   const casesQuery = useQuery({
@@ -273,9 +295,9 @@ export function TestCasesTab({
   }, [suiteCase, suitesQuery.data]);
 
   const detailQuery = useQuery({
-    queryKey: ['project', projectId, 'test-cases', versionsCase?.id, 'detail'],
-    queryFn: () => testCasesApi.get(projectId, versionsCase?.id as string),
-    enabled: Boolean(versionsCase),
+    queryKey: ['project', projectId, 'test-cases', drawerCase?.id, 'detail'],
+    queryFn: () => testCasesApi.get(projectId, drawerCase?.id as string),
+    enabled: Boolean(drawerCase),
   });
 
   const versions = detailQuery.data?.versions ?? [];
@@ -285,27 +307,21 @@ export function TestCasesTab({
     (versions.length > 1 ? versions[versions.length - 1].version : versions[0]?.version);
 
   const diffQuery = useQuery({
-    queryKey: ['project', projectId, 'test-cases', versionsCase?.id, 'diff', activeFrom, activeTo],
+    queryKey: ['project', projectId, 'test-cases', drawerCase?.id, 'diff', activeFrom, activeTo],
     queryFn: () =>
       testCasesApi.diff(
         projectId,
-        versionsCase?.id as string,
+        drawerCase?.id as string,
         activeFrom as number,
         activeTo as number,
       ),
-    enabled: Boolean(versionsCase && activeFrom && activeTo && activeFrom !== activeTo),
-  });
-
-  const resultsQuery = useQuery({
-    queryKey: ['project', projectId, 'test-cases', resultsCase?.id, 'results'],
-    queryFn: () => testCasesApi.get(projectId, resultsCase?.id as string),
-    enabled: Boolean(resultsCase),
+    enabled: Boolean(drawerCase && activeFrom && activeTo && activeFrom !== activeTo),
   });
 
   const healEventsQuery = useQuery({
-    queryKey: ['project', projectId, 'test-cases', resultsCase?.id, 'heal-events'],
-    queryFn: () => uiApi.listHealEvents(projectId, { caseId: resultsCase?.id, limit: 50 }),
-    enabled: Boolean(resultsCase && isUiCase(resultsCase)),
+    queryKey: ['project', projectId, 'test-cases', drawerCase?.id, 'heal-events'],
+    queryFn: () => uiApi.listHealEvents(projectId, { caseId: drawerCase?.id, limit: 50 }),
+    enabled: Boolean(drawerCase && isUiCase(drawerCase) && drawerTab === 'runtime'),
   });
 
   function refresh() {
@@ -345,22 +361,21 @@ export function TestCasesTab({
         },
         extractions,
       };
-      if (!editing) {
+      if (!drawerCase) {
         return testCasesApi.create(projectId, base);
       }
-      return testCasesApi.update(projectId, editing.id, {
+      return testCasesApi.update(projectId, drawerCase.id, {
         ...base,
         ...(values.changeSummary ? { changeSummary: values.changeSummary } : {}),
       });
     },
     onSuccess: (saved) => {
       message.success(
-        editing
+        drawerCase
           ? t('用例已保存（当前版本 v{version}）', { version: saved.version })
           : t('接口用例已创建'),
       );
-      setModalOpen(false);
-      setEditing(null);
+      closeCaseDrawer();
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
@@ -379,8 +394,19 @@ export function TestCasesTab({
       if (action === 'archive') return testCasesApi.archive(projectId, caseId);
       return testCasesApi.restore(projectId, caseId);
     },
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       message.success(t('用例状态已更新'));
+      const nextStatus: TestCase['status'] =
+        variables.action === 'approve'
+          ? 'approved'
+          : variables.action === 'reject'
+            ? 'rejected'
+            : variables.action === 'archive'
+              ? 'archived'
+              : 'draft';
+      setDrawerCase((prev) =>
+        prev && prev.id === variables.caseId ? { ...prev, status: nextStatus } : prev,
+      );
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
@@ -459,8 +485,16 @@ export function TestCasesTab({
     onError: (error: Error) => message.error(error.message),
   });
 
+  function closeCaseDrawer() {
+    setDrawerOpen(false);
+    setDrawerCase(null);
+  }
+
   const openCreateCase = () => {
-    setEditing(null);
+    setDrawerCase(null);
+    setDrawerTab('basic');
+    setDiffFrom(undefined);
+    setDiffTo(undefined);
     form.resetFields();
     form.setFieldsValue({
       name: '',
@@ -478,16 +512,19 @@ export function TestCasesTab({
       extractionsText: '[]',
       changeSummary: '',
     });
-    setModalOpen(true);
+    setDrawerOpen(true);
   };
 
-  const openEdit = (testCase: TestCase) => {
-    if (isUiCase(testCase)) {
+  const openCaseDrawer = (testCase: TestCase, tab: CaseDrawerTab = 'basic') => {
+    if (isUiCase(testCase) && tab === 'basic') {
       setUiEditing(toUiCaseItem(testCase));
       setUiEditorOpen(true);
       return;
     }
-    setEditing(testCase);
+    setDrawerCase(testCase);
+    setDrawerTab(tab);
+    setDiffFrom(undefined);
+    setDiffTo(undefined);
     form.setFieldsValue({
       name: testCase.name,
       description: testCase.description,
@@ -504,13 +541,7 @@ export function TestCasesTab({
       extractionsText: JSON.stringify(testCase.extractions ?? [], null, 2),
       changeSummary: '',
     });
-    setModalOpen(true);
-  };
-
-  const openVersions = (testCase: TestCase) => {
-    setDiffFrom(undefined);
-    setDiffTo(undefined);
-    setVersionsCase(testCase);
+    setDrawerOpen(true);
   };
 
   const openPlanModal = (testCase: TestCase) => {
@@ -557,7 +588,7 @@ export function TestCasesTab({
     {
       key: 'results',
       label: t('查看运行结果'),
-      onClick: () => setResultsCase(record),
+      onClick: () => openCaseDrawer(record, 'runtime'),
     },
     { type: 'divider' },
     record.status === 'archived'
@@ -579,7 +610,32 @@ export function TestCasesTab({
   const plans: TestPlan[] = plansQuery.data?.items ?? [];
   const planNameById = new Map(plans.map((plan) => [plan.id, plan.name]));
   const suites = suitesQuery.data?.items ?? [];
-  const recentResults = resultsQuery.data?.recentResults ?? [];
+  const recentResults = detailQuery.data?.recentResults ?? [];
+  const modelEndpoints = modelQuery.data?.model?.endpoints ?? [];
+  const endpointRefOf = (endpoint: { method: string; path: string }) =>
+    `${endpoint.method} ${endpoint.path}`;
+  const endpointSearchText = apiGenEndpointSearch.trim().toLowerCase();
+  const filteredModelEndpoints = endpointSearchText
+    ? modelEndpoints.filter((endpoint) => {
+        const ref = endpointRefOf(endpoint).toLowerCase();
+        const summary = (endpoint.summary ?? '').toLowerCase();
+        return ref.includes(endpointSearchText) || summary.includes(endpointSearchText);
+      })
+    : modelEndpoints;
+
+  const toggleEndpointRef = (ref: string, checked: boolean) => {
+    setApiGenEndpointRefs((prev) =>
+      checked ? (prev.includes(ref) ? prev : [...prev, ref]) : prev.filter((item) => item !== ref),
+    );
+  };
+
+  const selectAllFilteredEndpoints = () => {
+    setApiGenEndpointRefs((prev) => {
+      const merged = new Set(prev);
+      for (const endpoint of filteredModelEndpoints) merged.add(endpointRefOf(endpoint));
+      return [...merged];
+    });
+  };
 
   const planStatusLabel = (status: string): string => enumLabel('planStatus', status, t);
   const caseTypeOptions = enumOptions('caseType', t, { values: CASE_TYPE_VALUES });
@@ -590,696 +646,225 @@ export function TestCasesTab({
   });
   const caseScenarioOptions = enumOptions('scenario', t, {
     values: CASE_SCENARIO_VALUES,
-    includeUnknown: editing ? [editing.scenario] : [],
+    includeUnknown: drawerCase ? [drawerCase.scenario] : [],
   });
 
-  return (
-    <div>
-      <Space style={{ marginBottom: 12 }} wrap>
-        <Input.Search
-          allowClear
-          placeholder={t('搜索名称 / 描述 / 路径')}
-          style={{ width: 220 }}
-          onSearch={(value) => setQFilter(value.trim() || undefined)}
-        />
-        <Segmented
-          value={typeFilter ?? 'all'}
-          onChange={(value) => {
-            const next = String(value);
-            setTypeFilter(next === 'all' ? undefined : next);
-            setScenarioFilter(undefined);
-          }}
-          options={[
-            { value: 'all', label: t('全部') },
-            ...caseTypeOptions.map((item) => ({ value: item.value, label: item.label })),
-          ]}
-        />
-        <Select
-          allowClear
-          placeholder={t('状态')}
-          style={{ width: 130 }}
-          value={statusFilter}
-          onChange={setStatusFilter}
-          options={caseStatusOptions.map((item) => ({ value: item.value, label: item.label }))}
-        />
-        <Select
-          allowClear
-          showSearch
-          optionFilterProp="label"
-          placeholder={t('场景类型')}
-          style={{ width: 170 }}
-          value={scenarioFilter}
-          onChange={setScenarioFilter}
-          options={scenarioFilterOptions}
-        />
-        <Input
-          allowClear
-          placeholder={t('标签筛选（回车确认）')}
-          style={{ width: 190 }}
-          value={tagInput}
-          onChange={(event) => {
-            setTagInput(event.target.value);
-            if (!event.target.value) setTagFilter(undefined);
-          }}
-          onPressEnter={() => setTagFilter(tagInput.trim() || undefined)}
-        />
-      </Space>
-      <Space style={{ marginBottom: 16 }} wrap>
-        <Button type="primary" disabled={!canEdit} onClick={openCreateCase}>
-          {t('新建接口用例')}
-        </Button>
-        <Button
-          disabled={!canEdit}
-          onClick={() => {
-            setUiEditing(null);
-            setUiEditorOpen(true);
-          }}
-        >
-          {t('新建 UI 用例')}
-        </Button>
-        <AiGenerateButton
-          projectId={projectId}
-          label={t('AI 生成接口用例')}
-          title={t('AI 生成接口用例')}
-          description={t(
-            'AI 将基于当前系统模型与测试计划生成可执行接口用例；你可以补充关注重点、场景或风格要求。',
-          )}
-          disabled={!canEdit || !hasModel || hasActiveTask}
-          loading={createTask.isPending}
-          onGenerate={(prompt, locale) =>
-            createTask.mutate({
-              type: 'api_cases',
-              ...(prompt ? { prompt } : {}),
-              ...(locale ? { locale } : {}),
-            })
-          }
-        />
-        <Button
-          disabled={!canEdit}
-          loading={bulkApproveMutation.isPending}
-          onClick={() => bulkApproveMutation.mutate()}
-        >
-          {t('一键采纳全部草稿')}
-        </Button>
-        <Button loading={exporting === 'json'} onClick={() => void handleExport('json')}>
-          {t('导出 JSON')}
-        </Button>
-        <Button loading={exporting === 'yaml'} onClick={() => void handleExport('yaml')}>
-          {t('导出 YAML')}
-        </Button>
-        <span style={{ color: 'var(--tm-text-tertiary)' }}>
-          {t('共 {total} 条', { total: cases.length })}
-        </span>
-      </Space>
+  const openUiEditorFromDrawer = () => {
+    if (!drawerCase) return;
+    const target = drawerCase;
+    closeCaseDrawer();
+    setUiEditing(toUiCaseItem(target));
+    setUiEditorOpen(true);
+  };
 
-      <AiGenerationProgress projectId={projectId} tasks={tasks} type="api_cases" />
+  const renderUiCaseBasic = () => {
+    if (!drawerCase) return null;
+    const planIds = drawerCase.planIds ?? (drawerCase.planId ? [drawerCase.planId] : []);
+    return (
+      <div>
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={t('UI 自动化用例使用结构化编辑器维护步骤与定位器，可点击下方按钮进入编辑。')}
+        />
+        <Space wrap style={{ marginBottom: 12 }}>
+          <Button type="primary" disabled={!canEdit} onClick={openUiEditorFromDrawer}>
+            {t('编辑 UI 用例')}
+          </Button>
+        </Space>
+        <Descriptions size="small" bordered column={2}>
+          <Descriptions.Item label={t('用例名称')} span={2}>
+            {drawerCase.name}
+          </Descriptions.Item>
+          <Descriptions.Item label={t('场景类型')}>
+            <Tag color={enumColor('scenario', drawerCase.scenario)}>
+              {enumLabel('scenario', drawerCase.scenario, t)}
+            </Tag>
+          </Descriptions.Item>
+          <Descriptions.Item label={t('平台')}>
+            {PLATFORM_LABELS[drawerCase.platform ?? ''] ?? drawerCase.platform ?? '-'}
+          </Descriptions.Item>
+          <Descriptions.Item label={t('入口 / 路径')} span={2}>
+            {drawerCase.path || '-'}
+          </Descriptions.Item>
+          <Descriptions.Item label={t('描述')} span={2}>
+            {drawerCase.description || '-'}
+          </Descriptions.Item>
+          <Descriptions.Item label={t('标签')} span={2}>
+            {(drawerCase.tags ?? []).length > 0
+              ? (drawerCase.tags ?? []).map((tag) => (
+                  <Tag key={tag} color="geekblue">
+                    {tag}
+                  </Tag>
+                ))
+              : '-'}
+          </Descriptions.Item>
+          <Descriptions.Item label={t('步骤数')}>
+            {t('{count} 步', { count: drawerCase.steps?.length ?? 0 })}
+          </Descriptions.Item>
+          <Descriptions.Item label={t('关联计划')}>
+            {planIds.length > 0
+              ? planIds.map((planId) => (
+                  <Tag key={planId} color="geekblue">
+                    {planNameById.get(planId) ?? t('已关联计划')}
+                  </Tag>
+                ))
+              : '-'}
+          </Descriptions.Item>
+        </Descriptions>
+      </div>
+    );
+  };
 
-      <Table<TestCase>
-        rowKey="id"
-        loading={casesQuery.isLoading}
-        dataSource={cases}
-        pagination={{ pageSize: 20 }}
-        scroll={{ x: 1920 }}
-        columns={[
-          {
-            title: t('类型'),
-            dataIndex: 'type',
-            width: 100,
-            render: (value: string, record) => {
-              const meta = enumTagMeta('caseType', value, t);
-              return (
-                <div>
-                  <Tag color={meta.color}>{meta.label}</Tag>
-                  {isUiCase(record) && record.platform && (
-                    <div style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
-                      {PLATFORM_LABELS[record.platform] ?? record.platform}
-                    </div>
-                  )}
-                </div>
-              );
+  const renderCaseHistory = () => {
+    if (!drawerCase) return null;
+    if (detailQuery.isLoading) {
+      return (
+        <div style={{ padding: 32, textAlign: 'center' }}>
+          <Spin />
+        </div>
+      );
+    }
+    return (
+      <div>
+        <Descriptions size="small" bordered column={3} style={{ marginBottom: 12 }}>
+          <Descriptions.Item label={t('当前版本')}>
+            v{detailQuery.data?.version ?? drawerCase.version ?? 1}
+          </Descriptions.Item>
+          <Descriptions.Item label={t('累计执行')}>
+            {t('{count} 次', { count: detailQuery.data?.runCount ?? 0 })}
+          </Descriptions.Item>
+          <Descriptions.Item label={t('稳定性')}>
+            {Math.round((detailQuery.data?.stabilityScore ?? 0) * 100)}%
+          </Descriptions.Item>
+        </Descriptions>
+
+        <Table<CaseVersionSummary>
+          rowKey="id"
+          size="small"
+          pagination={false}
+          dataSource={versions}
+          style={{ marginBottom: 16 }}
+          columns={[
+            {
+              title: t('版本'),
+              dataIndex: 'version',
+              width: 70,
+              render: (value: number) => <Tag>v{value}</Tag>,
             },
-          },
-          {
-            title: t('状态'),
-            dataIndex: 'status',
-            width: 90,
-            render: (value: string) => {
-              const meta = enumTagMeta('caseStatus', value, t);
-              return <Tag color={meta.color}>{meta.label}</Tag>;
+            { title: t('变更说明'), dataIndex: 'changeSummary' },
+            {
+              title: t('时间'),
+              dataIndex: 'createdAt',
+              width: 180,
+              render: (value: string) => formatDateTime(value),
             },
-          },
-          {
-            title: t('场景类型'),
-            dataIndex: 'scenario',
-            width: 120,
-            render: (value: string) => (
-              <Tag color={enumColor('scenario', value)}>{enumLabel('scenario', value, t)}</Tag>
-            ),
-          },
-          {
-            title: t('接口 / 流程'),
-            width: 280,
-            render: (_, record) => {
-              const targetPath = record.path || '/';
-              return isUiCase(record) ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
-                  <Tag color="purple" style={{ marginInlineEnd: 0, flexShrink: 0 }}>
-                    UI
-                  </Tag>
-                  <EllipsisText title={targetPath} style={{ flex: 1, minWidth: 0 }}>
-                    {targetPath}
-                  </EllipsisText>
-                  <Tag style={{ marginInlineEnd: 0, flexShrink: 0 }}>
-                    {t('{count} 步', { count: record.steps?.length ?? 0 })}
-                  </Tag>
-                </div>
-              ) : (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
-                  <Tag color="blue" style={{ marginInlineEnd: 0, flexShrink: 0 }}>
-                    {record.method}
-                  </Tag>
-                  <EllipsisText title={targetPath} style={{ flex: 1, minWidth: 0 }}>
-                    {targetPath}
-                  </EllipsisText>
-                </div>
-              );
-            },
-          },
-          {
-            title: t('用例'),
-            width: 360,
-            render: (_, record) => {
-              const rationale = (record.validationReport as { rationale?: string } | undefined)
-                ?.rationale;
-              return (
-                <div style={{ minWidth: 0 }}>
-                  <Tooltip
-                    title={
-                      rationale || record.description ? (
-                        <div>
-                          <div>{record.name}</div>
-                          <div style={{ marginTop: 4, opacity: 0.85 }}>
-                            {rationale ?? record.description}
-                          </div>
-                        </div>
-                      ) : (
-                        record.name
-                      )
+            {
+              title: t('操作'),
+              width: 150,
+              render: (_, record) =>
+                canEdit && record.version !== detailQuery.data?.version ? (
+                  <Popconfirm
+                    title={t('确定回滚到 v{version}？将生成一个新版本', {
+                      version: record.version,
+                    })}
+                    onConfirm={() =>
+                      rollbackMutation.mutate({ caseId: drawerCase.id, version: record.version })
                     }
                   >
-                    <span
-                      style={{
-                        display: 'block',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {record.name}
-                    </span>
-                  </Tooltip>
-                  <div style={{ marginTop: 4 }}>
-                    {(record.tags ?? []).map((tag) => (
-                      <Tag
-                        key={tag}
-                        color="geekblue"
-                        style={{ marginBottom: 2, cursor: 'pointer' }}
-                        onClick={() => {
-                          setTagInput(tag);
-                          setTagFilter(tag);
-                        }}
-                      >
-                        {tag}
-                      </Tag>
-                    ))}
-                  </div>
-                </div>
-              );
-            },
-          },
-          {
-            title: t('计划'),
-            dataIndex: 'planIds',
-            width: 180,
-            render: (_: unknown, record) => {
-              const planIds = record.planIds ?? (record.planId ? [record.planId] : []);
-              if (planIds.length === 0) {
-                return <span style={{ color: 'var(--tm-text-tertiary)' }}>-</span>;
-              }
-              return (
-                <Space size={4} wrap>
-                  {planIds.slice(0, 3).map((planId) => (
-                    <Tag key={planId} color="geekblue">
-                      {planNameById.get(planId) ?? t('已关联计划')}
-                    </Tag>
-                  ))}
-                  {planIds.length > 3 && <Tag>+{planIds.length - 3}</Tag>}
-                </Space>
-              );
-            },
-          },
-          {
-            title: t('版本'),
-            dataIndex: 'version',
-            width: 70,
-            render: (value: number) => <Tag>v{value ?? 1}</Tag>,
-          },
-          {
-            title: t('质量信号'),
-            width: 230,
-            render: (_, record) => (
-              <div style={{ fontSize: 12, lineHeight: '20px' }}>
-                <div>
-                  {record.lastRunStatus ? (
-                    (() => {
-                      const meta = enumTagMeta('resultStatus', record.lastRunStatus, t);
-                      return <Tag color={meta.color}>{meta.label}</Tag>;
-                    })()
-                  ) : (
-                    <Tag>{t('未运行')}</Tag>
-                  )}
-                  {isUiCase(record) && (
-                    <Tag color={HEALTH_META[record.uiHealthStatus ?? 'healthy']?.color}>
-                      {t(
-                        HEALTH_META[record.uiHealthStatus ?? 'healthy']?.label ??
-                          record.uiHealthStatus ??
-                          '',
-                      )}
-                    </Tag>
-                  )}
-                  {t('执行 {runs} 次 · 通过 {passed} 次', {
-                    runs: record.runCount ?? 0,
-                    passed: record.passCount ?? 0,
-                  })}
-                </div>
-                <div>
-                  {isUiCase(record)
-                    ? t('自愈 {heals} 次 · 连续 {consecutive} 次', {
-                        heals: record.healCount ?? 0,
-                        consecutive: record.consecutiveHealCount ?? 0,
-                      })
-                    : t('稳定 {stability}% · 平均 {avg}ms', {
-                        stability: Math.round((record.stabilityScore ?? 0) * 100),
-                        avg: Math.round(record.avgDurationMs ?? 0),
-                      })}
-                </div>
-                <div style={{ color: 'var(--tm-text-tertiary)' }}>
-                  {t('最后验证：{time}', { time: formatDateTime(record.lastVerifiedAt) })}
-                </div>
-              </div>
-            ),
-          },
-          {
-            title: t('置信度'),
-            dataIndex: 'confidence',
-            width: 80,
-            render: (value: number) => `${Math.round((value ?? 0) * 100)}%`,
-          },
-          {
-            title: t('断言强度'),
-            dataIndex: 'assertionStrength',
-            width: 90,
-            render: (value: number) => (
-              <Tag color={value >= 3 ? 'green' : value >= 2 ? 'blue' : 'default'}>{value}/4</Tag>
-            ),
-          },
-          {
-            title: t('操作'),
-            width: 320,
-            fixed: 'right',
-            render: (_, record) => (
-              <Space wrap size={0}>
-                {record.status === 'draft' && (
-                  <Button
-                    type="link"
-                    size="small"
-                    disabled={!canEdit}
-                    onClick={() => statusMutation.mutate({ caseId: record.id, action: 'approve' })}
-                  >
-                    {t('采纳')}
-                  </Button>
-                )}
-                {record.status !== 'rejected' && record.status !== 'archived' && (
-                  <Button
-                    type="link"
-                    size="small"
-                    disabled={!canEdit}
-                    onClick={() => statusMutation.mutate({ caseId: record.id, action: 'reject' })}
-                  >
-                    {t('拒绝')}
-                  </Button>
-                )}
-                <Button
-                  type="link"
-                  size="small"
-                  disabled={!canEdit}
-                  onClick={() => openEdit(record)}
-                >
-                  {t('编辑')}
-                </Button>
-                <Button type="link" size="small" onClick={() => openVersions(record)}>
-                  {t('版本')}
-                </Button>
-                <Dropdown trigger={['click']} menu={{ items: moreMenuItems(record) }}>
-                  <Button type="link" size="small">
-                    {t('更多')}
-                  </Button>
-                </Dropdown>
-                {(role === 'owner' || role === 'admin') && (
-                  <Popconfirm
-                    title={t('确定删除该用例？')}
-                    onConfirm={() => deleteMutation.mutate(record.id)}
-                  >
-                    <Button type="link" danger size="small">
-                      {t('删除')}
+                    <Button type="link" size="small">
+                      {t('回滚到此版本')}
                     </Button>
                   </Popconfirm>
-                )}
-              </Space>
-            ),
-          },
-        ]}
-      />
+                ) : null,
+            },
+          ]}
+        />
 
-      <Modal
-        title={editing ? t('编辑用例') : t('新建接口用例')}
-        open={modalOpen}
-        onCancel={() => {
-          setModalOpen(false);
-          setEditing(null);
-        }}
-        onOk={() => form.submit()}
-        confirmLoading={saveMutation.isPending}
-        width={820}
-        destroyOnHidden
-      >
-        <Form
-          form={form}
-          layout="vertical"
-          requiredMark={false}
-          onFinish={(values) => saveMutation.mutate(values)}
-        >
-          <Form.Item
-            label={t('用例名称')}
-            name="name"
-            rules={[{ required: true, message: t('请输入名称') }]}
-          >
-            <Input maxLength={300} />
-          </Form.Item>
-          <Form.Item label={t('描述')} name="description">
-            <Input.TextArea rows={2} />
-          </Form.Item>
-          <Space size={16} wrap>
-            <Form.Item label={t('方法')} name="method" rules={[{ required: true }]}>
-              <Select
-                style={{ width: 120 }}
-                options={['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'].map((value) => ({
-                  value,
-                  label: value,
-                }))}
-              />
-            </Form.Item>
-            <Form.Item
-              label={t('路径')}
-              name="path"
-              rules={[{ required: true, message: t('请输入路径') }]}
-            >
-              <Input style={{ width: 300 }} />
-            </Form.Item>
-            <Form.Item label={t('场景类型')} name="scenario" rules={[{ required: true }]}>
-              <Select
-                style={{ width: 180 }}
-                showSearch
-                optionFilterProp="label"
-                popupMatchSelectWidth={300}
-                options={caseScenarioOptions}
-                optionRender={scenarioOptionRender}
-              />
-            </Form.Item>
-          </Space>
-          <Form.Item label={t('标签')} name="tags">
-            <Select mode="tags" placeholder={t('输入标签后回车，如 smoke / regression')} />
-          </Form.Item>
-          <Form.Item label={t('关联测试计划（可选，可多选）')} name="planIds">
-            <Select
-              mode="multiple"
-              allowClear
-              loading={plansQuery.isLoading}
-              placeholder={t('选择测试计划')}
-              options={plans.map((plan) => ({
-                value: plan.id,
-                label: t('{name}（{status}）', {
-                  name: plan.name,
-                  status: planStatusLabel(plan.status),
-                }),
-              }))}
-            />
-          </Form.Item>
-          <Form.Item label={t('请求（JSON，支持 {{变量}} 与 {{secret:KEY}}）')} name="requestText">
-            <Input.TextArea rows={6} />
-          </Form.Item>
-          <Form.Item label={t('断言（JSON 数组）')} name="assertionsText">
-            <Input.TextArea rows={6} />
-          </Form.Item>
-          <Form.Item label={t('变量（JSON 数组）')} name="variablesText">
-            <Input.TextArea rows={3} />
-          </Form.Item>
-          <Space size={16} style={{ width: '100%' }} align="start">
-            <Form.Item label={t('前置脚本（受限沙箱）')} name="scriptsPre" style={{ width: 380 }}>
-              <Input.TextArea rows={4} placeholder="setVariable('key', 'value');" />
-            </Form.Item>
-            <Form.Item label={t('后置脚本（受限沙箱）')} name="scriptsPost" style={{ width: 380 }}>
-              <Input.TextArea rows={4} placeholder="setVariable('id', response.body.id);" />
-            </Form.Item>
-          </Space>
-          <Form.Item
-            label={t('变量提取（JSON 数组，如 [{"name":"id","path":"$.id"}]）')}
-            name="extractionsText"
-          >
-            <Input.TextArea rows={3} />
-          </Form.Item>
-          {editing && (
-            <Form.Item label={t('变更说明')} name="changeSummary">
-              <Input
-                maxLength={500}
-                placeholder={t('可选：描述本次修改原因，将记录在版本历史中')}
-              />
-            </Form.Item>
-          )}
-        </Form>
-      </Modal>
+        <Space style={{ marginBottom: 8 }} wrap>
+          <span>{t('版本对比：')}</span>
+          <Select
+            style={{ width: 100 }}
+            value={activeFrom}
+            onChange={setDiffFrom}
+            options={versions.map((item) => ({
+              value: item.version,
+              label: `v${item.version}`,
+            }))}
+          />
+          <span>→</span>
+          <Select
+            style={{ width: 100 }}
+            value={activeTo}
+            onChange={setDiffTo}
+            options={versions.map((item) => ({
+              value: item.version,
+              label: `v${item.version}`,
+            }))}
+          />
+        </Space>
+        <Table<CaseDiffEntry>
+          rowKey={(record) => `${record.path}-${record.kind}`}
+          size="small"
+          pagination={false}
+          loading={diffQuery.isLoading}
+          dataSource={activeFrom === activeTo ? [] : (diffQuery.data?.changes ?? [])}
+          scroll={{ x: 760 }}
+          columns={[
+            { title: t('字段路径'), dataIndex: 'path', width: 220 },
+            {
+              title: t('变更'),
+              dataIndex: 'kind',
+              width: 90,
+              render: (value: string) => {
+                const meta = enumTagMeta('diffKind', value, t);
+                return <Tag color={meta.color}>{meta.label}</Tag>;
+              },
+            },
+            {
+              title: t('变更前'),
+              dataIndex: 'before',
+              render: (value: unknown) => (
+                <span style={{ wordBreak: 'break-all' }}>{formatValue(value)}</span>
+              ),
+            },
+            {
+              title: t('变更后'),
+              dataIndex: 'after',
+              render: (value: unknown) => (
+                <span style={{ wordBreak: 'break-all' }}>{formatValue(value)}</span>
+              ),
+            },
+          ]}
+        />
+      </div>
+    );
+  };
 
-      <CaseEditorModal
-        projectId={projectId}
-        open={uiEditorOpen}
-        onClose={() => {
-          setUiEditorOpen(false);
-          setUiEditing(null);
-        }}
-        caseItem={uiEditing}
-        platform={(uiEditing?.platform as UiPlatformView) || 'web'}
-      />
-
-      <Modal
-        title={t('版本历史与执行记录 — {name}', { name: versionsCase?.name ?? '' })}
-        open={Boolean(versionsCase)}
-        onCancel={() => setVersionsCase(null)}
-        footer={null}
-        width={960}
-        destroyOnHidden
-      >
-        {detailQuery.isLoading ? (
-          <div>{t('加载中...')}</div>
-        ) : (
-          <div>
-            <Descriptions size="small" column={3} style={{ marginBottom: 12 }}>
-              <Descriptions.Item label={t('当前版本')}>
-                v{detailQuery.data?.version}
-              </Descriptions.Item>
-              <Descriptions.Item label={t('累计执行')}>
-                {t('{count} 次', { count: detailQuery.data?.runCount ?? 0 })}
-              </Descriptions.Item>
-              <Descriptions.Item label={t('稳定性')}>
-                {Math.round((detailQuery.data?.stabilityScore ?? 0) * 100)}%
-              </Descriptions.Item>
-            </Descriptions>
-
-            <Table<CaseVersionSummary>
-              rowKey="id"
-              size="small"
-              pagination={false}
-              dataSource={versions}
-              style={{ marginBottom: 16 }}
-              columns={[
-                {
-                  title: t('版本'),
-                  dataIndex: 'version',
-                  width: 70,
-                  render: (value: number) => <Tag>v{value}</Tag>,
-                },
-                { title: t('变更说明'), dataIndex: 'changeSummary' },
-                {
-                  title: t('时间'),
-                  dataIndex: 'createdAt',
-                  width: 180,
-                  render: (value: string) => formatDateTime(value),
-                },
-                {
-                  title: t('操作'),
-                  width: 150,
-                  render: (_, record) =>
-                    canEdit && record.version !== detailQuery.data?.version ? (
-                      <Popconfirm
-                        title={t('确定回滚到 v{version}？将生成一个新版本', {
-                          version: record.version,
-                        })}
-                        onConfirm={() =>
-                          versionsCase &&
-                          rollbackMutation.mutate({
-                            caseId: versionsCase.id,
-                            version: record.version,
-                          })
-                        }
-                      >
-                        <Button type="link" size="small">
-                          {t('回滚到此版本')}
-                        </Button>
-                      </Popconfirm>
-                    ) : null,
-                },
-              ]}
-            />
-
-            <Space style={{ marginBottom: 8 }}>
-              <span>{t('版本对比：')}</span>
-              <Select
-                style={{ width: 100 }}
-                value={activeFrom}
-                onChange={setDiffFrom}
-                options={versions.map((item) => ({
-                  value: item.version,
-                  label: `v${item.version}`,
-                }))}
-              />
-              <span>→</span>
-              <Select
-                style={{ width: 100 }}
-                value={activeTo}
-                onChange={setDiffTo}
-                options={versions.map((item) => ({
-                  value: item.version,
-                  label: `v${item.version}`,
-                }))}
-              />
-            </Space>
-            <Table<CaseDiffEntry>
-              rowKey={(record) => `${record.path}-${record.kind}`}
-              size="small"
-              pagination={false}
-              loading={diffQuery.isLoading}
-              dataSource={activeFrom === activeTo ? [] : (diffQuery.data?.changes ?? [])}
-              style={{ marginBottom: 16 }}
-              columns={[
-                { title: t('字段路径'), dataIndex: 'path', width: 220 },
-                {
-                  title: t('变更'),
-                  dataIndex: 'kind',
-                  width: 90,
-                  render: (value: string) => {
-                    const meta = enumTagMeta('diffKind', value, t);
-                    return <Tag color={meta.color}>{meta.label}</Tag>;
-                  },
-                },
-                {
-                  title: t('变更前'),
-                  dataIndex: 'before',
-                  render: (value: unknown) => (
-                    <span style={{ wordBreak: 'break-all' }}>{formatValue(value)}</span>
-                  ),
-                },
-                {
-                  title: t('变更后'),
-                  dataIndex: 'after',
-                  render: (value: unknown) => (
-                    <span style={{ wordBreak: 'break-all' }}>{formatValue(value)}</span>
-                  ),
-                },
-              ]}
-            />
-
-            <Table
-              rowKey="id"
-              size="small"
-              pagination={false}
-              dataSource={detailQuery.data?.recentResults ?? []}
-              title={() => t('最近执行记录')}
-              columns={[
-                {
-                  title: t('状态'),
-                  dataIndex: 'status',
-                  width: 90,
-                  render: (value: string) => {
-                    const meta = enumTagMeta('resultStatus', value, t);
-                    return <Tag color={meta.color}>{meta.label}</Tag>;
-                  },
-                },
-                { title: t('运行'), dataIndex: 'runName', ellipsis: true },
-                {
-                  title: t('耗时'),
-                  dataIndex: 'durationMs',
-                  width: 90,
-                  render: (value: number) => `${value}ms`,
-                },
-                {
-                  title: t('时间'),
-                  dataIndex: 'executedAt',
-                  width: 180,
-                  render: (value: string) => formatDateTime(value),
-                },
-                {
-                  title: t('失败原因'),
-                  dataIndex: 'error',
-                  render: (value: string | null, record) => {
-                    if (value) return value;
-                    const failed = (record.assertionResults ?? []).filter(
-                      (item) => (item as { passed?: boolean }).passed === false,
-                    ) as Array<{ message?: string }>;
-                    return failed.map((item) => item.message ?? t('断言失败')).join('; ') || '-';
-                  },
-                },
-              ]}
-            />
-          </div>
-        )}
-      </Modal>
-
-      <Modal
-        title={t('运行结果 — {name}', { name: resultsCase?.name ?? '' })}
-        open={Boolean(resultsCase)}
-        onCancel={() => setResultsCase(null)}
-        footer={null}
-        width={1000}
-        destroyOnHidden
-      >
-        {resultsCase && isUiCase(resultsCase) && (
+  const renderCaseRuntime = () => {
+    if (!drawerCase) return null;
+    return (
+      <div>
+        {isUiCase(drawerCase) && (
           <Space wrap style={{ marginBottom: 12 }}>
-            <Tag color={enumColor('caseType', resultsCase.type)}>
-              {enumLabel('caseType', resultsCase.type, t)}
+            <Tag color={enumColor('caseType', drawerCase.type)}>
+              {enumLabel('caseType', drawerCase.type, t)}
             </Tag>
-            {resultsCase.platform && (
-              <Tag>{PLATFORM_LABELS[resultsCase.platform] ?? resultsCase.platform}</Tag>
+            {drawerCase.platform && (
+              <Tag>{PLATFORM_LABELS[drawerCase.platform] ?? drawerCase.platform}</Tag>
             )}
-            <Tag color={HEALTH_META[resultsCase.uiHealthStatus ?? 'healthy']?.color}>
+            <Tag color={HEALTH_META[drawerCase.uiHealthStatus ?? 'healthy']?.color}>
               {t(
-                HEALTH_META[resultsCase.uiHealthStatus ?? 'healthy']?.label ??
-                  resultsCase.uiHealthStatus ??
+                HEALTH_META[drawerCase.uiHealthStatus ?? 'healthy']?.label ??
+                  drawerCase.uiHealthStatus ??
                   '',
               )}
             </Tag>
             <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
               {t('累计自愈 {total} 次 · 连续自愈 {consecutive} 次', {
-                total: resultsCase.healCount ?? 0,
-                consecutive: resultsCase.consecutiveHealCount ?? 0,
+                total: drawerCase.healCount ?? 0,
+                consecutive: drawerCase.consecutiveHealCount ?? 0,
               })}
             </span>
             {onNavigateTab && (
@@ -1287,7 +872,7 @@ export function TestCasesTab({
                 type="link"
                 size="small"
                 onClick={() => {
-                  setResultsCase(null);
+                  closeCaseDrawer();
                   onNavigateTab('ui');
                 }}
               >
@@ -1296,11 +881,11 @@ export function TestCasesTab({
             )}
           </Space>
         )}
-        <Table
+        <Table<CaseRecentResult>
           rowKey="id"
           size="small"
           pagination={false}
-          loading={resultsQuery.isLoading}
+          loading={detailQuery.isLoading}
           dataSource={recentResults}
           title={() => t('最近执行记录')}
           locale={{ emptyText: t('暂无执行记录') }}
@@ -1309,7 +894,7 @@ export function TestCasesTab({
               title: t('状态'),
               dataIndex: 'status',
               width: 100,
-              render: (value: string, record: CaseRecentResult) => {
+              render: (value: string, record) => {
                 const meta = enumTagMeta('resultStatus', value, t);
                 return (
                   <Space size={4}>
@@ -1345,7 +930,7 @@ export function TestCasesTab({
             },
           ]}
         />
-        {resultsCase && isUiCase(resultsCase) && (
+        {isUiCase(drawerCase) && (
           <Table<UiHealEventItem>
             rowKey="id"
             size="small"
@@ -1419,7 +1004,829 @@ export function TestCasesTab({
             ]}
           />
         )}
-      </Modal>
+      </div>
+    );
+  };
+
+  return (
+    <div>
+      <Space style={{ marginBottom: 12 }} wrap>
+        <Input.Search
+          allowClear
+          placeholder={t('搜索名称 / 描述 / 路径')}
+          style={{ width: 220 }}
+          onSearch={(value) => setQFilter(value.trim() || undefined)}
+        />
+        <Segmented
+          value={typeFilter ?? 'all'}
+          onChange={(value) => {
+            const next = String(value);
+            setTypeFilter(next === 'all' ? undefined : next);
+            setScenarioFilter(undefined);
+          }}
+          options={[
+            { value: 'all', label: t('全部') },
+            ...caseTypeOptions.map((item) => ({ value: item.value, label: item.label })),
+          ]}
+        />
+        <Select
+          allowClear
+          placeholder={t('状态')}
+          style={{ width: 130 }}
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={caseStatusOptions.map((item) => ({ value: item.value, label: item.label }))}
+        />
+        <Select
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          placeholder={t('场景类型')}
+          style={{ width: 170 }}
+          value={scenarioFilter}
+          onChange={setScenarioFilter}
+          options={scenarioFilterOptions}
+        />
+        <Input
+          allowClear
+          placeholder={t('标签筛选（回车确认）')}
+          style={{ width: 190 }}
+          value={tagInput}
+          onChange={(event) => {
+            setTagInput(event.target.value);
+            if (!event.target.value) setTagFilter(undefined);
+          }}
+          onPressEnter={() => setTagFilter(tagInput.trim() || undefined)}
+        />
+      </Space>
+      <Space style={{ marginBottom: 16 }} wrap>
+        <Button type="primary" disabled={!canEdit} onClick={openCreateCase}>
+          {t('新建接口用例')}
+        </Button>
+        <Button
+          disabled={!canEdit}
+          onClick={() => {
+            setUiEditing(null);
+            setUiEditorOpen(true);
+          }}
+        >
+          {t('新建 UI 用例')}
+        </Button>
+        <AiGenerateButton
+          projectId={projectId}
+          label={t('AI 生成接口用例')}
+          title={t('AI 生成接口用例')}
+          description={t(
+            'AI 将基于所选接口与当前系统模型生成可执行接口用例；请先选择目标接口，并可补充关注重点、场景或风格要求。',
+          )}
+          disabled={!canEdit || !hasModel || modelEndpoints.length === 0 || hasActiveTask}
+          loading={createTask.isPending}
+          okDisabled={apiGenEndpointRefs.length === 0}
+          onOpenChange={(open) => {
+            if (open) {
+              setApiGenEndpointRefs([]);
+              setApiGenEndpointSearch('');
+            }
+          }}
+          extra={
+            <div style={{ marginBottom: 16 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  marginBottom: 6,
+                }}
+              >
+                <span style={{ fontWeight: 600 }}>{t('选择要生成用例的接口')}</span>
+                <Space size={4}>
+                  <Button size="small" type="link" onClick={selectAllFilteredEndpoints}>
+                    {t('全选')}
+                  </Button>
+                  <Button size="small" type="link" onClick={() => setApiGenEndpointRefs([])}>
+                    {t('清空')}
+                  </Button>
+                  <span
+                    style={{
+                      fontSize: 12,
+                      color: 'var(--tm-text-tertiary)',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {t('已选 {selected} / {total} 个接口', {
+                      selected: apiGenEndpointRefs.length,
+                      total: modelEndpoints.length,
+                    })}
+                  </span>
+                </Space>
+              </div>
+              <Input
+                allowClear
+                placeholder={t('搜索接口方法、路径或说明')}
+                value={apiGenEndpointSearch}
+                onChange={(event) => setApiGenEndpointSearch(event.target.value)}
+                style={{ marginBottom: 8 }}
+              />
+              <div
+                style={{
+                  maxHeight: 260,
+                  overflowY: 'auto',
+                  border: '1px solid var(--tm-border)',
+                  borderRadius: 10,
+                  padding: '2px 10px',
+                  background: 'var(--tm-surface-subtle)',
+                }}
+              >
+                {filteredModelEndpoints.length === 0 ? (
+                  <Empty
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                    description={t('没有匹配的接口')}
+                    style={{ margin: '12px 0' }}
+                  />
+                ) : (
+                  filteredModelEndpoints.map((endpoint, index) => {
+                    const ref = endpointRefOf(endpoint);
+                    const inputId = `api-gen-endpoint-${index}`;
+                    return (
+                      <label
+                        key={ref}
+                        htmlFor={inputId}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '7px 2px',
+                          cursor: 'pointer',
+                          borderBottom: '1px solid var(--tm-border-subtle)',
+                        }}
+                      >
+                        <Checkbox
+                          id={inputId}
+                          checked={apiGenEndpointRefs.includes(ref)}
+                          onChange={(event) => toggleEndpointRef(ref, event.target.checked)}
+                        />
+                        <Tag
+                          color={METHOD_COLORS[endpoint.method] ?? 'default'}
+                          style={{ marginInlineEnd: 0, flexShrink: 0 }}
+                        >
+                          {endpoint.method}
+                        </Tag>
+                        <span
+                          title={endpoint.path}
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+                            fontSize: 12.5,
+                          }}
+                        >
+                          {endpoint.path}
+                        </span>
+                        {endpoint.summary && (
+                          <span
+                            title={endpoint.summary}
+                            style={{
+                              maxWidth: 180,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              fontSize: 12,
+                              color: 'var(--tm-text-tertiary)',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {endpoint.summary}
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+              <div
+                style={{
+                  marginTop: 6,
+                  fontSize: 12,
+                  color: 'var(--tm-text-secondary)',
+                }}
+              >
+                {t('仅针对所选接口生成用例；未选择的接口不会调用 AI 生成。')}
+              </div>
+            </div>
+          }
+          onGenerate={(prompt, locale) =>
+            createTask.mutate({
+              type: 'api_cases',
+              endpointRefs: apiGenEndpointRefs,
+              ...(prompt ? { prompt } : {}),
+              ...(locale ? { locale } : {}),
+            })
+          }
+        />
+        <Button
+          disabled={!canEdit}
+          loading={bulkApproveMutation.isPending}
+          onClick={() => bulkApproveMutation.mutate()}
+        >
+          {t('一键采纳全部草稿')}
+        </Button>
+        <Button loading={exporting === 'json'} onClick={() => void handleExport('json')}>
+          {t('导出 JSON')}
+        </Button>
+        <Button loading={exporting === 'yaml'} onClick={() => void handleExport('yaml')}>
+          {t('导出 YAML')}
+        </Button>
+        <span style={{ color: 'var(--tm-text-tertiary)' }}>
+          {t('共 {total} 条', { total: cases.length })}
+        </span>
+      </Space>
+
+      <AiGenerationProgress projectId={projectId} tasks={tasks} type="api_cases" />
+
+      <Table<TestCase>
+        rowKey="id"
+        loading={casesQuery.isLoading}
+        dataSource={cases}
+        pagination={{ pageSize: 20 }}
+        scroll={{ x: 1520 }}
+        columns={[
+          {
+            title: t('类型'),
+            dataIndex: 'type',
+            width: 88,
+            render: (value: string, record) => {
+              const meta = enumTagMeta('caseType', value, t);
+              return (
+                <div>
+                  <Tag color={meta.color}>{meta.label}</Tag>
+                  {isUiCase(record) && record.platform && (
+                    <div style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
+                      {PLATFORM_LABELS[record.platform] ?? record.platform}
+                    </div>
+                  )}
+                </div>
+              );
+            },
+          },
+          {
+            title: t('状态'),
+            dataIndex: 'status',
+            width: 84,
+            render: (value: string) => {
+              const meta = enumTagMeta('caseStatus', value, t);
+              return <Tag color={meta.color}>{meta.label}</Tag>;
+            },
+          },
+          {
+            title: t('场景类型'),
+            dataIndex: 'scenario',
+            width: 100,
+            render: (value: string) => (
+              <Tag color={enumColor('scenario', value)}>{enumLabel('scenario', value, t)}</Tag>
+            ),
+          },
+          {
+            title: t('接口 / 流程'),
+            width: 240,
+            render: (_, record) => {
+              const targetPath = record.path || '/';
+              return isUiCase(record) ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+                  <Tag color="purple" style={{ marginInlineEnd: 0, flexShrink: 0 }}>
+                    UI
+                  </Tag>
+                  <EllipsisText title={targetPath} style={{ flex: 1, minWidth: 0 }}>
+                    {targetPath}
+                  </EllipsisText>
+                  <Tag style={{ marginInlineEnd: 0, flexShrink: 0 }}>
+                    {t('{count} 步', { count: record.steps?.length ?? 0 })}
+                  </Tag>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+                  <Tag color="blue" style={{ marginInlineEnd: 0, flexShrink: 0 }}>
+                    {record.method}
+                  </Tag>
+                  <EllipsisText title={targetPath} style={{ flex: 1, minWidth: 0 }}>
+                    {targetPath}
+                  </EllipsisText>
+                </div>
+              );
+            },
+          },
+          {
+            title: t('用例'),
+            width: 280,
+            render: (_, record) => {
+              const rationale = (record.validationReport as { rationale?: string } | undefined)
+                ?.rationale;
+              return (
+                <div style={{ minWidth: 0 }}>
+                  <Tooltip
+                    title={
+                      rationale || record.description ? (
+                        <div>
+                          <div>{record.name}</div>
+                          <div style={{ marginTop: 4, opacity: 0.85 }}>
+                            {rationale ?? record.description}
+                          </div>
+                        </div>
+                      ) : (
+                        record.name
+                      )
+                    }
+                  >
+                    <span
+                      style={{
+                        display: 'block',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {record.name}
+                    </span>
+                  </Tooltip>
+                  <div style={{ marginTop: 4 }}>
+                    {(record.tags ?? []).map((tag) => (
+                      <Tag
+                        key={tag}
+                        color="geekblue"
+                        style={{ marginBottom: 2, cursor: 'pointer' }}
+                        onClick={() => {
+                          setTagInput(tag);
+                          setTagFilter(tag);
+                        }}
+                      >
+                        {tag}
+                      </Tag>
+                    ))}
+                  </div>
+                </div>
+              );
+            },
+          },
+          {
+            title: t('计划'),
+            dataIndex: 'planIds',
+            width: 150,
+            render: (_: unknown, record) => {
+              const planIds = record.planIds ?? (record.planId ? [record.planId] : []);
+              if (planIds.length === 0) {
+                return <span style={{ color: 'var(--tm-text-tertiary)' }}>-</span>;
+              }
+              return (
+                <Space size={4} wrap>
+                  {planIds.slice(0, 3).map((planId) => (
+                    <Tag key={planId} color="geekblue">
+                      {planNameById.get(planId) ?? t('已关联计划')}
+                    </Tag>
+                  ))}
+                  {planIds.length > 3 && <Tag>+{planIds.length - 3}</Tag>}
+                </Space>
+              );
+            },
+          },
+          {
+            title: t('版本'),
+            dataIndex: 'version',
+            width: 60,
+            render: (value: number) => <Tag>v{value ?? 1}</Tag>,
+          },
+          {
+            title: t('质量信号'),
+            width: 260,
+            render: (_, record) => {
+              const confidence = Math.round((record.confidence ?? 0) * 100);
+              const strength = record.assertionStrength ?? 0;
+              const strengthColor = strength >= 3 ? 'green' : strength >= 2 ? 'blue' : 'default';
+              return (
+                <div style={{ fontSize: 12, lineHeight: '20px' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+                    {record.lastRunStatus ? (
+                      (() => {
+                        const meta = enumTagMeta('resultStatus', record.lastRunStatus, t);
+                        return <Tag color={meta.color}>{meta.label}</Tag>;
+                      })()
+                    ) : (
+                      <Tag>{t('未运行')}</Tag>
+                    )}
+                    {isUiCase(record) && (
+                      <Tag color={HEALTH_META[record.uiHealthStatus ?? 'healthy']?.color}>
+                        {t(
+                          HEALTH_META[record.uiHealthStatus ?? 'healthy']?.label ??
+                            record.uiHealthStatus ??
+                            '',
+                        )}
+                      </Tag>
+                    )}
+                    <span>
+                      {t('执行 {runs} 次 · 通过 {passed} 次', {
+                        runs: record.runCount ?? 0,
+                        passed: record.passCount ?? 0,
+                      })}
+                    </span>
+                  </div>
+                  <div>
+                    {isUiCase(record)
+                      ? t('自愈 {heals} 次 · 连续 {consecutive} 次', {
+                          heals: record.healCount ?? 0,
+                          consecutive: record.consecutiveHealCount ?? 0,
+                        })
+                      : t('稳定 {stability}% · 平均 {avg}ms', {
+                          stability: Math.round((record.stabilityScore ?? 0) * 100),
+                          avg: Math.round(record.avgDurationMs ?? 0),
+                        })}
+                    <span style={{ color: 'var(--tm-text-tertiary)' }}>
+                      {' · '}
+                      {t('置信 {percent}%', { percent: confidence })}
+                    </span>
+                    <Tag
+                      color={strengthColor}
+                      style={{ marginInlineStart: 4, paddingInline: 6, lineHeight: '18px' }}
+                    >
+                      {t('断言 {strength}/4', { strength })}
+                    </Tag>
+                  </div>
+                  <div style={{ color: 'var(--tm-text-tertiary)' }}>
+                    {t('最后验证：{time}', { time: formatDateTime(record.lastVerifiedAt) })}
+                  </div>
+                </div>
+              );
+            },
+          },
+          {
+            title: t('操作'),
+            width: 260,
+            fixed: 'right',
+            render: (_, record) => (
+              <Space size={0} wrap={false} style={{ whiteSpace: 'nowrap' }}>
+                {record.status === 'draft' && (
+                  <Button
+                    type="link"
+                    size="small"
+                    disabled={!canEdit}
+                    onClick={() => statusMutation.mutate({ caseId: record.id, action: 'approve' })}
+                  >
+                    {t('采纳')}
+                  </Button>
+                )}
+                {record.status !== 'rejected' && record.status !== 'archived' && (
+                  <Button
+                    type="link"
+                    size="small"
+                    disabled={!canEdit}
+                    onClick={() => statusMutation.mutate({ caseId: record.id, action: 'reject' })}
+                  >
+                    {t('拒绝')}
+                  </Button>
+                )}
+                <Button
+                  type="link"
+                  size="small"
+                  disabled={!canEdit}
+                  onClick={() => openCaseDrawer(record)}
+                >
+                  {t('编辑')}
+                </Button>
+                <Button type="link" size="small" onClick={() => openCaseDrawer(record, 'history')}>
+                  {t('版本')}
+                </Button>
+                <Dropdown trigger={['click']} menu={{ items: moreMenuItems(record) }}>
+                  <Button type="link" size="small">
+                    {t('更多')}
+                  </Button>
+                </Dropdown>
+                {(role === 'owner' || role === 'admin') && (
+                  <Popconfirm
+                    title={t('确定删除该用例？')}
+                    onConfirm={() => deleteMutation.mutate(record.id)}
+                  >
+                    <Button type="link" danger size="small">
+                      {t('删除')}
+                    </Button>
+                  </Popconfirm>
+                )}
+              </Space>
+            ),
+          },
+        ]}
+      />
+
+      <Drawer
+        open={drawerOpen}
+        onClose={closeCaseDrawer}
+        width={940}
+        destroyOnHidden
+        title={
+          drawerCase ? (
+            <Space wrap size={8}>
+              <EllipsisText title={drawerCase.name} style={{ maxWidth: 360 }}>
+                {drawerCase.name}
+              </EllipsisText>
+              {(() => {
+                const meta = enumTagMeta('caseType', drawerCase.type, t);
+                return <Tag color={meta.color}>{meta.label}</Tag>;
+              })()}
+              {(() => {
+                const meta = enumTagMeta('caseStatus', drawerCase.status, t);
+                return <Tag color={meta.color}>{meta.label}</Tag>;
+              })()}
+              <Tag>v{drawerCase.version ?? 1}</Tag>
+            </Space>
+          ) : (
+            t('新建接口用例')
+          )
+        }
+        extra={
+          drawerCase ? (
+            <Space wrap size={8}>
+              {drawerCase.status === 'draft' && (
+                <Button
+                  size="small"
+                  type="primary"
+                  disabled={!canEdit}
+                  onClick={() =>
+                    statusMutation.mutate({ caseId: drawerCase.id, action: 'approve' })
+                  }
+                >
+                  {t('采纳')}
+                </Button>
+              )}
+              {drawerCase.status !== 'rejected' && drawerCase.status !== 'archived' && (
+                <Button
+                  size="small"
+                  disabled={!canEdit}
+                  onClick={() => statusMutation.mutate({ caseId: drawerCase.id, action: 'reject' })}
+                >
+                  {t('拒绝')}
+                </Button>
+              )}
+              {drawerCase.status === 'archived' ? (
+                <Button
+                  size="small"
+                  disabled={!canEdit}
+                  onClick={() =>
+                    statusMutation.mutate({ caseId: drawerCase.id, action: 'restore' })
+                  }
+                >
+                  {t('恢复')}
+                </Button>
+              ) : (
+                <Button
+                  size="small"
+                  disabled={!canEdit}
+                  onClick={() =>
+                    statusMutation.mutate({ caseId: drawerCase.id, action: 'archive' })
+                  }
+                >
+                  {t('归档')}
+                </Button>
+              )}
+            </Space>
+          ) : null
+        }
+        footer={
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button onClick={closeCaseDrawer}>{drawerCase ? t('关闭') : t('取消')}</Button>
+            {(!drawerCase || !isUiCase(drawerCase)) && (
+              <Button
+                type="primary"
+                loading={saveMutation.isPending}
+                disabled={!canEdit}
+                onClick={() => form.submit()}
+              >
+                {drawerCase ? t('保存修改') : t('创建用例')}
+              </Button>
+            )}
+          </div>
+        }
+      >
+        <Form
+          form={form}
+          layout="vertical"
+          requiredMark={false}
+          onFinish={(values) => saveMutation.mutate(values)}
+        >
+          <Tabs
+            activeKey={drawerTab}
+            onChange={(key) => setDrawerTab(key as CaseDrawerTab)}
+            items={[
+              drawerCase && isUiCase(drawerCase)
+                ? {
+                    key: 'basic',
+                    label: t('基本信息'),
+                    children: renderUiCaseBasic(),
+                  }
+                : {
+                    key: 'basic',
+                    label: t('基本信息'),
+                    forceRender: true,
+                    children: (
+                      <div>
+                        {drawerCase && (
+                          <Space wrap size={6} style={{ marginBottom: 12 }}>
+                            <Tag>
+                              {t('置信度 {percent}%', {
+                                percent: Math.round((drawerCase.confidence ?? 0) * 100),
+                              })}
+                            </Tag>
+                            <Tag
+                              color={
+                                (drawerCase.assertionStrength ?? 0) >= 3
+                                  ? 'green'
+                                  : (drawerCase.assertionStrength ?? 0) >= 2
+                                    ? 'blue'
+                                    : 'default'
+                              }
+                            >
+                              {t('断言强度 {strength}/4', {
+                                strength: drawerCase.assertionStrength ?? 0,
+                              })}
+                            </Tag>
+                            <Tag>{t('来源：{source}', { source: drawerCase.source ?? '-' })}</Tag>
+                          </Space>
+                        )}
+                        <Form.Item
+                          label={t('用例名称')}
+                          name="name"
+                          rules={[{ required: true, message: t('请输入名称') }]}
+                        >
+                          <Input maxLength={300} />
+                        </Form.Item>
+                        <Form.Item label={t('描述')} name="description">
+                          <Input.TextArea rows={3} />
+                        </Form.Item>
+                        <Space size={16} wrap style={{ width: '100%' }}>
+                          <Form.Item label={t('方法')} name="method" rules={[{ required: true }]}>
+                            <Select
+                              style={{ width: 120 }}
+                              options={['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'].map(
+                                (value) => ({
+                                  value,
+                                  label: value,
+                                }),
+                              )}
+                            />
+                          </Form.Item>
+                          <Form.Item
+                            label={t('路径')}
+                            name="path"
+                            rules={[{ required: true, message: t('请输入路径') }]}
+                          >
+                            <Input style={{ width: 500, maxWidth: '100%' }} />
+                          </Form.Item>
+                          <Form.Item
+                            label={t('场景类型')}
+                            name="scenario"
+                            rules={[{ required: true }]}
+                          >
+                            <Select
+                              style={{ width: 180 }}
+                              showSearch
+                              optionFilterProp="label"
+                              popupMatchSelectWidth={300}
+                              options={caseScenarioOptions}
+                              optionRender={scenarioOptionRender}
+                            />
+                          </Form.Item>
+                        </Space>
+                        <Form.Item label={t('标签')} name="tags">
+                          <Select
+                            mode="tags"
+                            placeholder={t('输入标签后回车，如 smoke / regression')}
+                          />
+                        </Form.Item>
+                        <Form.Item label={t('关联测试计划（可选，可多选）')} name="planIds">
+                          <Select
+                            mode="multiple"
+                            allowClear
+                            loading={plansQuery.isLoading}
+                            placeholder={t('选择测试计划')}
+                            options={plans.map((plan) => ({
+                              value: plan.id,
+                              label: t('{name}（{status}）', {
+                                name: plan.name,
+                                status: planStatusLabel(plan.status),
+                              }),
+                            }))}
+                          />
+                        </Form.Item>
+                        {drawerCase && (
+                          <Form.Item label={t('变更说明')} name="changeSummary">
+                            <Input
+                              maxLength={500}
+                              placeholder={t('可选：描述本次修改原因，将记录在版本历史中')}
+                            />
+                          </Form.Item>
+                        )}
+                      </div>
+                    ),
+                  },
+              ...(!drawerCase || !isUiCase(drawerCase)
+                ? [
+                    {
+                      key: 'request',
+                      label: t('请求配置'),
+                      forceRender: true,
+                      children: (
+                        <div>
+                          <Alert
+                            type="info"
+                            showIcon
+                            style={{ marginBottom: 12 }}
+                            message={t(
+                              '请求体为 JSON 对象，支持 {{变量}} 与 {{secret:KEY}} 占位符。',
+                            )}
+                          />
+                          <Form.Item
+                            label={t('请求（JSON，支持 {{变量}} 与 {{secret:KEY}}）')}
+                            name="requestText"
+                          >
+                            <Input.TextArea rows={18} style={JSON_TEXT_STYLE} />
+                          </Form.Item>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'assertions',
+                      label: t('断言与提取'),
+                      forceRender: true,
+                      children: (
+                        <div>
+                          <Form.Item label={t('断言（JSON 数组）')} name="assertionsText">
+                            <Input.TextArea rows={10} style={JSON_TEXT_STYLE} />
+                          </Form.Item>
+                          <Form.Item label={t('变量（JSON 数组）')} name="variablesText">
+                            <Input.TextArea rows={5} style={JSON_TEXT_STYLE} />
+                          </Form.Item>
+                          <Form.Item
+                            label={t('变量提取（JSON 数组，如 [{"name":"id","path":"$.id"}]）')}
+                            name="extractionsText"
+                          >
+                            <Input.TextArea rows={5} style={JSON_TEXT_STYLE} />
+                          </Form.Item>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'scripts',
+                      label: t('脚本'),
+                      forceRender: true,
+                      children: (
+                        <div>
+                          <Form.Item label={t('前置脚本（受限沙箱）')} name="scriptsPre">
+                            <Input.TextArea
+                              rows={9}
+                              style={JSON_TEXT_STYLE}
+                              placeholder="setVariable('key', 'value');"
+                            />
+                          </Form.Item>
+                          <Form.Item label={t('后置脚本（受限沙箱）')} name="scriptsPost">
+                            <Input.TextArea
+                              rows={9}
+                              style={JSON_TEXT_STYLE}
+                              placeholder="setVariable('id', response.body.id);"
+                            />
+                          </Form.Item>
+                        </div>
+                      ),
+                    },
+                  ]
+                : []),
+              ...(drawerCase
+                ? [
+                    {
+                      key: 'history',
+                      label: t('版本历史'),
+                      children: renderCaseHistory(),
+                    },
+                    {
+                      key: 'runtime',
+                      label: t('运行与自愈'),
+                      children: renderCaseRuntime(),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        </Form>
+      </Drawer>
+
+      <CaseEditorModal
+        projectId={projectId}
+        open={uiEditorOpen}
+        onClose={() => {
+          setUiEditorOpen(false);
+          setUiEditing(null);
+        }}
+        caseItem={uiEditing}
+        platform={(uiEditing?.platform as UiPlatformView) || 'web'}
+      />
 
       <Modal
         title={t('关联计划 — {name}', { name: planCase?.name ?? '' })}

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Form, Input, Modal, message, Popconfirm, Space, Table, Tag } from 'antd';
+import { Button, Drawer, Form, Input, message, Popconfirm, Space, Table, Tabs, Tag } from 'antd';
 import { useState } from 'react';
 import { AiGenerationProgress } from '@/components/AiGenerationProgress';
 import { useI18n } from '@/i18n';
@@ -187,14 +187,25 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
         ]}
       />
 
-      <Modal
+      <Drawer
         title={editing ? t('编辑数据集') : t('新建数据集')}
         open={modalOpen}
-        onCancel={() => setModalOpen(false)}
-        onOk={() => form.submit()}
-        confirmLoading={saveMutation.isPending}
-        width={720}
+        onClose={() => setModalOpen(false)}
+        width={820}
         destroyOnHidden
+        footer={
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button onClick={() => setModalOpen(false)}>{t('取消')}</Button>
+            <Button
+              type="primary"
+              loading={saveMutation.isPending}
+              disabled={!canEdit}
+              onClick={() => form.submit()}
+            >
+              {t('保存')}
+            </Button>
+          </div>
+        }
       >
         <Form
           form={form}
@@ -202,25 +213,52 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
           requiredMark={false}
           onFinish={(values) => saveMutation.mutate(values)}
         >
-          <Form.Item
-            label={t('名称')}
-            name="name"
-            rules={[{ required: true, message: t('请输入数据集名称') }]}
-          >
-            <Input maxLength={200} />
-          </Form.Item>
-          <Form.Item label={t('描述')} name="description">
-            <Input.TextArea rows={2} />
-          </Form.Item>
-          <Form.Item
-            label={t('数据行（JSON 对象数组）')}
-            name="rowsText"
-            rules={[{ required: true, message: t('请输入数据行') }]}
-          >
-            <Input.TextArea rows={10} />
-          </Form.Item>
+          <Tabs
+            items={[
+              {
+                key: 'basic',
+                label: t('基本信息'),
+                forceRender: true,
+                children: (
+                  <div>
+                    <Form.Item
+                      label={t('名称')}
+                      name="name"
+                      rules={[{ required: true, message: t('请输入数据集名称') }]}
+                    >
+                      <Input maxLength={200} />
+                    </Form.Item>
+                    <Form.Item label={t('描述')} name="description">
+                      <Input.TextArea rows={3} />
+                    </Form.Item>
+                  </div>
+                ),
+              },
+              {
+                key: 'rows',
+                label: t('数据行'),
+                forceRender: true,
+                children: (
+                  <Form.Item
+                    label={t('数据行（JSON 对象数组）')}
+                    name="rowsText"
+                    rules={[{ required: true, message: t('请输入数据行') }]}
+                  >
+                    <Input.TextArea
+                      rows={18}
+                      style={{
+                        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+                        fontSize: 12,
+                        lineHeight: 1.6,
+                      }}
+                    />
+                  </Form.Item>
+                ),
+              },
+            ]}
+          />
         </Form>
-      </Modal>
+      </Drawer>
     </div>
   );
 }

@@ -37,6 +37,7 @@ const createTaskSchema = z.object({
   locale: z.enum(SUPPORTED_LOCALES).optional(),
   mode: z.enum(['full', 'fill_gaps']).optional(),
   cellKeys: z.array(z.string().min(1).max(600)).max(500).optional(),
+  endpointRefs: z.array(z.string().trim().min(1).max(600)).max(1000).optional(),
 });
 
 const createPlanSchema = z.object({

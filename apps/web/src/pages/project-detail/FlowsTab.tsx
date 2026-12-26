@@ -2,9 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Button,
   Card,
+  Drawer,
   Form,
   Input,
-  Modal,
   message,
   Popconfirm,
   Select,
@@ -277,16 +277,35 @@ export function FlowsTab({
         />
       </Card>
 
-      <Modal
+      <Drawer
         title={editing ? t('编辑业务流') : t('新建业务流')}
         open={modalOpen}
-        onCancel={() => {
+        onClose={() => {
           setModalOpen(false);
           setEditing(null);
         }}
-        onOk={() => form.submit()}
-        confirmLoading={saveMutation.isPending}
+        width={760}
         destroyOnHidden
+        footer={
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button
+              onClick={() => {
+                setModalOpen(false);
+                setEditing(null);
+              }}
+            >
+              {t('取消')}
+            </Button>
+            <Button
+              type="primary"
+              loading={saveMutation.isPending}
+              disabled={!canEdit}
+              onClick={() => form.submit()}
+            >
+              {t('保存')}
+            </Button>
+          </div>
+        }
       >
         <Form
           form={form}
@@ -302,7 +321,7 @@ export function FlowsTab({
             <Input maxLength={200} placeholder={t('例如：用户下单主流程')} />
           </Form.Item>
           <Form.Item label={t('描述')} name="description">
-            <Input.TextArea rows={2} maxLength={2000} />
+            <Input.TextArea rows={3} maxLength={2000} />
           </Form.Item>
           <Form.Item
             label={t('关联接口')}
@@ -317,10 +336,10 @@ export function FlowsTab({
             />
           </Form.Item>
           <Form.Item label={t('风险等级')} name="riskLevel" rules={[{ required: true }]}>
-            <Select style={{ width: 140 }} options={enumOptions('riskLevel', t)} />
+            <Select style={{ width: 160 }} options={enumOptions('riskLevel', t)} />
           </Form.Item>
         </Form>
-      </Modal>
+      </Drawer>
     </div>
   );
 }

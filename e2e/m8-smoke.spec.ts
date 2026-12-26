@@ -113,10 +113,11 @@ test('M8 Windows desktop: generate fixture cases, run via Agent, self-heal and r
 
   // Desktop case editor shows Windows control-tree locator hint
   await loginCaseRow.getByRole('button', { name: /编\s*辑/ }).click();
-  await expect(page.locator('.ant-modal-title', { hasText: '编辑 UI 用例' })).toBeVisible();
+  await expect(page.locator('.ant-drawer-title', { hasText: '编辑 UI 用例' })).toBeVisible();
+  await page.locator('.ant-drawer:visible').getByRole('tab', { name: '步骤' }).click();
   await expect(page.getByText(/Windows 控件树定位器/)).toBeVisible();
-  await page.locator('.ant-modal-close').last().click();
-  await expect(page.locator('.ant-modal-title', { hasText: '编辑 UI 用例' })).toHaveCount(0);
+  await page.locator('.ant-drawer-close').last().click();
+  await expect(page.locator('.ant-drawer-title', { hasText: '编辑 UI 用例' })).toHaveCount(0);
 
   // Run login case through the Windows Agent simulator
   await loginCaseRow.getByRole('button', { name: /运\s*行/ }).click();

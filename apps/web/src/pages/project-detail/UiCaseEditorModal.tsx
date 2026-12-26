@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Col, Form, Input, Modal, message, Row, Select } from 'antd';
+import { Button, Col, Drawer, Form, Input, message, Row, Select, Tabs } from 'antd';
 import { useEffect } from 'react';
 import { translate, useI18n } from '@/i18n';
 import { enumOptions, UI_SCENARIO_VALUES } from '@/i18n/enums';
@@ -174,93 +174,142 @@ export function CaseEditorModal({
     },
     onError: (error: Error) => message.error(error.message),
   });
+  const monoStyle = {
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontSize: 12,
+    lineHeight: 1.6,
+  };
   return (
-    <Modal
+    <Drawer
       title={caseItem ? t('编辑 UI 用例') : t('新建 UI 用例')}
       open={open}
-      width={780}
-      onCancel={onClose}
+      width={940}
+      onClose={onClose}
       destroyOnHidden
-      okText={t('保存')}
-      cancelText={t('取消')}
-      confirmLoading={mutation.isPending}
-      onOk={() => form.submit()}
+      footer={
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <Button onClick={onClose}>{t('取消')}</Button>
+          <Button type="primary" loading={mutation.isPending} onClick={() => form.submit()}>
+            {t('保存')}
+          </Button>
+        </div>
+      }
     >
       <Form form={form} layout="vertical" onFinish={(values) => mutation.mutate(values)}>
-        <Row gutter={12}>
-          <Col span={10}>
-            <Form.Item
-              name="name"
-              label={t('用例名称')}
-              rules={[{ required: true, message: t('请输入用例名称') }]}
-            >
-              <Input maxLength={300} />
-            </Form.Item>
-          </Col>
-          <Col span={5}>
-            <Form.Item name="platform" label={t('平台')}>
-              <Select
-                options={PLATFORM_OPTIONS.map((item) => ({ ...item, label: t(item.label) }))}
-              />
-            </Form.Item>
-          </Col>
-          <Col span={5}>
-            <Form.Item
-              name="path"
-              label={effectivePlatform === 'web' ? t('启动路径') : t('应用入口（APP_PATH 可覆盖）')}
-            >
-              <Input
-                placeholder={
-                  effectivePlatform === 'web'
-                    ? '/login'
-                    : effectivePlatform === 'electron'
-                      ? 'examples/sample-electron-app/main.cjs'
-                      : 'SampleWindowsApp.exe'
-                }
-              />
-            </Form.Item>
-          </Col>
-          <Col span={4}>
-            <Form.Item name="scenario" label={t('场景类型')}>
-              <Select
-                showSearch
-                optionFilterProp="label"
-                options={enumOptions('scenario', t, {
-                  values: UI_SCENARIO_VALUES,
-                  includeUnknown: caseItem ? [caseItem.scenario] : [],
-                })}
-              />
-            </Form.Item>
-          </Col>
-        </Row>
-        <Form.Item name="description" label={t('描述')}>
-          <Input maxLength={2000} />
-        </Form.Item>
-        <Form.Item name="tags" label={t('标签')}>
-          <Select mode="tags" placeholder={t('输入标签后回车，如 smoke / ui_web / regression')} />
-        </Form.Item>
-        <Form.Item name="variablesJson" label={t('变量（JSON）')}>
-          <Input.TextArea rows={3} style={{ fontFamily: 'monospace', fontSize: 12 }} />
-        </Form.Item>
-        <Form.Item
-          name="stepsJson"
-          label={
-            effectivePlatform === 'web'
-              ? t('步骤（JSON，语义定位器：role / label / placeholder / text / testid）')
-              : effectivePlatform === 'electron'
-                ? t('步骤（JSON，Electron 复用 Web 语义定位器，支持 switchWindow / assertWindow）')
-                : t(
-                    '步骤（JSON，Windows 控件树定位器：role / name / automationId / text，支持 switchWindow / assertWindow）',
-                  )
-          }
-          rules={[{ required: true, message: t('请输入步骤 JSON') }]}
-        >
-          <Input.TextArea rows={14} style={{ fontFamily: 'monospace', fontSize: 12 }} />
-        </Form.Item>
-        <Form.Item name="changeSummary" label={t('变更说明')}>
-          <Input maxLength={500} placeholder={t('可选：描述本次修改原因，将记录在版本历史中')} />
-        </Form.Item>
+        <Tabs
+          items={[
+            {
+              key: 'basic',
+              label: t('基本信息'),
+              forceRender: true,
+              children: (
+                <div>
+                  <Form.Item
+                    name="name"
+                    label={t('用例名称')}
+                    rules={[{ required: true, message: t('请输入用例名称') }]}
+                  >
+                    <Input maxLength={300} />
+                  </Form.Item>
+                  <Row gutter={12}>
+                    <Col span={8}>
+                      <Form.Item name="platform" label={t('平台')}>
+                        <Select
+                          options={PLATFORM_OPTIONS.map((item) => ({
+                            ...item,
+                            label: t(item.label),
+                          }))}
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col span={10}>
+                      <Form.Item
+                        name="path"
+                        label={
+                          effectivePlatform === 'web'
+                            ? t('启动路径')
+                            : t('应用入口（APP_PATH 可覆盖）')
+                        }
+                      >
+                        <Input
+                          placeholder={
+                            effectivePlatform === 'web'
+                              ? '/login'
+                              : effectivePlatform === 'electron'
+                                ? 'examples/sample-electron-app/main.cjs'
+                                : 'SampleWindowsApp.exe'
+                          }
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col span={6}>
+                      <Form.Item name="scenario" label={t('场景类型')}>
+                        <Select
+                          showSearch
+                          optionFilterProp="label"
+                          options={enumOptions('scenario', t, {
+                            values: UI_SCENARIO_VALUES,
+                            includeUnknown: caseItem ? [caseItem.scenario] : [],
+                          })}
+                        />
+                      </Form.Item>
+                    </Col>
+                  </Row>
+                  <Form.Item name="description" label={t('描述')}>
+                    <Input.TextArea rows={3} maxLength={2000} />
+                  </Form.Item>
+                  <Form.Item name="tags" label={t('标签')}>
+                    <Select
+                      mode="tags"
+                      placeholder={t('输入标签后回车，如 smoke / ui_web / regression')}
+                    />
+                  </Form.Item>
+                  <Form.Item name="changeSummary" label={t('变更说明')}>
+                    <Input
+                      maxLength={500}
+                      placeholder={t('可选：描述本次修改原因，将记录在版本历史中')}
+                    />
+                  </Form.Item>
+                </div>
+              ),
+            },
+            {
+              key: 'variables',
+              label: t('变量'),
+              forceRender: true,
+              children: (
+                <Form.Item name="variablesJson" label={t('变量（JSON）')}>
+                  <Input.TextArea rows={14} style={monoStyle} />
+                </Form.Item>
+              ),
+            },
+            {
+              key: 'steps',
+              label: t('步骤'),
+              forceRender: true,
+              children: (
+                <Form.Item
+                  name="stepsJson"
+                  label={
+                    effectivePlatform === 'web'
+                      ? t('步骤（JSON，语义定位器：role / label / placeholder / text / testid）')
+                      : effectivePlatform === 'electron'
+                        ? t(
+                            '步骤（JSON，Electron 复用 Web 语义定位器，支持 switchWindow / assertWindow）',
+                          )
+                        : t(
+                            '步骤（JSON，Windows 控件树定位器：role / name / automationId / text，支持 switchWindow / assertWindow）',
+                          )
+                  }
+                  rules={[{ required: true, message: t('请输入步骤 JSON') }]}
+                >
+                  <Input.TextArea rows={22} style={monoStyle} />
+                </Form.Item>
+              ),
+            },
+          ]}
+        />
       </Form>
-    </Modal>
+    </Drawer>
   );
 }

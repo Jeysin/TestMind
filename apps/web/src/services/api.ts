@@ -1222,6 +1222,7 @@ export const generationApi = {
       locale?: 'zh-CN' | 'en-US';
       mode?: 'full' | 'fill_gaps';
       cellKeys?: string[];
+      endpointRefs?: string[];
     },
   ) =>
     apiRequest<GenerationTask>(`/projects/${projectId}/generation-tasks`, {

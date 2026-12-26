@@ -52,6 +52,7 @@ export function useCreateGenerationTask(projectId: string) {
       locale?: 'zh-CN' | 'en-US';
       mode?: 'full' | 'fill_gaps';
       cellKeys?: string[];
+      endpointRefs?: string[];
     }) => generationApi.createTask(projectId, body),
     onSuccess: () => {
       message.success(t('生成任务已创建，进度将在当前页面实时展示'));

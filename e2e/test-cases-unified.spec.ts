@@ -202,12 +202,14 @@ test('unified test cases: type filter, common operations and type-specific edito
     .locator('tr', { hasText: apiCases[0].name })
     .first();
   await apiRow.getByRole('button', { name: '编辑' }).click();
-  const apiModal = page.locator('.ant-modal:visible');
-  await expect(apiModal.getByText('编辑用例', { exact: true })).toBeVisible();
-  await expect(apiModal.getByText(/请求（JSON，支持/)).toBeVisible();
-  await expect(apiModal.getByText('断言（JSON 数组）')).toBeVisible();
-  await apiModal.locator('.ant-modal-close').click();
-  await expect(apiModal).toHaveCount(0);
+  const apiDrawer = page.locator('.ant-drawer:visible');
+  await expect(apiDrawer.getByText('用例名称', { exact: true })).toBeVisible();
+  await apiDrawer.getByRole('tab', { name: '请求配置' }).click();
+  await expect(apiDrawer.getByText(/请求（JSON，支持/)).toBeVisible();
+  await apiDrawer.getByRole('tab', { name: '断言与提取' }).click();
+  await expect(apiDrawer.getByText('断言（JSON 数组）')).toBeVisible();
+  await apiDrawer.locator('.ant-drawer-close').click();
+  await expect(page.locator('.ant-drawer:visible')).toHaveCount(0);
 
   // UI case keeps the steps/locator editor, and tags/version work for UI cases
   await visiblePanel().locator('.ant-segmented-item', { hasText: 'Web UI' }).click();
@@ -217,28 +219,29 @@ test('unified test cases: type filter, common operations and type-specific edito
   const webCase = webCases[0];
   const webRow = () => visiblePanel().locator('tr', { hasText: webCase.name }).first();
   await webRow().getByRole('button', { name: '编辑' }).click();
-  const uiModal = page.locator('.ant-modal:visible');
-  await expect(uiModal.getByText('编辑 UI 用例', { exact: true })).toBeVisible();
-  await expect(uiModal.getByText(/步骤（JSON，语义定位器/)).toBeVisible();
-  const tagSelect = uiModal.locator('.ant-form-item', { hasText: '标签' }).locator('.ant-select');
+  const uiDrawer = page.locator('.ant-drawer:visible');
+  await expect(uiDrawer.locator('.ant-drawer-title')).toContainText('编辑 UI 用例');
+  const tagSelect = uiDrawer.locator('.ant-form-item', { hasText: '标签' }).locator('.ant-select');
   await tagSelect.click();
   await page.keyboard.type('e2e-ui-tag');
   await page.keyboard.press('Enter');
-  await uiModal.getByLabel('变更说明').fill('E2E UI 标签更新');
-  await uiModal.locator('.ant-modal-footer .ant-btn-primary').click();
+  await uiDrawer.getByLabel('变更说明').fill('E2E UI 标签更新');
+  await uiDrawer.getByRole('tab', { name: '步骤' }).click();
+  await expect(uiDrawer.getByText(/步骤（JSON，语义定位器/)).toBeVisible();
+  await uiDrawer.locator('.ant-drawer-footer .ant-btn-primary').click();
   await expect(page.getByText(/已保存 UI 用例/)).toBeVisible({ timeout: 15000 });
-  await expect(uiModal).toHaveCount(0);
+  await expect(page.locator('.ant-drawer:visible')).toHaveCount(0);
   await expect(webRow().getByText('e2e-ui-tag')).toBeVisible({ timeout: 15000 });
   await expect(webRow().getByText('v2', { exact: true })).toBeVisible();
 
   // Version history works for UI cases
   await webRow().getByRole('button', { name: '版本' }).click();
-  const versionsModal = page.locator('.ant-modal:visible');
-  await expect(versionsModal.getByText(/版本历史与执行记录/)).toBeVisible();
-  await expect(versionsModal.getByText('E2E UI 标签更新')).toBeVisible({ timeout: 15000 });
-  await expect(versionsModal.getByText('v2', { exact: true }).first()).toBeVisible();
-  await versionsModal.locator('.ant-modal-close').click();
-  await expect(versionsModal).toHaveCount(0);
+  const versionsDrawer = page.locator('.ant-drawer:visible');
+  await expect(versionsDrawer.getByText('版本历史').first()).toBeVisible();
+  await expect(versionsDrawer.getByText('E2E UI 标签更新')).toBeVisible({ timeout: 15000 });
+  await expect(versionsDrawer.getByText('v2', { exact: true }).first()).toBeVisible();
+  await versionsDrawer.locator('.ant-drawer-close').click();
+  await expect(page.locator('.ant-drawer:visible')).toHaveCount(0);
 
   // Link UI case to a test plan (common operation)
   await webRow().getByRole('button', { name: '更多' }).click();
@@ -272,12 +275,11 @@ test('unified test cases: type filter, common operations and type-specific edito
   // View run results + UI heal records (common operation with UI-specific view)
   await webRow().getByRole('button', { name: '更多' }).click();
   await page.locator('.ant-dropdown-menu-item', { hasText: '查看运行结果' }).click();
-  const resultsModal = page.locator('.ant-modal:visible');
-  await expect(resultsModal.getByText(/运行结果/).first()).toBeVisible();
-  await expect(resultsModal.getByText('最近执行记录', { exact: true })).toBeVisible();
-  await expect(resultsModal.getByText('自愈记录', { exact: true })).toBeVisible();
-  await resultsModal.locator('.ant-modal-close').click();
-  await expect(resultsModal).toHaveCount(0);
+  const resultsDrawer = page.locator('.ant-drawer:visible');
+  await expect(resultsDrawer.getByText('最近执行记录', { exact: true })).toBeVisible();
+  await expect(resultsDrawer.getByText('自愈记录', { exact: true })).toBeVisible();
+  await resultsDrawer.locator('.ant-drawer-close').click();
+  await expect(page.locator('.ant-drawer:visible')).toHaveCount(0);
 
   // Approve UI case (common review status)
   await webRow().getByRole('button', { name: '采纳' }).click();
