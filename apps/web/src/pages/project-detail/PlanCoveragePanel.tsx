@@ -95,6 +95,9 @@ export function PlanCoveragePanel({
   planStatus,
   approvedCaseCount,
   canEdit,
+  hasModel,
+  hasActiveTask,
+  creatingTask,
   draftCaseIds,
   bulkApproving,
   addingCases,
@@ -113,6 +116,9 @@ export function PlanCoveragePanel({
   planStatus: TestPlan['status'];
   approvedCaseCount: number;
   canEdit: boolean;
+  hasModel: boolean;
+  hasActiveTask: boolean;
+  creatingTask: boolean;
   draftCaseIds: string[];
   bulkApproving: boolean;
   addingCases: boolean;
@@ -344,46 +350,12 @@ export function PlanCoveragePanel({
   };
 
   const activeCaseCount = planCases.length;
-
-  const statusLegend = (
-    <Space wrap size={4} style={{ fontSize: 12 }}>
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        {t('状态口径：')}
-      </Typography.Text>
-      <Tooltip title={t('至少有一条已确认用例，可执行并计入覆盖率与通过标准')}>
-        <Tag color="green" style={{ marginInlineEnd: 0 }}>
-          {t('已确认')}
-        </Tag>
-      </Tooltip>
-      <Tooltip title={t('仅有草稿用例，需人工确认后才可执行，不计入通过标准')}>
-        <Tag color="blue" style={{ marginInlineEnd: 0 }}>
-          {t('待确认')}
-        </Tag>
-      </Tooltip>
-      <Tooltip title={t('用例通过校验但沙箱预检有提示，建议人工复核后确认')}>
-        <Tag color="orange" style={{ marginInlineEnd: 0 }}>
-          {t('需复核')}
-        </Tag>
-      </Tooltip>
-      <Tooltip title={t('该接口适用此场景，但本计划尚未关联任何有效用例')}>
-        <Tag color="red" style={{ marginInlineEnd: 0 }}>
-          {t('待补齐')}
-        </Tag>
-      </Tooltip>
-      <Tooltip title={t('该接口无需或不涉及此场景，不计入目标分母，也不算缺口')}>
-        <Tag style={{ marginInlineEnd: 0 }}>{t('不适用')}</Tag>
-      </Tooltip>
-      <Button
-        type="link"
-        size="small"
-        icon={<InfoCircleOutlined />}
-        style={{ paddingInline: 0, height: 'auto' }}
-        onClick={() => setExplainOpen(true)}
-      >
-        {t('口径说明')}
-      </Button>
-    </Space>
-  );
+  const aiFillDisabled = !hasModel || hasActiveTask || creatingTask;
+  const aiFillDisabledReason = !hasModel
+    ? t('请先维护系统模型与接口')
+    : hasActiveTask
+      ? t('已有生成任务进行中，请稍候')
+      : undefined;
 
   const openGap = (gap: PlanCoverageGap) => setSelectedGap(gap);
 
@@ -761,14 +733,18 @@ export function PlanCoveragePanel({
                       const available = gap.availableCases ?? [];
                       return canEdit ? (
                         <Space wrap size={4}>
-                          <Button
-                            type="link"
-                            size="small"
-                            style={{ paddingInline: 0 }}
-                            onClick={() => onFillGaps([gap.cellKey])}
-                          >
-                            {t('AI 补齐')}
-                          </Button>
+                          <Tooltip title={aiFillDisabledReason}>
+                            <Button
+                              type="link"
+                              size="small"
+                              style={{ paddingInline: 0 }}
+                              disabled={aiFillDisabled}
+                              loading={creatingTask}
+                              onClick={() => onFillGaps([gap.cellKey])}
+                            >
+                              {t('AI 补齐')}
+                            </Button>
+                          </Tooltip>
                           <Button
                             type="link"
                             size="small"
@@ -864,12 +840,20 @@ export function PlanCoveragePanel({
               </Button>
             ))}
             <Tooltip title={t('该接口无需或不涉及此场景，不计入目标分母，也不算缺口')}>
-              <Button size="small" onClick={() => setExplainOpen(true)}>
+              <Tag style={{ marginInlineEnd: 0 }}>
                 {t('不适用')} {notApplicableCells}
-              </Button>
+              </Tag>
             </Tooltip>
+            <Button
+              type="link"
+              size="small"
+              icon={<InfoCircleOutlined />}
+              style={{ paddingInline: 0, height: 'auto' }}
+              onClick={() => setExplainOpen(true)}
+            >
+              {t('口径说明')}
+            </Button>
           </Space>
-          {statusLegend}
         </div>
         <Space wrap size={6} align="start">
           {canEdit && (
@@ -959,14 +943,18 @@ export function PlanCoveragePanel({
                   {t('关联已有用例（{count}）', { count: selectedGapAvailable.length })}
                 </Button>
               )}
-              <Button
-                onClick={() => {
-                  onFillGaps([selectedGap.cellKey]);
-                  setSelectedGap(null);
-                }}
-              >
-                {t('AI 补齐此场景')}
-              </Button>
+              <Tooltip title={aiFillDisabledReason}>
+                <Button
+                  disabled={aiFillDisabled}
+                  loading={creatingTask}
+                  onClick={() => {
+                    onFillGaps([selectedGap.cellKey]);
+                    setSelectedGap(null);
+                  }}
+                >
+                  {t('AI 补齐此场景')}
+                </Button>
+              </Tooltip>
               <Button
                 type="primary"
                 onClick={() => {

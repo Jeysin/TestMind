@@ -1422,6 +1422,9 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                           planStatus={detailPlan.status}
                           approvedCaseCount={detailPlan.approvedCaseCount ?? 0}
                           canEdit={canEdit}
+                          hasModel={hasModel}
+                          hasActiveTask={hasActiveTask}
+                          creatingTask={createTask.isPending}
                           draftCaseIds={draftPlanCaseIds}
                           bulkApproving={bulkApprovePlanCasesMutation.isPending}
                           addingCases={linkExistingCasesMutation.isPending}

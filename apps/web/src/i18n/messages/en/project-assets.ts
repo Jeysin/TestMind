@@ -616,4 +616,5 @@ export const enProjectAssets: Record<string, string> = {
     'AI-generated and manually created cases start as drafts and must be confirmed before execution; the same case can be reused by multiple test plans.',
   '草稿用例不会被执行。请先确认草稿用例或补充用例，再执行测试计划。':
     'Draft cases are not executed. Confirm draft cases or add cases before running the test plan.',
+  '已有生成任务进行中，请稍候': 'A generation task is already running; please wait',
 };
