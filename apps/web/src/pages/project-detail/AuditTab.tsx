@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Table, Tag } from 'antd';
+import { Table, Tag, Tooltip } from 'antd';
 import { formatDateTime, useI18n } from '@/i18n';
 import { type AuditLog, auditApi } from '@/services/api';
 
@@ -19,29 +19,37 @@ export function AuditTab({ projectId }: { projectId: string }) {
         loading={auditQuery.isLoading}
         dataSource={auditQuery.data?.items ?? []}
         pagination={{ pageSize: 20 }}
+        scroll={{ x: 1140 }}
         columns={[
           {
             title: t('时间'),
             dataIndex: 'createdAt',
-            width: 190,
+            width: 170,
             render: (value: string) => formatDateTime(value),
           },
           {
             title: t('操作人'),
             dataIndex: 'actorEmail',
-            width: 200,
+            width: 190,
+            ellipsis: true,
             render: (value: string) => value || '-',
           },
           {
             title: t('动作'),
             dataIndex: 'action',
-            width: 260,
-            render: (value: string) => <Tag>{value}</Tag>,
+            width: 280,
+            ellipsis: { showTitle: false },
+            render: (value: string) => (
+              <Tooltip title={value} placement="topLeft">
+                <Tag style={{ maxWidth: '100%', verticalAlign: 'middle' }}>{value}</Tag>
+              </Tooltip>
+            ),
           },
           {
             title: t('资源'),
             dataIndex: 'resourceType',
             width: 140,
+            ellipsis: true,
             render: (value: string) => value || '-',
           },
           { title: 'Request ID', dataIndex: 'requestId', width: 220, ellipsis: true },

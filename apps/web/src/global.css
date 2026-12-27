@@ -1070,6 +1070,28 @@ body {
 .ant-table-wrapper .ant-table-tbody > tr > td {
   border-bottom: 1px solid var(--tm-border) !important;
   color: var(--tm-text-primary);
+  /* 固定布局列宽下，超长连续文本（路径、UUID 等）换行兜底，避免横向溢出覆盖相邻列 */
+  overflow-wrap: anywhere;
+}
+
+/* 表格单元格内的长 Tag（计划名、接口路径、长标签等）限制在单元格内省略展示，避免撑出列宽覆盖相邻列 */
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-tag {
+  box-sizing: border-box;
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-space {
+  max-width: 100%;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td .ant-space-item {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .ant-table-wrapper .ant-table-tbody > tr:last-child > td {

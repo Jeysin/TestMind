@@ -1373,21 +1373,52 @@ export function TestCasesTab({
           {
             title: t('计划'),
             dataIndex: 'planIds',
-            width: 150,
+            width: 170,
             render: (_: unknown, record) => {
               const planIds = record.planIds ?? (record.planId ? [record.planId] : []);
               if (planIds.length === 0) {
                 return <span style={{ color: 'var(--tm-text-tertiary)' }}>-</span>;
               }
+              const planNames = planIds.map(
+                (planId) => planNameById.get(planId) ?? t('已关联计划'),
+              );
               return (
-                <Space size={4} wrap>
-                  {planIds.slice(0, 3).map((planId) => (
-                    <Tag key={planId} color="geekblue">
-                      {planNameById.get(planId) ?? t('已关联计划')}
+                <Tooltip
+                  title={
+                    <div>
+                      {planIds.map((planId) => (
+                        <div key={planId}>{planNameById.get(planId) ?? t('已关联计划')}</div>
+                      ))}
+                    </div>
+                  }
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      minWidth: 0,
+                      maxWidth: '100%',
+                    }}
+                  >
+                    <Tag
+                      color="geekblue"
+                      style={{
+                        marginInlineEnd: 0,
+                        minWidth: 0,
+                        flexShrink: 1,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {planNames[0]}
                     </Tag>
-                  ))}
-                  {planIds.length > 3 && <Tag>+{planIds.length - 3}</Tag>}
-                </Space>
+                    {planIds.length > 1 && (
+                      <Tag style={{ marginInlineEnd: 0, flexShrink: 0 }}>+{planIds.length - 1}</Tag>
+                    )}
+                  </div>
+                </Tooltip>
               );
             },
           },
