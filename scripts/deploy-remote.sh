@@ -31,13 +31,25 @@ ssh -o BatchMode=yes "$HOST" "set -e
   # 清理旧版本源码与产物，避免已删除的文件残留在远端导致构建失败
   find '${REMOTE_DIR}/app/apps' '${REMOTE_DIR}/app/packages' -maxdepth 3 -type d \( -name src -o -name dist \) -exec rm -rf {} + 2>/dev/null || true
   tar -xzf /tmp/testmind-deploy.tar.gz -C '${REMOTE_DIR}/app'
+  # tar 解包会带上本地目录权限（如 700），需确保 nginx 可遍历并读取静态资源
+  chmod 755 '${REMOTE_DIR}/app'
+  chmod -R a+rX '${REMOTE_DIR}/app/apps/web/dist'
   cd '${REMOTE_DIR}/app'
   pnpm install --frozen-lockfile --store-dir '${REMOTE_DIR}/.pnpm-store' --cache-dir '${REMOTE_DIR}/.pnpm-cache' >/tmp/testmind-install.log 2>&1 || pnpm install --no-frozen-lockfile --store-dir '${REMOTE_DIR}/.pnpm-store' --cache-dir '${REMOTE_DIR}/.pnpm-cache' >/tmp/testmind-install.log 2>&1
   pnpm --filter @testmind/server... build >/tmp/testmind-build.log 2>&1
   systemctl restart testmind
-  sleep 2
-  systemctl is-active testmind
-  curl -fsS http://127.0.0.1:3100/api/readyz
+  for i in \$(seq 1 30); do
+    if systemctl is-active --quiet testmind && curl -fsS -m 5 http://127.0.0.1:3100/api/readyz >/tmp/testmind-readyz.json 2>/dev/null; then
+      cat /tmp/testmind-readyz.json
+      echo
+      exit 0
+    fi
+    sleep 2
+  done
+  echo "[deploy] health check failed" >&2
+  systemctl status testmind --no-pager -l >&2 || true
+  journalctl -u testmind -n 80 --no-pager >&2 || true
+  exit 1
 "
 
 echo "[deploy] done"
