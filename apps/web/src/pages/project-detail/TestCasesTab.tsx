@@ -1252,12 +1252,12 @@ export function TestCasesTab({
         loading={casesQuery.isLoading}
         dataSource={cases}
         pagination={{ pageSize: 20 }}
-        scroll={{ x: 1520 }}
+        scroll={{ x: 1920 }}
         columns={[
           {
             title: t('类型'),
             dataIndex: 'type',
-            width: 88,
+            width: 100,
             render: (value: string, record) => {
               const meta = enumTagMeta('caseType', value, t);
               return (
@@ -1275,7 +1275,7 @@ export function TestCasesTab({
           {
             title: t('状态'),
             dataIndex: 'status',
-            width: 84,
+            width: 90,
             render: (value: string) => {
               const meta = enumTagMeta('caseStatus', value, t);
               return <Tag color={meta.color}>{meta.label}</Tag>;
@@ -1284,14 +1284,14 @@ export function TestCasesTab({
           {
             title: t('场景类型'),
             dataIndex: 'scenario',
-            width: 100,
+            width: 120,
             render: (value: string) => (
               <Tag color={enumColor('scenario', value)}>{enumLabel('scenario', value, t)}</Tag>
             ),
           },
           {
             title: t('接口 / 流程'),
-            width: 240,
+            width: 280,
             render: (_, record) => {
               const targetPath = record.path || '/';
               return isUiCase(record) ? (
@@ -1320,7 +1320,7 @@ export function TestCasesTab({
           },
           {
             title: t('用例'),
-            width: 280,
+            width: 360,
             render: (_, record) => {
               const rationale = (record.validationReport as { rationale?: string } | undefined)
                 ?.rationale;
@@ -1373,129 +1373,119 @@ export function TestCasesTab({
           {
             title: t('计划'),
             dataIndex: 'planIds',
-            width: 170,
+            width: 180,
             render: (_: unknown, record) => {
               const planIds = record.planIds ?? (record.planId ? [record.planId] : []);
               if (planIds.length === 0) {
                 return <span style={{ color: 'var(--tm-text-tertiary)' }}>-</span>;
               }
-              const planNames = planIds.map(
-                (planId) => planNameById.get(planId) ?? t('已关联计划'),
-              );
               return (
-                <Tooltip
-                  title={
-                    <div>
-                      {planIds.map((planId) => (
-                        <div key={planId}>{planNameById.get(planId) ?? t('已关联计划')}</div>
-                      ))}
-                    </div>
-                  }
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 4,
+                    minWidth: 0,
+                    maxWidth: '100%',
+                  }}
                 >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      minWidth: 0,
-                      maxWidth: '100%',
-                    }}
-                  >
+                  {planIds.slice(0, 3).map((planId) => (
                     <Tag
+                      key={planId}
                       color="geekblue"
                       style={{
                         marginInlineEnd: 0,
-                        minWidth: 0,
-                        flexShrink: 1,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
+                        maxWidth: '100%',
+                        whiteSpace: 'normal',
+                        wordBreak: 'break-word',
+                        height: 'auto',
+                        lineHeight: '18px',
+                        paddingBlock: 2,
                       }}
                     >
-                      {planNames[0]}
+                      {planNameById.get(planId) ?? t('已关联计划')}
                     </Tag>
-                    {planIds.length > 1 && (
-                      <Tag style={{ marginInlineEnd: 0, flexShrink: 0 }}>+{planIds.length - 1}</Tag>
-                    )}
-                  </div>
-                </Tooltip>
+                  ))}
+                  {planIds.length > 3 && (
+                    <Tag style={{ marginInlineEnd: 0 }}>+{planIds.length - 3}</Tag>
+                  )}
+                </div>
               );
             },
           },
           {
             title: t('版本'),
             dataIndex: 'version',
-            width: 60,
+            width: 70,
             render: (value: number) => <Tag>v{value ?? 1}</Tag>,
           },
           {
             title: t('质量信号'),
-            width: 260,
-            render: (_, record) => {
-              const confidence = Math.round((record.confidence ?? 0) * 100);
-              const strength = record.assertionStrength ?? 0;
-              const strengthColor = strength >= 3 ? 'green' : strength >= 2 ? 'blue' : 'default';
-              return (
-                <div style={{ fontSize: 12, lineHeight: '20px' }}>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
-                    {record.lastRunStatus ? (
-                      (() => {
-                        const meta = enumTagMeta('resultStatus', record.lastRunStatus, t);
-                        return <Tag color={meta.color}>{meta.label}</Tag>;
-                      })()
-                    ) : (
-                      <Tag>{t('未运行')}</Tag>
-                    )}
-                    {isUiCase(record) && (
-                      <Tag color={HEALTH_META[record.uiHealthStatus ?? 'healthy']?.color}>
-                        {t(
-                          HEALTH_META[record.uiHealthStatus ?? 'healthy']?.label ??
-                            record.uiHealthStatus ??
-                            '',
-                        )}
-                      </Tag>
-                    )}
-                    <span>
-                      {t('执行 {runs} 次 · 通过 {passed} 次', {
-                        runs: record.runCount ?? 0,
-                        passed: record.passCount ?? 0,
-                      })}
-                    </span>
-                  </div>
-                  <div>
-                    {isUiCase(record)
-                      ? t('自愈 {heals} 次 · 连续 {consecutive} 次', {
-                          heals: record.healCount ?? 0,
-                          consecutive: record.consecutiveHealCount ?? 0,
-                        })
-                      : t('稳定 {stability}% · 平均 {avg}ms', {
-                          stability: Math.round((record.stabilityScore ?? 0) * 100),
-                          avg: Math.round(record.avgDurationMs ?? 0),
-                        })}
-                    <span style={{ color: 'var(--tm-text-tertiary)' }}>
-                      {' · '}
-                      {t('置信 {percent}%', { percent: confidence })}
-                    </span>
-                    <Tag
-                      color={strengthColor}
-                      style={{ marginInlineStart: 4, paddingInline: 6, lineHeight: '18px' }}
-                    >
-                      {t('断言 {strength}/4', { strength })}
+            width: 230,
+            render: (_, record) => (
+              <div style={{ fontSize: 12, lineHeight: '20px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+                  {record.lastRunStatus ? (
+                    (() => {
+                      const meta = enumTagMeta('resultStatus', record.lastRunStatus, t);
+                      return <Tag color={meta.color}>{meta.label}</Tag>;
+                    })()
+                  ) : (
+                    <Tag>{t('未运行')}</Tag>
+                  )}
+                  {isUiCase(record) && (
+                    <Tag color={HEALTH_META[record.uiHealthStatus ?? 'healthy']?.color}>
+                      {t(
+                        HEALTH_META[record.uiHealthStatus ?? 'healthy']?.label ??
+                          record.uiHealthStatus ??
+                          '',
+                      )}
                     </Tag>
-                  </div>
-                  <div style={{ color: 'var(--tm-text-tertiary)' }}>
-                    {t('最后验证：{time}', { time: formatDateTime(record.lastVerifiedAt) })}
-                  </div>
+                  )}
+                  <span>
+                    {t('执行 {runs} 次 · 通过 {passed} 次', {
+                      runs: record.runCount ?? 0,
+                      passed: record.passCount ?? 0,
+                    })}
+                  </span>
                 </div>
-              );
-            },
+                <div>
+                  {isUiCase(record)
+                    ? t('自愈 {heals} 次 · 连续 {consecutive} 次', {
+                        heals: record.healCount ?? 0,
+                        consecutive: record.consecutiveHealCount ?? 0,
+                      })
+                    : t('稳定 {stability}% · 平均 {avg}ms', {
+                        stability: Math.round((record.stabilityScore ?? 0) * 100),
+                        avg: Math.round(record.avgDurationMs ?? 0),
+                      })}
+                </div>
+                <div style={{ color: 'var(--tm-text-tertiary)' }}>
+                  {t('最后验证：{time}', { time: formatDateTime(record.lastVerifiedAt) })}
+                </div>
+              </div>
+            ),
+          },
+          {
+            title: t('置信度'),
+            dataIndex: 'confidence',
+            width: 80,
+            render: (value: number) => `${Math.round((value ?? 0) * 100)}%`,
+          },
+          {
+            title: t('断言强度'),
+            dataIndex: 'assertionStrength',
+            width: 90,
+            render: (value: number) => (
+              <Tag color={value >= 3 ? 'green' : value >= 2 ? 'blue' : 'default'}>{value}/4</Tag>
+            ),
           },
           {
             title: t('操作'),
-            width: 260,
+            width: 320,
             fixed: 'right',
             render: (_, record) => (
-              <Space size={0} wrap={false} style={{ whiteSpace: 'nowrap' }}>
+              <Space wrap size={0}>
                 {record.status === 'draft' && (
                   <Button
                     type="link"

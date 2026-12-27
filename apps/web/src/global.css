@@ -1074,15 +1074,13 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* 表格单元格内的长 Tag（计划名、接口路径、长标签等）限制在单元格内省略展示，避免撑出列宽覆盖相邻列 */
+/* 表格单元格内的长 Tag（计划名、接口路径、长标签等）限制在单元格宽度内自动换行，完整展示内容且不覆盖相邻列 */
 .ant-table-wrapper .ant-table-tbody > tr > td .ant-tag {
   box-sizing: border-box;
-  display: inline-block;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: middle;
+  white-space: normal;
+  word-break: break-word;
+  height: auto;
 }
 
 .ant-table-wrapper .ant-table-tbody > tr > td .ant-space {

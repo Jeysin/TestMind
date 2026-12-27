@@ -438,7 +438,7 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
       {
         title: '用例名称',
         dataIndex: 'name',
-        width: 240,
+        width: 260,
         ellipsis: true,
         render: (value: unknown) => <span className={styles.nameCell}>{text(value)}</span>,
       },
@@ -446,19 +446,19 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
       {
         title: '类型',
         dataIndex: 'type',
-        width: 90,
+        width: 100,
         render: (value: unknown) => metaTag(CASE_TYPE_META, value),
       },
       {
         title: '场景类型',
         dataIndex: 'scenario',
-        width: 110,
+        width: 120,
         render: (value: unknown) => scenarioCell(value),
       },
       {
         title: '接口',
         key: 'endpoint',
-        width: 220,
+        width: 240,
         ellipsis: true,
         render: (_value: unknown, record: Row) =>
           record.method ? (
@@ -475,38 +475,38 @@ const RESOURCE_CONFIGS: Record<ResourceKind, ResourceConfig> = {
       {
         title: '状态',
         dataIndex: 'status',
-        width: 84,
+        width: 90,
         render: (value: unknown) => metaTag(CASE_STATUS_META, value),
       },
       {
         title: '来源',
         dataIndex: 'source',
-        width: 70,
+        width: 80,
         render: (value: unknown) => text(value),
       },
       {
         title: '版本',
         dataIndex: 'version',
-        width: 64,
+        width: 72,
         render: (value: unknown) => (value ? `v${String(value)}` : '-'),
       },
       {
         title: '通过 / 运行',
         key: 'stats',
-        width: 100,
+        width: 110,
         render: (_value: unknown, record: Row) =>
           `${Number(record.passCount ?? 0)} / ${Number(record.runCount ?? 0)}`,
       },
       {
         title: '最近运行',
         dataIndex: 'lastRunStatus',
-        width: 90,
+        width: 100,
         render: (value: unknown) => (value ? metaTag(LAST_RUN_META, value) : '-'),
       },
       {
         title: '更新时间',
         dataIndex: 'updatedAt',
-        width: 160,
+        width: 170,
         render: (value: unknown) => formatDateTime(value),
       },
       actionColumn('test-cases'),
