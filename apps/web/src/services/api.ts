@@ -531,6 +531,21 @@ export interface PlanCoverageGap {
   summary: string | null;
   requiresAuth: boolean;
   successCode: number;
+  availableCases?: Array<{
+    id: string;
+    name: string;
+    status: string;
+    source: string | null;
+    reviewStatus: string | null;
+  }>;
+}
+
+export interface PlanCoverageNotApplicableCell {
+  cellKey: string;
+  method: string;
+  path: string;
+  scenario: string;
+  reason: string;
 }
 
 export interface PlanCoverageEndpoint {
@@ -549,6 +564,7 @@ export interface PlanCoverage {
   endpoints: PlanCoverageEndpoint[];
   cells: PlanCoverageCell[];
   gaps: PlanCoverageGap[];
+  notApplicable?: PlanCoverageNotApplicableCell[];
   summary: {
     targetCells: number;
     coveredCells: number;
@@ -559,7 +575,74 @@ export interface PlanCoverage {
     endpointTotal: number;
     endpointCovered: number;
     endpointApproved: number;
+    notApplicableCells?: number;
+    reusableGapCells?: number;
+    linkedCaseCount?: number;
+    approvedCaseCount?: number;
+    draftCaseCount?: number;
+    needsReviewCaseCount?: number;
   };
+}
+
+export type EndpointCoverageStatus = 'approved' | 'draft_only' | 'uncovered';
+export type EndpointScenarioCoverageStatus =
+  'approved' | 'draft' | 'review' | 'gap' | 'not_applicable';
+
+export interface EndpointCoverageCaseBrief {
+  id: string;
+  name: string;
+  status: string;
+  scenario: string;
+  source: string | null;
+  reviewStatus: string | null;
+  version: number;
+  lastRunStatus: string | null;
+}
+
+export interface EndpointCoverageScenarioView {
+  scenario: string;
+  status: EndpointScenarioCoverageStatus;
+  cases: EndpointCoverageCaseBrief[];
+  reason?: string;
+}
+
+export interface EndpointCoverageItem {
+  method: string;
+  path: string;
+  summary: string | null;
+  riskLevel: string | null;
+  requiresAuth: boolean;
+  successCode: number;
+  coverageStatus: EndpointCoverageStatus;
+  approvedCaseCount: number;
+  draftCaseCount: number;
+  reviewCaseCount: number;
+  activeCaseCount: number;
+  targetScenarioCells: number;
+  coveredScenarioCells: number;
+  gapScenarioCells: number;
+  scenarios: EndpointCoverageScenarioView[];
+  cases: EndpointCoverageCaseBrief[];
+}
+
+export interface EndpointCoverageResult {
+  modelId: string | null;
+  modelVersion: number | null;
+  summary: {
+    endpointTotal: number;
+    endpointApproved: number;
+    endpointDraftOnly: number;
+    endpointUncovered: number;
+    highRiskTotal: number;
+    highRiskApproved: number;
+    highRiskDraftOnly: number;
+    highRiskUncovered: number;
+    targetScenarioCells: number;
+    coveredScenarioCells: number;
+    approvedScenarioCells: number;
+    gapScenarioCells: number;
+  };
+  items: EndpointCoverageItem[];
 }
 
 export interface TestCase {
@@ -1329,6 +1412,11 @@ export const testPlansApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+};
+
+export const endpointCoverageApi = {
+  get: (projectId: string) =>
+    apiRequest<EndpointCoverageResult>(`/projects/${projectId}/endpoint-coverage`),
 };
 
 export const testCasesApi = {

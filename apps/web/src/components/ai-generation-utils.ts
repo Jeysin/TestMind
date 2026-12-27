@@ -202,13 +202,24 @@ export function taskResultSummary(record: GenerationTask, t: Translate): string 
     const targetCells = Number(coverage.targetCells ?? 0);
     const endpointTotal = Number(coverage.endpointTotal ?? 0);
     const endpointCovered = Number(coverage.endpointCovered ?? 0);
+    const endpointApproved = Number(coverage.endpointApproved ?? endpointCovered);
     const needsReview = Number(result.needsReviewCount ?? coverage.reviewCells ?? 0);
     if (targetCells > 0) {
-      const coveredCells = Number(coverage.coveredCells ?? 0);
+      const approvedCells = Number(coverage.approvedCells ?? coverage.coveredCells ?? 0);
+      const draftCells = Number(coverage.draftCells ?? 0);
+      const reviewCells = Number(coverage.reviewCells ?? needsReview);
       const gapCells = Number(result.gapCount ?? coverage.gapCells ?? 0);
       return t(
-        '覆盖 {endpointCovered}/{endpointTotal} 接口 · 场景 {coveredCells}/{targetCells} · 建议复核 {needsReview} · 待补齐 {gapCells}',
-        { endpointCovered, endpointTotal, coveredCells, targetCells, needsReview, gapCells },
+        '已确认覆盖 {endpointApproved}/{endpointTotal} 接口 · 场景 {approvedCells}/{targetCells} · 草稿 {draftCells} · 建议复核 {reviewCells} · 待补齐 {gapCells}',
+        {
+          endpointApproved,
+          endpointTotal,
+          approvedCells,
+          targetCells,
+          draftCells,
+          reviewCells,
+          gapCells,
+        },
       );
     }
     if (endpointTotal > 0) {

@@ -192,8 +192,9 @@ export const enProjectAssets: Record<string, string> = {
     'Minimum pass rate {passRate} · Minimum coverage {coverage} · Max high-risk failures {failures}',
   '通过率：按执行结果计算（用例 × 数据行），全部执行结果通过即 100%':
     'Pass rate: calculated from execution results (case × data row); 100% means every execution result passed',
-  '覆盖率：按计划覆盖范围内的接口计算（排除接口不计入），范围内接口全部被测到即 100%':
-    'Coverage: calculated over endpoints in the plan coverage scope (excluded endpoints are not counted); 100% means every scoped endpoint was exercised',
+  '覆盖率：按计划覆盖范围内实际执行的已确认用例计算（排除接口不计入），范围内接口全部被测到即 100%':
+    'Coverage: calculated from approved cases actually executed within the plan coverage scope (excluded endpoints are not counted); 100% means every scoped endpoint was exercised',
+  查看关联用例与覆盖缺口: 'View linked cases and coverage gaps',
   '高风险最大失败数：按高风险接口的失败执行结果计算，0 表示高风险接口不允许出现失败':
     'Max high-risk failures: counted from failed execution results on high-risk endpoints; 0 means no high-risk endpoint may fail',
   '计划范围内仍有 {count} 个接口没有已确认用例':
@@ -498,4 +499,121 @@ export const enProjectAssets: Record<string, string> = {
   变量: 'Variables',
   负载与阈值: 'Load & thresholds',
   '运行报告 — {name}': 'Run report — {name}',
+
+  // Coverage matrix & endpoint coverage
+  已评审: 'Reviewed',
+  'AI 为未覆盖接口生成用例（{count}）': 'Generate cases for uncovered endpoints with AI ({count})',
+  'AI 为该接口生成用例': 'Generate cases for this endpoint with AI',
+  'AI 生成测试用例': 'Generate test cases with AI',
+  'AI 补齐': 'Fill with AI',
+  'AI 补齐未覆盖接口用例': 'Fill uncovered endpoint cases with AI',
+  'AI 补齐该接口缺口场景': 'Fill gap scenarios for this endpoint with AI',
+  'UI 用例请前往「测试用例」页面使用结构化编辑器维护步骤与定位器。':
+    'Manage UI case steps and locators with the structured editor on the Test Cases page.',
+  不适用: 'N/A',
+  人工新增: 'Add manually',
+  '仅已确认接口用例计入「已覆盖」': 'Only approved API cases count as covered',
+  '仅有草稿用例，不计入通过标准；确认后可执行。':
+    'Draft cases only; they do not count toward pass criteria until confirmed.',
+  '仅有草稿用例，需人工确认后才可执行，不计入通过标准':
+    'Draft cases only; manual confirmation is required before execution and pass criteria.',
+  仅看有问题的接口: 'Only endpoints with issues',
+  仅草稿: 'Draft only',
+  '仅草稿 {count}': 'Draft only {count}',
+  '仅草稿（{count}）': 'Draft only ({count})',
+  仍然确认计划: 'Confirm plan anyway',
+  '共 {count} 个接口存在待补齐场景；点击场景可进行 AI 补齐、人工新增或关联项目已有用例。':
+    '{count} endpoints have gap scenarios; click a scenario to fill with AI, add manually or link existing project cases.',
+  '关联已有用例（{count}）': 'Link existing cases ({count})',
+  '关联已有（{count}）': 'Link existing ({count})',
+  关联测试用例: 'Linked test cases',
+  口径说明: 'Metric definitions',
+  '只看未覆盖（{count}）': 'Uncovered only ({count})',
+  '可复用 {count}': 'reusable {count}',
+  '可执行用例 {count} 条': '{count} executable cases',
+  各场景状态: 'Scenario status',
+  回滚: 'Roll back',
+  '尚未关联用例。可以点击右上角「AI 补齐缺失场景」或「添加已有用例」。':
+    'No cases linked yet. Use AI Fill Missing Scenarios or Add Existing Cases at the top right.',
+  '展开接口可查看每个场景的用例与补齐操作；不适用格不计入目标。':
+    'Expand an endpoint to view cases and gap actions per scenario; N/A cells are excluded from targets.',
+  '已关联 {count} 条已有用例': 'Linked {count} existing cases',
+  '已确认 {approved} · 草稿 {draft}': 'Approved {approved} · Draft {draft}',
+  '已确认 {count}': 'Approved {count}',
+  '已确认用例 {count} 条': '{count} approved cases',
+  '已确认覆盖 {covered}/{total} 个接口': 'Confirmed coverage {covered}/{total} endpoints',
+  '已确认接口 {covered}/{total}': 'Confirmed endpoints {covered}/{total}',
+  '已确认覆盖（可执行） {approved}/{total} 场景':
+    'Confirmed coverage (executable) {approved}/{total} scenarios',
+  已覆盖: 'Covered',
+  '已覆盖 {count}': 'Covered {count}',
+  '已覆盖（{count}）': 'Covered ({count})',
+  当前筛选条件下没有接口: 'No endpoints match the current filters',
+  当前筛选条件下没有用例: 'No cases match the current filters',
+  '当前项目接口覆盖：': 'Current project endpoint coverage:',
+  待确认用例: 'Cases to confirm',
+  '批量确认草稿（{count} 条）': 'Confirm drafts ({count} cases)',
+  接口用例覆盖: 'Endpoint case coverage',
+  '接口用例覆盖：已覆盖 {approved} · 仅草稿 {draftOnly} · 未覆盖 {uncovered}':
+    'Endpoint case coverage: covered {approved} · draft only {draftOnly} · uncovered {uncovered}',
+  '搜索用例名称 / 接口 / 场景': 'Search case name / endpoint / scenario',
+  无编辑权限: 'No edit permission',
+  暂无关联的接口用例: 'No linked API cases',
+  未覆盖: 'Uncovered',
+  '未覆盖 {count}': 'Uncovered {count}',
+  '未覆盖（{count}）': 'Uncovered ({count})',
+  查看接口覆盖状态: 'View endpoint coverage',
+  查看接口覆盖详情: 'View endpoint coverage details',
+  '沙箱预检存在提示，建议人工复核后再确认':
+    'Sandbox precheck has notices; review manually before confirming',
+  添加已有用例: 'Add existing cases',
+  '状态口径：': 'Status definitions:',
+  '用例 / 原因': 'Cases / reason',
+  '用例与待办（{count}）': 'Cases & to-dos ({count})',
+  用例覆盖: 'Case coverage',
+  用例覆盖状态: 'Case coverage status',
+  用例详情: 'Case details',
+  '用例通过校验但沙箱预检有提示，建议人工复核后再确认。':
+    'The case passed validation but the sandbox precheck has notices; review before confirming.',
+  '用例通过校验但沙箱预检有提示，建议人工复核后确认':
+    'The case passed validation but the sandbox precheck has notices; review before confirming',
+  知道了: 'Got it',
+  '确定从该计划中移除这条用例？': 'Remove this case from the plan?',
+  '确定回滚到 v{version}？': 'Roll back to v{version}?',
+  确认测试计划: 'Confirm test plan',
+  确认用例: 'Confirm case',
+  '缺口 {count} 场景': '{count} gap scenarios',
+  缺失场景: 'Missing scenarios',
+  '至少有一条已确认用例，可执行并计入覆盖率与通过标准':
+    'At least one approved case: executable and counted toward coverage and pass criteria',
+  '至少有一条已确认用例，可被执行并计入覆盖率与通过标准。':
+    'At least one approved case: executable and counted toward coverage and pass criteria.',
+  覆盖状态口径说明: 'Coverage status definitions',
+  覆盖统计: 'Coverage summary',
+  '覆盖视图（按接口）': 'Coverage view (by endpoint)',
+  '计划已确认，但暂无可执行的已确认用例（0 条）':
+    'The plan is reviewed, but there are no executable approved cases (0)',
+  '计划已评审，但暂无可执行的已确认用例（0 条）':
+    'The plan is reviewed, but there are no executable approved cases (0)',
+  该场景不适用于此接口: 'This scenario does not apply to this endpoint',
+  '该接口无需或不涉及此场景，不计入目标分母也不算缺口；当前共 {count} 格。':
+    'This endpoint does not need or involve this scenario; it is excluded from targets and gaps. Total: {count} cells.',
+  '该接口无需或不涉及此场景，不计入目标分母，也不算缺口':
+    'This endpoint does not need or involve this scenario; excluded from targets and gaps',
+  '该接口适用此场景，但本计划尚未关联任何有效用例':
+    'This scenario applies to the endpoint, but the plan has no active linked case yet',
+  '该接口适用该场景，但当前计划尚未关联任何有效用例。':
+    'This scenario applies to the endpoint, but the plan has no active linked case yet.',
+  该计划暂无可执行的已确认用例: 'This plan has no executable approved cases',
+  请先维护系统模型与接口: 'Maintain the system model and endpoints first',
+  '需复核 {count}': 'Review {count}',
+  '项目内已有 {count} 条匹配此接口与场景的用例，可直接关联：':
+    '{count} project cases already match this endpoint and scenario and can be linked directly:',
+  '高风险仅草稿 {count}': 'High-risk draft only {count}',
+  '高风险未覆盖 {count}': 'High-risk uncovered {count}',
+  '高风险未覆盖（{count}）': 'High-risk uncovered ({count})',
+  'AI 生成与手工新建的用例默认均为草稿，确认后才可执行；同一用例可被多个测试计划复用。':
+    'AI-generated and manually created cases start as drafts and must be confirmed before execution; the same case can be reused by multiple test plans.',
+  '草稿用例不会被执行。请先确认草稿用例或补充用例，再执行测试计划。':
+    'Draft cases are not executed. Confirm draft cases or add cases before running the test plan.',
 };

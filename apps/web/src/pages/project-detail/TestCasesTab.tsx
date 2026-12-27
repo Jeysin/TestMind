@@ -2,11 +2,9 @@
 import {
   Alert,
   Button,
-  Checkbox,
   Descriptions,
   Drawer,
   Dropdown,
-  Empty,
   Form,
   Input,
   type MenuProps,
@@ -52,6 +50,7 @@ import {
   uiApi,
 } from '@/services/api';
 import { AiGenerateButton } from './AiGenerateButton';
+import { EndpointPicker } from './EndpointPicker';
 import { CaseEditorModal, type UiPlatformView } from './UiCaseEditorModal';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
@@ -197,14 +196,6 @@ interface CaseFormValues {
 
 type CaseDrawerTab = 'basic' | 'request' | 'assertions' | 'scripts' | 'history' | 'runtime';
 
-const METHOD_COLORS: Record<string, string> = {
-  GET: 'blue',
-  POST: 'green',
-  PUT: 'orange',
-  PATCH: 'gold',
-  DELETE: 'red',
-};
-
 const JSON_TEXT_STYLE = {
   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
   fontSize: 12,
@@ -326,6 +317,9 @@ export function TestCasesTab({
 
   function refresh() {
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'test-cases'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'test-plans'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'endpoint-coverage'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
     queryClient.invalidateQueries({ queryKey: ['ui-cases', projectId] });
     queryClient.invalidateQueries({ queryKey: ['ui-metrics', projectId] });
   }
@@ -612,30 +606,6 @@ export function TestCasesTab({
   const suites = suitesQuery.data?.items ?? [];
   const recentResults = detailQuery.data?.recentResults ?? [];
   const modelEndpoints = modelQuery.data?.model?.endpoints ?? [];
-  const endpointRefOf = (endpoint: { method: string; path: string }) =>
-    `${endpoint.method} ${endpoint.path}`;
-  const endpointSearchText = apiGenEndpointSearch.trim().toLowerCase();
-  const filteredModelEndpoints = endpointSearchText
-    ? modelEndpoints.filter((endpoint) => {
-        const ref = endpointRefOf(endpoint).toLowerCase();
-        const summary = (endpoint.summary ?? '').toLowerCase();
-        return ref.includes(endpointSearchText) || summary.includes(endpointSearchText);
-      })
-    : modelEndpoints;
-
-  const toggleEndpointRef = (ref: string, checked: boolean) => {
-    setApiGenEndpointRefs((prev) =>
-      checked ? (prev.includes(ref) ? prev : [...prev, ref]) : prev.filter((item) => item !== ref),
-    );
-  };
-
-  const selectAllFilteredEndpoints = () => {
-    setApiGenEndpointRefs((prev) => {
-      const merged = new Set(prev);
-      for (const endpoint of filteredModelEndpoints) merged.add(endpointRefOf(endpoint));
-      return [...merged];
-    });
-  };
 
   const planStatusLabel = (status: string): string => enumLabel('planStatus', status, t);
   const caseTypeOptions = enumOptions('caseType', t, { values: CASE_TYPE_VALUES });
@@ -1089,134 +1059,13 @@ export function TestCasesTab({
             }
           }}
           extra={
-            <div style={{ marginBottom: 16 }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                  marginBottom: 6,
-                }}
-              >
-                <span style={{ fontWeight: 600 }}>{t('选择要生成用例的接口')}</span>
-                <Space size={4}>
-                  <Button size="small" type="link" onClick={selectAllFilteredEndpoints}>
-                    {t('全选')}
-                  </Button>
-                  <Button size="small" type="link" onClick={() => setApiGenEndpointRefs([])}>
-                    {t('清空')}
-                  </Button>
-                  <span
-                    style={{
-                      fontSize: 12,
-                      color: 'var(--tm-text-tertiary)',
-                      fontVariantNumeric: 'tabular-nums',
-                    }}
-                  >
-                    {t('已选 {selected} / {total} 个接口', {
-                      selected: apiGenEndpointRefs.length,
-                      total: modelEndpoints.length,
-                    })}
-                  </span>
-                </Space>
-              </div>
-              <Input
-                allowClear
-                placeholder={t('搜索接口方法、路径或说明')}
-                value={apiGenEndpointSearch}
-                onChange={(event) => setApiGenEndpointSearch(event.target.value)}
-                style={{ marginBottom: 8 }}
-              />
-              <div
-                style={{
-                  maxHeight: 260,
-                  overflowY: 'auto',
-                  border: '1px solid var(--tm-border)',
-                  borderRadius: 10,
-                  padding: '2px 10px',
-                  background: 'var(--tm-surface-subtle)',
-                }}
-              >
-                {filteredModelEndpoints.length === 0 ? (
-                  <Empty
-                    image={Empty.PRESENTED_IMAGE_SIMPLE}
-                    description={t('没有匹配的接口')}
-                    style={{ margin: '12px 0' }}
-                  />
-                ) : (
-                  filteredModelEndpoints.map((endpoint, index) => {
-                    const ref = endpointRefOf(endpoint);
-                    const inputId = `api-gen-endpoint-${index}`;
-                    return (
-                      <label
-                        key={ref}
-                        htmlFor={inputId}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                          padding: '7px 2px',
-                          cursor: 'pointer',
-                          borderBottom: '1px solid var(--tm-border-subtle)',
-                        }}
-                      >
-                        <Checkbox
-                          id={inputId}
-                          checked={apiGenEndpointRefs.includes(ref)}
-                          onChange={(event) => toggleEndpointRef(ref, event.target.checked)}
-                        />
-                        <Tag
-                          color={METHOD_COLORS[endpoint.method] ?? 'default'}
-                          style={{ marginInlineEnd: 0, flexShrink: 0 }}
-                        >
-                          {endpoint.method}
-                        </Tag>
-                        <span
-                          title={endpoint.path}
-                          style={{
-                            flex: 1,
-                            minWidth: 0,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-                            fontSize: 12.5,
-                          }}
-                        >
-                          {endpoint.path}
-                        </span>
-                        {endpoint.summary && (
-                          <span
-                            title={endpoint.summary}
-                            style={{
-                              maxWidth: 180,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                              fontSize: 12,
-                              color: 'var(--tm-text-tertiary)',
-                              flexShrink: 0,
-                            }}
-                          >
-                            {endpoint.summary}
-                          </span>
-                        )}
-                      </label>
-                    );
-                  })
-                )}
-              </div>
-              <div
-                style={{
-                  marginTop: 6,
-                  fontSize: 12,
-                  color: 'var(--tm-text-secondary)',
-                }}
-              >
-                {t('仅针对所选接口生成用例；未选择的接口不会调用 AI 生成。')}
-              </div>
-            </div>
+            <EndpointPicker
+              endpoints={modelEndpoints}
+              selectedRefs={apiGenEndpointRefs}
+              onChange={setApiGenEndpointRefs}
+              search={apiGenEndpointSearch}
+              onSearchChange={setApiGenEndpointSearch}
+            />
           }
           onGenerate={(prompt, locale) =>
             createTask.mutate({

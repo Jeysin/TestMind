@@ -67,6 +67,8 @@ export const enGeneration: Record<string, string> = {
   '正在生成接口用例（{done}/{total} 个场景）':
     'Generating API test cases ({done}/{total} scenarios)',
   正在补齐缺失或未通过校验的场景: 'Regenerating missing or invalid scenarios',
+  '已确认覆盖 {endpointApproved}/{endpointTotal} 接口 · 场景 {approvedCells}/{targetCells} · 草稿 {draftCells} · 建议复核 {reviewCells} · 待补齐 {gapCells}':
+    'Confirmed coverage {endpointApproved}/{endpointTotal} endpoints · scenarios {approvedCells}/{targetCells} · drafts {draftCells} · review {reviewCells} · gaps {gapCells}',
   '覆盖 {endpointCovered}/{endpointTotal} 接口 · 场景 {coveredCells}/{targetCells} · 建议复核 {needsReview} · 待补齐 {gapCells}':
     'Endpoints {endpointCovered}/{endpointTotal} · Scenarios {coveredCells}/{targetCells} · Review {needsReview} · Gaps {gapCells}',
   '覆盖 {endpointCovered}/{endpointTotal} 接口 · 生成 {generated} · 建议复核 {needsReview}':

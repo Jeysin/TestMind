@@ -23,16 +23,22 @@ import { useMemo, useState } from 'react';
 import { AiGenerationProgress } from '@/components/AiGenerationProgress';
 import { EllipsisText } from '@/components/EllipsisText';
 import { useI18n } from '@/i18n';
-import { enumOptions, enumTagMeta } from '@/i18n/enums';
+import { enumColor, enumLabel, enumOptions, enumTagMeta } from '@/i18n/enums';
 import {
   type EndpointAnalysisMeta,
+  type EndpointCoverageItem,
+  type EndpointCoverageStatus,
   type EndpointGap,
+  type EndpointScenarioCoverageStatus,
+  endpointCoverageApi,
   type RequestBodyKind,
   type ResponseBodyKind,
   type SystemEndpoint,
   systemModelApi,
 } from '@/services/api';
 import { AiGenerateButton } from './AiGenerateButton';
+import { EndpointPicker } from './EndpointPicker';
+import { PlanCaseDrawer } from './PlanCaseDrawer';
 import { SystemModelActions } from './SystemModelActions';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
@@ -251,6 +257,38 @@ function shortMissingLabel(label: string, t: Translate): string {
   return t(label);
 }
 
+function endpointCoverageTagMeta(
+  status: EndpointCoverageStatus,
+  t: Translate,
+): { label: string; color: string } {
+  switch (status) {
+    case 'approved':
+      return { label: t('已覆盖'), color: 'green' };
+    case 'draft_only':
+      return { label: t('仅草稿'), color: 'blue' };
+    default:
+      return { label: t('未覆盖'), color: 'red' };
+  }
+}
+
+function scenarioCoverageTagMeta(
+  status: EndpointScenarioCoverageStatus,
+  t: Translate,
+): { label: string; color: string } {
+  switch (status) {
+    case 'approved':
+      return { label: t('已确认'), color: 'green' };
+    case 'draft':
+      return { label: t('待确认'), color: 'blue' };
+    case 'review':
+      return { label: t('需复核'), color: 'orange' };
+    case 'not_applicable':
+      return { label: t('不适用'), color: 'default' };
+    default:
+      return { label: t('待补齐'), color: 'red' };
+  }
+}
+
 function pretty(value: unknown): string {
   if (value === undefined || value === null) return '-';
   try {
@@ -274,9 +312,16 @@ export function EndpointsTab({
   const canEdit = role === 'owner' || role === 'admin' || role === 'member';
   const [keyword, setKeyword] = useState('');
   const [methodFilter, setMethodFilter] = useState<string | undefined>();
+  const [coverageFilter, setCoverageFilter] = useState<
+    'uncovered' | 'draft_only' | 'approved' | 'high_risk_uncovered' | undefined
+  >();
   const [onlyIncomplete, setOnlyIncomplete] = useState(false);
   const [detail, setDetail] = useState<SystemEndpoint | null>(null);
   const [editing, setEditing] = useState<SystemEndpoint | null>(null);
+  const [caseDrawerId, setCaseDrawerId] = useState<string | null>(null);
+  const [apiGenEndpointRefs, setApiGenEndpointRefs] = useState<string[]>([]);
+  const [apiGenEndpointSearch, setApiGenEndpointSearch] = useState('');
+  const [aiGenOpen, setAiGenOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [form] = Form.useForm<EndpointFormValues>();
 
@@ -284,6 +329,18 @@ export function EndpointsTab({
     queryKey: ['project', projectId, 'system-model'],
     queryFn: () => systemModelApi.getLatest(projectId),
   });
+  const coverageQuery = useQuery({
+    queryKey: ['project', projectId, 'endpoint-coverage'],
+    queryFn: () => endpointCoverageApi.get(projectId),
+  });
+  const coverageSummary = coverageQuery.data?.summary;
+  const coverageByRef = useMemo(() => {
+    const map = new Map<string, EndpointCoverageItem>();
+    for (const item of coverageQuery.data?.items ?? []) {
+      map.set(`${item.method.toUpperCase()} ${item.path}`, item);
+    }
+    return map;
+  }, [coverageQuery.data]);
   const { tasks, hasActiveTask } = useGenerationTasks(projectId, () => {
     refresh();
   });
@@ -326,6 +383,8 @@ export function EndpointsTab({
 
   function refresh() {
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'system-model'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'endpoint-coverage'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'test-cases'] });
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
     queryClient.invalidateQueries({ queryKey: ['projects'] });
   }
@@ -428,6 +487,22 @@ export function EndpointsTab({
         const completeness = completenessMap.get(item.id);
         if (!completeness || completeness.complete) return false;
       }
+      const coverage = coverageByRef.get(`${item.method.toUpperCase()} ${item.path}`);
+      if (coverageFilter === 'uncovered' && coverage?.coverageStatus !== 'uncovered') {
+        return false;
+      }
+      if (coverageFilter === 'draft_only' && coverage?.coverageStatus !== 'draft_only') {
+        return false;
+      }
+      if (coverageFilter === 'approved' && coverage?.coverageStatus !== 'approved') {
+        return false;
+      }
+      if (
+        coverageFilter === 'high_risk_uncovered' &&
+        !(coverage?.coverageStatus === 'uncovered' && item.riskLevel === 'high')
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         item.path.toLowerCase().includes(q) ||
@@ -435,7 +510,44 @@ export function EndpointsTab({
         (item.tags ?? []).some((tag) => tag.toLowerCase().includes(q))
       );
     });
-  }, [model, keyword, methodFilter, onlyIncompleteActive, completenessMap]);
+  }, [
+    model,
+    keyword,
+    methodFilter,
+    onlyIncompleteActive,
+    completenessMap,
+    coverageByRef,
+    coverageFilter,
+  ]);
+
+  const suggestedGenerateRefs = useMemo(
+    () =>
+      endpoints
+        .filter((item) => {
+          const coverage = coverageByRef.get(`${item.method.toUpperCase()} ${item.path}`);
+          return !coverage || coverage.coverageStatus !== 'approved';
+        })
+        .map((item) => `${item.method.toUpperCase()} ${item.path}`),
+    [endpoints, coverageByRef],
+  );
+  const uncoveredRefs = useMemo(
+    () =>
+      (model?.endpoints ?? [])
+        .filter((item) => {
+          const coverage = coverageByRef.get(`${item.method.toUpperCase()} ${item.path}`);
+          return coverage?.coverageStatus === 'uncovered';
+        })
+        .map((item) => `${item.method.toUpperCase()} ${item.path}`),
+    [model, coverageByRef],
+  );
+  const openAiGenerate = (refs?: string[]) => {
+    setApiGenEndpointRefs(refs && refs.length > 0 ? refs : suggestedGenerateRefs);
+    setApiGenEndpointSearch('');
+    setAiGenOpen(true);
+  };
+  const detailCoverage = detail
+    ? (coverageByRef.get(`${detail.method.toUpperCase()} ${detail.path}`) ?? null)
+    : null;
 
   const detailRequestKind = detail ? resolveRequestKind(detail) : 'none';
   const detailResponseKind = detail ? resolveResponseKind(detail) : 'none';
@@ -573,18 +685,41 @@ export function EndpointsTab({
             />
             <AiGenerateButton
               projectId={projectId}
-              label={t('AI 生成接口用例')}
+              label={
+                (coverageSummary?.endpointUncovered ?? 0) > 0
+                  ? t('AI 补齐未覆盖接口用例')
+                  : t('AI 生成接口用例')
+              }
               title={t('AI 生成接口用例')}
               description={t(
-                'AI 将基于当前接口模型生成可执行接口用例；你可以补充需要重点覆盖的接口、场景或风格。',
+                'AI 将基于所选接口与当前系统模型生成可执行接口用例；打开时默认勾选当前筛选下未覆盖或仅草稿的接口，可再调整范围并补充关注重点。',
               )}
               size="small"
-              buttonType="default"
+              buttonType={(coverageSummary?.endpointUncovered ?? 0) > 0 ? 'primary' : 'default'}
               disabled={!canEdit || !model || hasActiveTask}
               loading={createTask.isPending}
+              open={aiGenOpen}
+              okDisabled={apiGenEndpointRefs.length === 0}
+              onOpenChange={(open) => {
+                setAiGenOpen(open);
+                if (open) {
+                  setApiGenEndpointRefs(suggestedGenerateRefs);
+                  setApiGenEndpointSearch('');
+                }
+              }}
+              extra={
+                <EndpointPicker
+                  endpoints={model?.endpoints ?? []}
+                  selectedRefs={apiGenEndpointRefs}
+                  onChange={setApiGenEndpointRefs}
+                  search={apiGenEndpointSearch}
+                  onSearchChange={setApiGenEndpointSearch}
+                />
+              }
               onGenerate={(prompt, locale) =>
                 createTask.mutate({
                   type: 'api_cases',
+                  endpointRefs: apiGenEndpointRefs,
                   ...(prompt ? { prompt } : {}),
                   ...(locale ? { locale } : {}),
                 })
@@ -653,6 +788,74 @@ export function EndpointsTab({
             }
           />
         )}
+        {model && coverageSummary && coverageSummary.endpointTotal > 0 && (
+          <Alert
+            type={coverageSummary.highRiskUncovered > 0 ? 'warning' : 'info'}
+            showIcon
+            style={{ marginBottom: 12 }}
+            message={
+              <Space wrap size={8}>
+                <span>
+                  {t('接口用例覆盖：已覆盖 {approved} · 仅草稿 {draftOnly} · 未覆盖 {uncovered}', {
+                    approved: coverageSummary.endpointApproved,
+                    draftOnly: coverageSummary.endpointDraftOnly,
+                    uncovered: coverageSummary.endpointUncovered,
+                  })}
+                </span>
+                {coverageSummary.highRiskUncovered > 0 && (
+                  <Tag color="red">
+                    {t('高风险未覆盖 {count}', { count: coverageSummary.highRiskUncovered })}
+                  </Tag>
+                )}
+                {coverageSummary.highRiskDraftOnly > 0 && (
+                  <Tag color="orange">
+                    {t('高风险仅草稿 {count}', { count: coverageSummary.highRiskDraftOnly })}
+                  </Tag>
+                )}
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {t('仅已确认接口用例计入「已覆盖」')}
+                </Typography.Text>
+              </Space>
+            }
+            action={
+              <Space wrap size={4}>
+                <Button
+                  size="small"
+                  type={coverageFilter === 'uncovered' ? 'primary' : 'default'}
+                  disabled={coverageSummary.endpointUncovered === 0}
+                  onClick={() =>
+                    setCoverageFilter((value) => (value === 'uncovered' ? undefined : 'uncovered'))
+                  }
+                >
+                  {t('只看未覆盖（{count}）', { count: coverageSummary.endpointUncovered })}
+                </Button>
+                {coverageSummary.highRiskUncovered > 0 && (
+                  <Button
+                    size="small"
+                    type={coverageFilter === 'high_risk_uncovered' ? 'primary' : 'default'}
+                    onClick={() =>
+                      setCoverageFilter((value) =>
+                        value === 'high_risk_uncovered' ? undefined : 'high_risk_uncovered',
+                      )
+                    }
+                  >
+                    {t('高风险未覆盖（{count}）', { count: coverageSummary.highRiskUncovered })}
+                  </Button>
+                )}
+                <Button
+                  size="small"
+                  type="primary"
+                  ghost
+                  disabled={!canEdit || hasActiveTask || uncoveredRefs.length === 0}
+                  loading={createTask.isPending}
+                  onClick={() => openAiGenerate(uncoveredRefs)}
+                >
+                  {t('AI 为未覆盖接口生成用例（{count}）', { count: uncoveredRefs.length })}
+                </Button>
+              </Space>
+            }
+          />
+        )}
         <Space wrap style={{ marginBottom: 12 }}>
           <Input.Search
             allowClear
@@ -672,6 +875,35 @@ export function EndpointsTab({
             options={METHOD_OPTIONS}
           />
           {model && (
+            <Select
+              allowClear
+              placeholder={t('用例覆盖状态')}
+              style={{ width: 170 }}
+              value={coverageFilter}
+              onChange={setCoverageFilter}
+              options={[
+                {
+                  value: 'uncovered',
+                  label: t('未覆盖（{count}）', { count: coverageSummary?.endpointUncovered ?? 0 }),
+                },
+                {
+                  value: 'draft_only',
+                  label: t('仅草稿（{count}）', { count: coverageSummary?.endpointDraftOnly ?? 0 }),
+                },
+                {
+                  value: 'approved',
+                  label: t('已覆盖（{count}）', { count: coverageSummary?.endpointApproved ?? 0 }),
+                },
+                {
+                  value: 'high_risk_uncovered',
+                  label: t('高风险未覆盖（{count}）', {
+                    count: coverageSummary?.highRiskUncovered ?? 0,
+                  }),
+                },
+              ]}
+            />
+          )}
+          {model && (
             <Button
               type={onlyIncompleteActive ? 'primary' : 'default'}
               disabled={incompleteCount === 0}
@@ -681,7 +913,7 @@ export function EndpointsTab({
             </Button>
           )}
           <Typography.Text type="secondary">
-            {onlyIncompleteActive
+            {onlyIncompleteActive || coverageFilter
               ? t('显示 {shown} / {total} 个接口', {
                   shown: endpoints.length,
                   total: model?.endpoints.length ?? 0,
@@ -696,7 +928,7 @@ export function EndpointsTab({
           loading={modelQuery.isLoading}
           dataSource={endpoints}
           pagination={{ pageSize: 20 }}
-          scroll={{ x: 1420 }}
+          scroll={{ x: 1620 }}
           locale={{
             emptyText: model
               ? onlyIncompleteActive
@@ -752,6 +984,55 @@ export function EndpointsTab({
                       {missingText}
                     </Typography.Text>
                   </Space>
+                );
+              },
+            },
+            {
+              title: t('用例覆盖'),
+              key: 'coverage',
+              width: 190,
+              render: (_, record) => {
+                if (coverageQuery.isLoading) {
+                  return <Typography.Text type="secondary">-</Typography.Text>;
+                }
+                const coverage = coverageByRef.get(`${record.method.toUpperCase()} ${record.path}`);
+                if (!coverage) {
+                  return (
+                    <Tag color="red" style={{ marginInlineEnd: 0 }}>
+                      {t('未覆盖')}
+                    </Tag>
+                  );
+                }
+                const meta = endpointCoverageTagMeta(coverage.coverageStatus, t);
+                const scenarioHint = coverage.scenarios
+                  .filter((view) => view.status !== 'not_applicable')
+                  .map(
+                    (view) =>
+                      `${enumLabel('scenario', view.scenario, t)}：${scenarioCoverageTagMeta(view.status, t).label}`,
+                  )
+                  .join(' · ');
+                return (
+                  <Tooltip title={scenarioHint || t('暂无用例')}>
+                    <Space
+                      direction="vertical"
+                      size={2}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => setDetail(record)}
+                    >
+                      <Tag color={meta.color} style={{ marginInlineEnd: 0 }}>
+                        {meta.label}
+                      </Tag>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        {t('已确认 {approved} · 草稿 {draft}', {
+                          approved: coverage.approvedCaseCount,
+                          draft: coverage.draftCaseCount,
+                        })}
+                        {coverage.gapScenarioCells > 0
+                          ? ` · ${t('缺口 {count} 场景', { count: coverage.gapScenarioCells })}`
+                          : ''}
+                      </Typography.Text>
+                    </Space>
+                  </Tooltip>
                 );
               },
             },
@@ -911,6 +1192,130 @@ export function EndpointsTab({
                 )}
               </Descriptions.Item>
             </Descriptions>
+
+            <Card
+              size="small"
+              style={{ marginBottom: 12 }}
+              title={
+                <Space wrap size={6}>
+                  <span>{t('关联测试用例')}</span>
+                  {detailCoverage && (
+                    <>
+                      {(() => {
+                        const meta = endpointCoverageTagMeta(detailCoverage.coverageStatus, t);
+                        return <Tag color={meta.color}>{meta.label}</Tag>;
+                      })()}
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        {t('已确认 {approved} · 草稿 {draft}', {
+                          approved: detailCoverage.approvedCaseCount,
+                          draft: detailCoverage.draftCaseCount,
+                        })}
+                      </Typography.Text>
+                    </>
+                  )}
+                </Space>
+              }
+              extra={
+                canEdit ? (
+                  <Button
+                    size="small"
+                    disabled={!model || hasActiveTask}
+                    loading={createTask.isPending}
+                    onClick={() =>
+                      createTask.mutate({
+                        type: 'api_cases',
+                        endpointRefs: [`${detail.method.toUpperCase()} ${detail.path}`],
+                      })
+                    }
+                  >
+                    {detailCoverage && detailCoverage.gapScenarioCells > 0
+                      ? t('AI 补齐该接口缺口场景')
+                      : t('AI 为该接口生成用例')}
+                  </Button>
+                ) : null
+              }
+            >
+              {detailCoverage ? (
+                <>
+                  <Space wrap size={4} style={{ marginBottom: 8 }}>
+                    {detailCoverage.scenarios
+                      .filter((view) => view.status !== 'not_applicable')
+                      .map((view) => {
+                        const meta = scenarioCoverageTagMeta(view.status, t);
+                        return (
+                          <Tag key={view.scenario} color={meta.color}>
+                            {enumLabel('scenario', view.scenario, t)} {meta.label}
+                          </Tag>
+                        );
+                      })}
+                  </Space>
+                  {detailCoverage.cases.length === 0 ? (
+                    <Typography.Text type="secondary">
+                      {t(
+                        '暂无关联的接口用例，可点击右上角让 AI 生成，或前往「测试用例」手工新增。',
+                      )}
+                    </Typography.Text>
+                  ) : (
+                    <Table<EndpointCoverageItem['cases'][number]>
+                      rowKey="id"
+                      size="small"
+                      pagination={false}
+                      dataSource={detailCoverage.cases}
+                      columns={[
+                        {
+                          title: t('场景'),
+                          dataIndex: 'scenario',
+                          width: 110,
+                          render: (value: string) => (
+                            <Tag color={enumColor('scenario', value)}>
+                              {enumLabel('scenario', value, t)}
+                            </Tag>
+                          ),
+                        },
+                        {
+                          title: t('用例'),
+                          dataIndex: 'name',
+                          render: (value: string, record) => (
+                            <Button
+                              type="link"
+                              size="small"
+                              style={{ paddingInline: 0, height: 'auto', textAlign: 'left' }}
+                              onClick={() => setCaseDrawerId(record.id)}
+                            >
+                              {value} <Tag>v{record.version}</Tag>
+                            </Button>
+                          ),
+                        },
+                        {
+                          title: t('状态'),
+                          dataIndex: 'status',
+                          width: 90,
+                          render: (value: string) => {
+                            const meta = enumTagMeta('caseStatus', value, t);
+                            return <Tag color={meta.color}>{meta.label}</Tag>;
+                          },
+                        },
+                        {
+                          title: t('操作'),
+                          width: 100,
+                          render: (_, record) => (
+                            <Button
+                              type="link"
+                              size="small"
+                              onClick={() => setCaseDrawerId(record.id)}
+                            >
+                              {t('查看/编辑')}
+                            </Button>
+                          ),
+                        },
+                      ]}
+                    />
+                  )}
+                </>
+              ) : (
+                <Typography.Text type="secondary">{t('暂无关联的接口用例')}</Typography.Text>
+              )}
+            </Card>
 
             <Card size="small" title={t('请求参数（Parameters）')} style={{ marginBottom: 12 }}>
               {detail.parameters && detail.parameters.length > 0 ? (
@@ -1197,6 +1602,14 @@ export function EndpointsTab({
           />
         </Form>
       </Drawer>
+
+      <PlanCaseDrawer
+        projectId={projectId}
+        caseId={caseDrawerId}
+        canEdit={canEdit}
+        onClose={() => setCaseDrawerId(null)}
+        onChanged={refresh}
+      />
     </div>
   );
 }

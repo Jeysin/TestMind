@@ -75,6 +75,7 @@ import {
   type SnapshotDiffEntry,
   summarizeChanges,
 } from './case-versions';
+import { buildProjectEndpointCoverage } from './endpoint-coverage';
 import { filterEndpointsByPlanScope } from './plan-scope';
 import { normalizePlanDraft, sanitizePlanFinalText } from './plan-text';
 import { runCasesInSandbox } from './sandbox-runner';
@@ -1375,13 +1376,77 @@ export class GenerationService {
       ...row,
       validationReport: row.validationReport as Record<string, unknown> | null,
     }));
+    const availableRows = await this.db.db
+      .select({
+        id: testCases.id,
+        name: testCases.name,
+        status: testCases.status,
+        source: testCases.source,
+        method: testCases.method,
+        path: testCases.path,
+        scenario: testCases.scenario,
+        validationReport: testCases.validationReport,
+      })
+      .from(testCases)
+      .where(
+        and(
+          eq(testCases.projectId, plan.projectId),
+          eq(testCases.type, 'api'),
+          ne(testCases.status, 'rejected'),
+          ne(testCases.status, 'archived'),
+        ),
+      );
+    const availableCases: CoverageLinkedCase[] = availableRows.map((row) => ({
+      ...row,
+      validationReport: row.validationReport as Record<string, unknown> | null,
+    }));
     return buildPlanCoverage({
       endpoints: endpoints as unknown as CoverageEndpoint[],
       scenarios: plan.strategy?.scenarios ?? [],
       schemas: modelDetail?.schemas ?? {},
       linkedCases,
+      availableCases,
       gapReasons,
     });
+  }
+
+  async getProjectEndpointCoverage(projectId: string) {
+    const modelDetail = await this.systemModel.getLatest(projectId);
+    const rows = await this.db.db
+      .select({
+        id: testCases.id,
+        name: testCases.name,
+        status: testCases.status,
+        source: testCases.source,
+        method: testCases.method,
+        path: testCases.path,
+        scenario: testCases.scenario,
+        version: testCases.version,
+        lastRunStatus: testCases.lastRunStatus,
+        validationReport: testCases.validationReport,
+      })
+      .from(testCases)
+      .where(
+        and(
+          eq(testCases.projectId, projectId),
+          eq(testCases.type, 'api'),
+          ne(testCases.status, 'rejected'),
+          ne(testCases.status, 'archived'),
+        ),
+      );
+    const result = buildProjectEndpointCoverage({
+      endpoints: (modelDetail?.endpoints ?? []) as unknown as CoverageEndpoint[],
+      cases: rows.map((row) => ({
+        ...row,
+        validationReport: row.validationReport as Record<string, unknown> | null,
+      })),
+      schemas: modelDetail?.schemas ?? {},
+    });
+    return {
+      modelId: modelDetail?.id ?? null,
+      modelVersion: modelDetail?.version ?? null,
+      ...result,
+    };
   }
 
   async getPlanCoverage(projectId: string, planId: string) {

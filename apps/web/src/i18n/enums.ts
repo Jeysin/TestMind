@@ -96,7 +96,7 @@ export const ENUM_DICTIONARIES = {
   },
   planStatus: {
     draft: { label: '草稿', color: 'blue' },
-    approved: { label: '已确认', color: 'green' },
+    approved: { label: '已评审', color: 'green' },
     archived: { label: '已归档', color: 'default' },
   },
   caseStatus: {

@@ -199,13 +199,19 @@ describe('AI generation progress helpers', () => {
           coverage: {
             targetCells: 30,
             coveredCells: 26,
+            approvedCells: 18,
+            draftCells: 6,
+            reviewCells: 2,
             endpointTotal: 10,
             endpointCovered: 9,
+            endpointApproved: 8,
           },
         },
       }),
       zh,
     );
-    expect(coverageSummary).toBe('覆盖 9/10 接口 · 场景 26/30 · 建议复核 2 · 待补齐 4');
+    expect(coverageSummary).toBe(
+      '已确认覆盖 8/10 接口 · 场景 18/30 · 草稿 6 · 建议复核 2 · 待补齐 4',
+    );
   });
 });

@@ -54,7 +54,26 @@ export interface CoverageGap {
   summary: string | null;
   requiresAuth: boolean;
   successCode: number;
+  /** 项目内同接口同场景、尚未关联到当前计划的有效用例（含草稿）。 */
+  availableCases?: CoverageCaseBrief[];
 }
+
+export interface CoverageNotApplicableCell {
+  cellKey: string;
+  method: string;
+  path: string;
+  scenario: string;
+  reason: NotApplicableReason;
+}
+
+export type NotApplicableReason =
+  | 'unsupported_scenario'
+  | 'auth_not_required'
+  | 'no_path_params'
+  | 'no_required_input'
+  | 'no_typed_input'
+  | 'no_boundary_constraint'
+  | 'method_not_write';
 
 export interface CoverageEndpointBrief {
   method: string;
@@ -75,6 +94,14 @@ export interface CoverageSummary {
   endpointTotal: number;
   endpointCovered: number;
   endpointApproved: number;
+  /** 不适用于对应接口的场景格数量（不计入目标，也不算缺口）。 */
+  notApplicableCells: number;
+  /** 存在项目内可复用已有用例的缺口格数量。 */
+  reusableGapCells: number;
+  linkedCaseCount: number;
+  approvedCaseCount: number;
+  draftCaseCount: number;
+  needsReviewCaseCount: number;
 }
 
 export interface CoveragePlanResult {
@@ -82,6 +109,7 @@ export interface CoveragePlanResult {
   endpoints: CoverageEndpointBrief[];
   cells: CoverageCell[];
   gaps: CoverageGap[];
+  notApplicable: CoverageNotApplicableCell[];
   summary: CoverageSummary;
 }
 
@@ -137,11 +165,12 @@ function hasBoundaryKeyword(schema: Record<string, unknown>, depth = 0): boolean
   return false;
 }
 
-export function isScenarioApplicable(
+/** Returns why a scenario does not apply to an endpoint, or null when it applies. */
+export function scenarioNotApplicableReason(
   endpoint: CoverageEndpoint,
   scenario: string,
   schemas: Record<string, unknown> = {},
-): boolean {
+): NotApplicableReason | null {
   const method = endpoint.method.toUpperCase();
   const hasPathParams = /\{[^}]+\}/.test(endpoint.path);
   const requestSchema = resolveSchema(schemas, endpoint.requestSchema);
@@ -165,22 +194,32 @@ export function isScenarioApplicable(
 
   switch (scenario) {
     case 'positive':
-      return true;
+      return null;
     case 'auth':
-      return Boolean(endpoint.requiresAuth);
+      return endpoint.requiresAuth ? null : 'auth_not_required';
     case 'not_found':
-      return hasPathParams;
+      return hasPathParams ? null : 'no_path_params';
     case 'negative':
-      return requiredParams || requiredBodyFields.length > 0 || method === 'POST';
+      return requiredParams || requiredBodyFields.length > 0 || method === 'POST'
+        ? null
+        : 'no_required_input';
     case 'exception':
-      return hasTypedInput;
+      return hasTypedInput ? null : 'no_typed_input';
     case 'boundary':
-      return hasBoundary;
+      return hasBoundary ? null : 'no_boundary_constraint';
     case 'idempotency':
-      return ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
+      return ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) ? null : 'method_not_write';
     default:
-      return false;
+      return 'unsupported_scenario';
   }
+}
+
+export function isScenarioApplicable(
+  endpoint: CoverageEndpoint,
+  scenario: string,
+  schemas: Record<string, unknown> = {},
+): boolean {
+  return scenarioNotApplicableReason(endpoint, scenario, schemas) === null;
 }
 
 function defaultSuccessCode(method: string, successCode?: number | null): number {
@@ -238,6 +277,8 @@ export function buildPlanCoverage(input: {
   scenarios: string[];
   schemas?: Record<string, unknown>;
   linkedCases: CoverageLinkedCase[];
+  /** 项目内全部有效接口用例，用于提示缺口可复用的已有用例。 */
+  availableCases?: CoverageLinkedCase[];
   gapReasons?: Record<string, string>;
 }): CoveragePlanResult {
   const schemas = input.schemas ?? {};
@@ -245,14 +286,52 @@ export function buildPlanCoverage(input: {
   const linkedCases = input.linkedCases.filter(
     (item) => !['rejected', 'archived'].includes(item.status),
   );
+  const linkedIds = new Set(linkedCases.map((item) => item.id));
+  const availableCases = (input.availableCases ?? []).filter(
+    (item) => !['rejected', 'archived'].includes(item.status) && !linkedIds.has(item.id),
+  );
+  const availableByKey = new Map<string, CoverageCaseBrief[]>();
+  for (const item of availableCases) {
+    const key = coverageCellKey(item.method, item.path, item.scenario);
+    const reportStatus =
+      typeof item.validationReport?.reviewStatus === 'string'
+        ? item.validationReport.reviewStatus
+        : null;
+    const list = availableByKey.get(key) ?? [];
+    list.push({
+      id: item.id,
+      name: item.name,
+      status: item.status,
+      source: item.source ?? null,
+      reviewStatus: reportStatus,
+    });
+    availableByKey.set(key, list);
+  }
+  for (const list of availableByKey.values()) {
+    list.sort((left, right) => {
+      const rank = (status: string) => (status === 'approved' ? 0 : status === 'draft' ? 1 : 2);
+      return rank(left.status) - rank(right.status);
+    });
+  }
   const gapReasons = input.gapReasons ?? {};
 
   const cells: CoverageCell[] = [];
+  const notApplicable: CoverageNotApplicableCell[] = [];
   for (const endpoint of input.endpoints) {
     const method = endpoint.method.toUpperCase();
     for (const scenario of scenarios) {
-      if (!isScenarioApplicable(endpoint, scenario, schemas)) continue;
       const key = coverageCellKey(method, endpoint.path, scenario);
+      const notApplicableReason = scenarioNotApplicableReason(endpoint, scenario, schemas);
+      if (notApplicableReason) {
+        notApplicable.push({
+          cellKey: key,
+          method,
+          path: endpoint.path,
+          scenario,
+          reason: notApplicableReason,
+        });
+        continue;
+      }
       const matches = linkedCases.filter(
         (item) =>
           item.method.toUpperCase() === method &&
@@ -320,6 +399,7 @@ export function buildPlanCoverage(input: {
       const endpoint = input.endpoints.find(
         (item) => item.method.toUpperCase() === cell.method && item.path === cell.path,
       );
+      const available = availableByKey.get(cell.cellKey);
       return {
         cellKey: cell.cellKey,
         method: cell.method,
@@ -329,6 +409,7 @@ export function buildPlanCoverage(input: {
         summary: endpoint?.summary ?? null,
         requiresAuth: Boolean(endpoint?.requiresAuth),
         successCode: defaultSuccessCode(cell.method, endpoint?.successCode),
+        ...(available && available.length > 0 ? { availableCases: available } : {}),
       };
     });
 
@@ -344,12 +425,18 @@ export function buildPlanCoverage(input: {
       .filter((cell) => cell.status === 'covered_approved')
       .map((cell) => `${cell.method} ${cell.path}`),
   );
+  const approvedCaseCount = linkedCases.filter((item) => item.status === 'approved').length;
+  const draftCaseCount = linkedCases.filter((item) => item.status === 'draft').length;
+  const needsReviewCaseCount = linkedCases.filter(
+    (item) => item.status !== 'approved' && item.validationReport?.reviewStatus === 'needs_review',
+  ).length;
 
   return {
     scenarios,
     endpoints,
     cells,
     gaps,
+    notApplicable,
     summary: {
       targetCells: cells.length,
       coveredCells: approvedCells + draftCells + reviewCells,
@@ -360,6 +447,12 @@ export function buildPlanCoverage(input: {
       endpointTotal: input.endpoints.length,
       endpointCovered: coveredEndpointKeys.size,
       endpointApproved: approvedEndpointKeys.size,
+      notApplicableCells: notApplicable.length,
+      reusableGapCells: gaps.filter((gap) => (gap.availableCases?.length ?? 0) > 0).length,
+      linkedCaseCount: linkedCases.length,
+      approvedCaseCount,
+      draftCaseCount,
+      needsReviewCaseCount,
     },
   };
 }

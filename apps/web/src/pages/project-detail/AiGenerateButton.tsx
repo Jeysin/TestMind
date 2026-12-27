@@ -18,6 +18,7 @@ export function AiGenerateButton({
   requirePrompt = false,
   extra,
   okDisabled = false,
+  open: controlledOpen,
   onOpenChange,
   onGenerate,
 }: {
@@ -33,16 +34,18 @@ export function AiGenerateButton({
   requirePrompt?: boolean;
   extra?: ReactNode;
   okDisabled?: boolean;
+  open?: boolean;
   onOpenChange?: (open: boolean) => void;
   onGenerate: (prompt?: string, locale?: Locale) => void;
 }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = controlledOpen ?? innerOpen;
   const [prompt, setPrompt] = useState('');
   const [localeOverride, setLocaleOverride] = useState<Locale | ''>('');
 
   const updateOpen = (next: boolean) => {
-    setOpen(next);
+    if (controlledOpen === undefined) setInnerOpen(next);
     onOpenChange?.(next);
   };
 

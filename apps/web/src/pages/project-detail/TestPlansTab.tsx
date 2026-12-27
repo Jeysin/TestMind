@@ -42,13 +42,13 @@ import {
   type RunResult,
   runsApi,
   systemModelApi,
-  type TestCase,
   type TestPlan,
   type TestRun,
   testCasesApi,
   testPlansApi,
 } from '@/services/api';
 import { AiGenerateButton } from './AiGenerateButton';
+import { PlanCaseDrawer } from './PlanCaseDrawer';
 import { PlanCoveragePanel } from './PlanCoveragePanel';
 import { PlanCriteriaHelp } from './PlanCriteriaHelp';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
@@ -210,6 +210,8 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
   const [gapCaseDescription, setGapCaseDescription] = useState('');
   const [gapCaseRequestText, setGapCaseRequestText] = useState('');
   const [gapCaseAssertionsText, setGapCaseAssertionsText] = useState('');
+  const [editingCaseId, setEditingCaseId] = useState<string | null>(null);
+  const [approveGatePlan, setApproveGatePlan] = useState<TestPlan | null>(null);
   const [form] = Form.useForm<PlanFormValues>();
   const [runForm] = Form.useForm<RunFormValues>();
 
@@ -274,6 +276,8 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'test-plans'] });
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'test-cases'] });
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'runs'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'endpoint-coverage'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
   };
 
   const { tasks, hasActiveTask } = useGenerationTasks(projectId, () => {
@@ -386,6 +390,26 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
     },
     onError: (error: Error) => message.error(error.message),
   });
+
+  const linkExistingCasesMutation = useMutation({
+    mutationFn: (caseIds: string[]) => {
+      if (!detailPlanId) throw new Error(t('缺少测试计划或场景信息'));
+      return testPlansApi.addCases(projectId, detailPlanId, caseIds);
+    },
+    onSuccess: (result) => {
+      message.success(t('已关联 {count} 条已有用例', { count: result.added }));
+      refresh();
+    },
+    onError: (error: Error) => message.error(error.message),
+  });
+
+  const openApprovePlan = (plan: TestPlan) => {
+    if ((plan.approvedCaseCount ?? 0) === 0) {
+      setApproveGatePlan(plan);
+      return;
+    }
+    statusMutation.mutate({ planId: plan.id, action: 'approve' });
+  };
 
   const removeCaseMutation = useMutation({
     mutationFn: ({ planId, caseId }: { planId: string; caseId: string }) =>
@@ -869,11 +893,14 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
               const meta = enumTagMeta('planStatus', detailPlan.status, t);
               return <Tag color={meta.color}>{meta.label}</Tag>;
             })()}
+            <Tag color={(detailPlan.approvedCaseCount ?? 0) > 0 ? 'green' : 'orange'}>
+              {t('可执行用例 {count} 条', { count: detailPlan.approvedCaseCount ?? 0 })}
+            </Tag>
+            {detailPlan.status === 'approved' && (detailPlan.approvedCaseCount ?? 0) === 0 && (
+              <Tag color="orange">{t('待确认用例')}</Tag>
+            )}
             {canEdit && detailPlan.status !== 'approved' && (
-              <Button
-                size="small"
-                onClick={() => statusMutation.mutate({ planId: detailPlan.id, action: 'approve' })}
-              >
+              <Button size="small" onClick={() => openApprovePlan(detailPlan)}>
                 {t('确认')}
               </Button>
             )}
@@ -1145,10 +1172,13 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
               <Space size={4} wrap>
                 <Tag color="geekblue">{t('{count} 条', { count: record.caseCount ?? 0 })}</Tag>
                 <Tooltip title={t('仅已确认用例会被计划执行')}>
-                  <Tag color="green">
+                  <Tag color={(record.approvedCaseCount ?? 0) > 0 ? 'green' : 'orange'}>
                     {t('可执行 {count}', { count: record.approvedCaseCount ?? 0 })}
                   </Tag>
                 </Tooltip>
+                {record.status === 'approved' && (record.approvedCaseCount ?? 0) === 0 && (
+                  <Tag color="orange">{t('待确认用例')}</Tag>
+                )}
               </Space>
             ),
           },
@@ -1179,7 +1209,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                     type="link"
                     size="small"
                     disabled={!canEdit}
-                    onClick={() => statusMutation.mutate({ planId: record.id, action: 'approve' })}
+                    onClick={() => openApprovePlan(record)}
                   >
                     {t('确认')}
                   </Button>
@@ -1310,6 +1340,9 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                 const meta = enumTagMeta('planStatus', detailPlan.status, t);
                 return <Tag color={meta.color}>{meta.label}</Tag>;
               })()}
+              {detailPlan.status === 'approved' && (detailPlan.approvedCaseCount ?? 0) === 0 && (
+                <Tag color="orange">{t('待确认用例')}</Tag>
+              )}
             </Space>
           ) : (
             t('测试计划详情')
@@ -1376,170 +1409,83 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
                   label: t('关联用例'),
                   children: (
                     <div>
-                      <Space wrap style={{ marginBottom: 12 }}>
-                        <Button disabled={!canEdit} onClick={() => openAddCases(detailPlan)}>
-                          {t('添加已有用例')}
-                        </Button>
-                        <AiGenerateButton
-                          projectId={projectId}
-                          label={
-                            coverageComplete
-                              ? t('所有场景已覆盖')
-                              : coverageHasExisting && coverageGapCount > 0
-                                ? t('AI 补齐缺失场景（{count}）', { count: coverageGapCount })
-                                : t('AI 生成测试用例')
-                          }
-                          title={
-                            coverageHasExisting
-                              ? t('按测试计划补齐测试用例')
-                              : t('按测试计划生成测试用例')
-                          }
-                          description={t(
-                            'AI 将依据计划「{name}」的覆盖范围、策略、风险与通过标准，按「接口 × 场景」覆盖矩阵只生成缺失场景；已覆盖的场景自动复用，有效用例保存为草稿待确认。',
-                            { name: detailPlan.name },
-                          )}
-                          disabled={!canEdit || !hasModel || hasActiveTask || coverageComplete}
-                          loading={createTask.isPending}
-                          buttonType="default"
-                          onGenerate={(prompt, locale) =>
-                            createTask.mutate({
-                              type: 'api_cases',
-                              planId: detailPlan.id,
-                              mode: 'fill_gaps',
-                              ...(prompt ? { prompt } : {}),
-                              ...(locale ? { locale } : {}),
-                            })
-                          }
-                        />
-                        {!hasModel && <Tag>{t('请先维护系统模型与接口')}</Tag>}
-                      </Space>
                       <AiGenerationProgress
                         projectId={projectId}
                         tasks={tasks}
                         type="api_cases"
                         planId={detailPlan.id}
                       />
-                      {planCoverage && (
+                      {planCoverage ? (
                         <PlanCoveragePanel
                           coverage={planCoverage}
+                          planCases={planCases}
+                          planStatus={detailPlan.status}
+                          approvedCaseCount={detailPlan.approvedCaseCount ?? 0}
                           canEdit={canEdit}
-                          hasModel={hasModel}
-                          hasActiveTask={hasActiveTask}
-                          creatingTask={createTask.isPending}
                           draftCaseIds={draftPlanCaseIds}
                           bulkApproving={bulkApprovePlanCasesMutation.isPending}
+                          addingCases={linkExistingCasesMutation.isPending}
+                          extraActions={
+                            <>
+                              <AiGenerateButton
+                                projectId={projectId}
+                                label={
+                                  coverageComplete
+                                    ? t('所有场景已覆盖')
+                                    : coverageHasExisting && coverageGapCount > 0
+                                      ? t('AI 补齐缺失场景（{count}）', {
+                                          count: coverageGapCount,
+                                        })
+                                      : t('AI 生成测试用例')
+                                }
+                                title={
+                                  coverageHasExisting
+                                    ? t('按测试计划补齐测试用例')
+                                    : t('按测试计划生成测试用例')
+                                }
+                                description={t(
+                                  'AI 将依据计划「{name}」的覆盖范围、策略、风险与通过标准，按「接口 × 场景」覆盖矩阵只生成缺失场景；已覆盖的场景自动复用，有效用例保存为草稿待确认。',
+                                  { name: detailPlan.name },
+                                )}
+                                disabled={
+                                  !canEdit || !hasModel || hasActiveTask || coverageComplete
+                                }
+                                loading={createTask.isPending}
+                                buttonType="primary"
+                                size="small"
+                                onGenerate={(prompt, locale) =>
+                                  createTask.mutate({
+                                    type: 'api_cases',
+                                    planId: detailPlan.id,
+                                    mode: 'fill_gaps',
+                                    ...(prompt ? { prompt } : {}),
+                                    ...(locale ? { locale } : {}),
+                                  })
+                                }
+                              />
+                              {!hasModel && <Tag>{t('请先维护系统模型与接口')}</Tag>}
+                            </>
+                          }
                           onFillGaps={handleFillGaps}
                           onManualAdd={openManualCaseForGap}
+                          onAddExistingCases={(caseIds) =>
+                            linkExistingCasesMutation.mutate(caseIds)
+                          }
+                          onOpenAddCases={() => openAddCases(detailPlan)}
+                          onOpenCase={(caseId) => setEditingCaseId(caseId)}
+                          onApproveCases={(caseIds) => bulkApprovePlanCasesMutation.mutate(caseIds)}
+                          onRemoveCase={(caseId) =>
+                            removeCaseMutation.mutate({ planId: detailPlan.id, caseId })
+                          }
                           onBulkApprove={() =>
                             bulkApprovePlanCasesMutation.mutate(draftPlanCaseIds)
                           }
                         />
+                      ) : (
+                        <div style={{ padding: 24, textAlign: 'center' }}>
+                          <Spin />
+                        </div>
                       )}
-                      <div
-                        style={{
-                          marginBottom: 10,
-                          color: 'var(--tm-text-secondary)',
-                          fontSize: 12,
-                        }}
-                      >
-                        {t(
-                          'AI 生成与手工新建的用例默认均为草稿，需要确认后才可执行；同一用例可被多个测试计划复用。',
-                        )}
-                      </div>
-                      <Table<TestCase>
-                        rowKey="id"
-                        size="small"
-                        loading={planCasesQuery.isLoading}
-                        dataSource={planCases}
-                        pagination={{ pageSize: 10 }}
-                        scroll={{ x: 840 }}
-                        columns={[
-                          {
-                            title: t('类型'),
-                            dataIndex: 'type',
-                            width: 100,
-                            render: (value: string) => {
-                              const meta = enumTagMeta('caseType', value, t);
-                              return <Tag color={meta.color}>{meta.label}</Tag>;
-                            },
-                          },
-                          {
-                            title: t('用例'),
-                            width: 440,
-                            render: (_, record) => {
-                              const subline = `${
-                                record.type === 'api'
-                                  ? `${record.method} ${record.path}`
-                                  : record.path || '/'
-                              } · ${enumLabel('scenario', record.scenario, t)} · v${record.version}`;
-                              return (
-                                <div style={{ minWidth: 0 }}>
-                                  <EllipsisText title={record.name} style={{ fontWeight: 500 }}>
-                                    {record.name}
-                                  </EllipsisText>
-                                  <EllipsisText
-                                    title={subline}
-                                    style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}
-                                  >
-                                    {subline}
-                                  </EllipsisText>
-                                </div>
-                              );
-                            },
-                          },
-                          {
-                            title: t('状态'),
-                            dataIndex: 'status',
-                            width: 150,
-                            render: (value: string, record) => {
-                              const meta = enumTagMeta('caseStatus', value, t);
-                              const warnings = Array.isArray(record.validationReport?.warnings)
-                                ? (record.validationReport.warnings as unknown[]).join('\n')
-                                : '';
-                              const needsReview =
-                                record.validationReport?.reviewStatus === 'needs_review';
-                              return (
-                                <Space size={4} wrap>
-                                  <Tag color={meta.color}>{meta.label}</Tag>
-                                  {needsReview && (
-                                    <Tooltip title={warnings || t('沙箱预检存在提示，请人工复核')}>
-                                      <Tag color="orange">{t('建议复核')}</Tag>
-                                    </Tooltip>
-                                  )}
-                                </Space>
-                              );
-                            },
-                          },
-                          {
-                            title: t('来源'),
-                            dataIndex: 'source',
-                            width: 90,
-                            render: (value: string) => (value === 'human' ? t('手工') : 'AI'),
-                          },
-                          {
-                            title: t('操作'),
-                            width: 110,
-                            render: (_, record) =>
-                              canEdit ? (
-                                <Popconfirm
-                                  title={t('确定从该计划中移除这条用例？')}
-                                  onConfirm={() =>
-                                    removeCaseMutation.mutate({
-                                      planId: detailPlan.id,
-                                      caseId: record.id,
-                                    })
-                                  }
-                                >
-                                  <Button type="link" danger size="small">
-                                    {t('移除')}
-                                  </Button>
-                                </Popconfirm>
-                              ) : (
-                                '-'
-                              ),
-                          },
-                        ]}
-                      />
                     </div>
                   ),
                 },
@@ -1883,11 +1829,66 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
         title={t('计划执行报告 — {name}', { name: report?.run.name ?? '' })}
         open={Boolean(reportRunId)}
         onCancel={() => setReportRunId(null)}
-        footer={<Button onClick={() => setReportRunId(null)}>{t('关闭')}</Button>}
+        footer={
+          <Space>
+            {report?.summary.planEvaluation && !report.summary.planEvaluation.passed && (
+              <Button
+                onClick={() => {
+                  setReportRunId(null);
+                  setDetailTab('cases');
+                }}
+              >
+                {t('查看关联用例与覆盖缺口')}
+              </Button>
+            )}
+            <Button onClick={() => setReportRunId(null)}>{t('关闭')}</Button>
+          </Space>
+        }
         width={1040}
         destroyOnHidden
       >
         {renderRunReport()}
+      </Modal>
+
+      <PlanCaseDrawer
+        projectId={projectId}
+        caseId={editingCaseId}
+        canEdit={canEdit}
+        onClose={() => setEditingCaseId(null)}
+        onChanged={refresh}
+      />
+
+      <Modal
+        title={t('确认测试计划')}
+        open={Boolean(approveGatePlan)}
+        onCancel={() => setApproveGatePlan(null)}
+        footer={
+          <Space>
+            <Button onClick={() => setApproveGatePlan(null)}>{t('取消')}</Button>
+            <Button
+              type="primary"
+              loading={statusMutation.isPending}
+              onClick={() => {
+                const target = approveGatePlan;
+                setApproveGatePlan(null);
+                if (target) statusMutation.mutate({ planId: target.id, action: 'approve' });
+              }}
+            >
+              {t('仍然确认计划')}
+            </Button>
+          </Space>
+        }
+        destroyOnHidden
+      >
+        <Alert
+          type="warning"
+          showIcon
+          message={t('该计划暂无可执行的已确认用例')}
+          description={t(
+            '当前计划已关联 {cases} 条用例，其中 0 条已确认。计划确认后仍无法执行；建议先确认草稿用例或补充用例，再确认计划。',
+            { cases: approveGatePlan?.caseCount ?? 0 },
+          )}
+        />
       </Modal>
     </div>
   );

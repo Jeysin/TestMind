@@ -36,6 +36,7 @@ import { ProjectSyncTag } from '@/components/ProjectSyncTag';
 import { formatDateTime, LOCALE_LABELS, SUPPORTED_LOCALES, useI18n } from '@/i18n';
 import { enumLabel } from '@/i18n/enums';
 import {
+  endpointCoverageApi,
   type GenerationTask,
   generationApi,
   modelsApi,
@@ -182,6 +183,11 @@ export function OverviewTab({
     queryKey: ['model-configs'],
     queryFn: () => modelsApi.list(),
   });
+  const endpointCoverageQuery = useQuery({
+    queryKey: ['project', projectId, 'endpoint-coverage'],
+    queryFn: () => endpointCoverageApi.get(projectId),
+  });
+  const endpointCoverage = endpointCoverageQuery.data;
   const enabledModels = (modelsQuery.data?.items ?? []).filter((item) => item.enabled);
 
   const refresh = () => {
@@ -576,6 +582,78 @@ export function OverviewTab({
                     },
                   ]}
                 />
+                {endpointCoverage && endpointCoverage.summary.endpointTotal > 0 && (
+                  <div
+                    style={{
+                      marginBottom: 10,
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      background: 'var(--tm-surface-subtle)',
+                      border: '1px solid var(--tm-border-subtle)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        marginBottom: 4,
+                      }}
+                    >
+                      <span style={{ fontWeight: 500 }}>{t('接口用例覆盖')}</span>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        {t('已确认覆盖 {covered}/{total} 个接口', {
+                          covered: endpointCoverage.summary.endpointApproved,
+                          total: endpointCoverage.summary.endpointTotal,
+                        })}
+                      </Typography.Text>
+                    </div>
+                    <Progress
+                      percent={
+                        endpointCoverage.summary.endpointTotal === 0
+                          ? 0
+                          : Math.round(
+                              (endpointCoverage.summary.endpointApproved /
+                                endpointCoverage.summary.endpointTotal) *
+                                100,
+                            )
+                      }
+                      size="small"
+                      strokeColor="var(--tm-success)"
+                    />
+                    <Space wrap size={4} style={{ marginTop: 6 }}>
+                      <Tag color="green">
+                        {t('已覆盖 {count}', { count: endpointCoverage.summary.endpointApproved })}
+                      </Tag>
+                      <Tag color="blue">
+                        {t('仅草稿 {count}', { count: endpointCoverage.summary.endpointDraftOnly })}
+                      </Tag>
+                      <Tag
+                        color={
+                          endpointCoverage.summary.endpointUncovered > 0 ? 'orange' : 'default'
+                        }
+                      >
+                        {t('未覆盖 {count}', { count: endpointCoverage.summary.endpointUncovered })}
+                      </Tag>
+                      {endpointCoverage.summary.highRiskUncovered > 0 && (
+                        <Tag color="red">
+                          {t('高风险未覆盖 {count}', {
+                            count: endpointCoverage.summary.highRiskUncovered,
+                          })}
+                        </Tag>
+                      )}
+                      <Button
+                        type="link"
+                        size="small"
+                        style={{ paddingInline: 0 }}
+                        onClick={() => onNavigateTab('endpoints')}
+                      >
+                        {t('查看接口覆盖详情')}
+                      </Button>
+                    </Space>
+                  </div>
+                )}
                 <div style={{ marginBottom: 8 }}>
                   <Tag>{systemModel.title}</Tag>
                   <Tag>v{systemModel.version}</Tag>
@@ -884,6 +962,7 @@ export function OverviewTab({
           role={role}
           defaultRepoUrl={project.repoUrl}
           defaultBranch={project.repoBranch}
+          onNavigateTab={onNavigateTab}
         />
       </Card>
 

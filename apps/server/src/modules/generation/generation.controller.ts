@@ -306,6 +306,19 @@ export class TestPlansController {
   }
 }
 
+@ApiTags('endpoint-coverage')
+@Controller('projects/:projectId/endpoint-coverage')
+@UseGuards(ProjectRoleGuard)
+export class EndpointCoverageController {
+  constructor(private readonly generation: GenerationService) {}
+
+  @Get()
+  @RequireRole('viewer')
+  async get(@Param('projectId') projectId: string) {
+    return this.generation.getProjectEndpointCoverage(projectId);
+  }
+}
+
 @ApiTags('test-cases')
 @Controller('projects/:projectId/test-cases')
 @UseGuards(ProjectRoleGuard)

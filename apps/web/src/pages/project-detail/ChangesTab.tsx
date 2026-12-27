@@ -27,6 +27,7 @@ import {
   type ChangeEvent,
   type ChangeEventChange,
   changesApi,
+  endpointCoverageApi,
   environmentsApi,
   type ImpactItemView,
   type UpdateProposal,
@@ -122,11 +123,13 @@ export function ChangesPanel({
   role,
   defaultRepoUrl,
   defaultBranch,
+  onNavigateTab,
 }: {
   projectId: string;
   role: string;
   defaultRepoUrl?: string;
   defaultBranch?: string;
+  onNavigateTab?: (key: string) => void;
 }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
@@ -172,9 +175,15 @@ export function ChangesPanel({
     queryKey: ['project', projectId, 'environments'],
     queryFn: () => environmentsApi.list(projectId),
   });
+  const endpointCoverageQuery = useQuery({
+    queryKey: ['project', projectId, 'endpoint-coverage'],
+    queryFn: () => endpointCoverageApi.get(projectId),
+  });
+  const endpointCoverage = endpointCoverageQuery.data;
 
   const refreshEvents = () => {
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'change-events'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'endpoint-coverage'] });
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
     queryClient.invalidateQueries({ queryKey: ['projects'] });
   };
@@ -660,7 +669,43 @@ export function ChangesPanel({
               />
             </Card>
 
-            <Card size="small" title={t('影响分析')} style={{ marginBottom: 12 }}>
+            <Card
+              size="small"
+              title={t('影响分析')}
+              style={{ marginBottom: 12 }}
+              extra={
+                onNavigateTab ? (
+                  <Button type="link" size="small" onClick={() => onNavigateTab('endpoints')}>
+                    {t('查看接口覆盖状态')}
+                  </Button>
+                ) : null
+              }
+            >
+              {endpointCoverage && endpointCoverage.summary.endpointTotal > 0 && (
+                <Space wrap size={6} style={{ marginBottom: 8 }}>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {t('当前项目接口覆盖：')}
+                  </Typography.Text>
+                  <Tag color="green">
+                    {t('已覆盖 {count}', { count: endpointCoverage.summary.endpointApproved })}
+                  </Tag>
+                  <Tag color="blue">
+                    {t('仅草稿 {count}', { count: endpointCoverage.summary.endpointDraftOnly })}
+                  </Tag>
+                  <Tag
+                    color={endpointCoverage.summary.endpointUncovered > 0 ? 'orange' : 'default'}
+                  >
+                    {t('未覆盖 {count}', { count: endpointCoverage.summary.endpointUncovered })}
+                  </Tag>
+                  {endpointCoverage.summary.highRiskUncovered > 0 && (
+                    <Tag color="red">
+                      {t('高风险未覆盖 {count}', {
+                        count: endpointCoverage.summary.highRiskUncovered,
+                      })}
+                    </Tag>
+                  )}
+                </Space>
+              )}
               <Space wrap size={20} style={{ marginBottom: 8 }}>
                 <Statistic
                   title={t('受影响用例')}
