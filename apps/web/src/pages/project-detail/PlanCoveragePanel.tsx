@@ -823,37 +823,6 @@ export function PlanCoveragePanel({
             strokeColor={coveragePercent >= 100 ? 'var(--tm-success)' : undefined}
             style={{ marginTop: 6, marginBottom: 4 }}
           />
-          <Space wrap size={4} style={{ marginBottom: 6 }}>
-            {filterChips.map((chip) => (
-              <Button
-                key={chip.key}
-                size="small"
-                type={statusFilter === chip.key ? 'primary' : 'default'}
-                onClick={() => applyFilter(chip.key)}
-              >
-                {chip.color ? <Tag color={chip.color}>{chip.label}</Tag> : chip.label}
-                {chip.key === 'draft'
-                  ? ` ${chip.count ?? 0} 格 · ${draftCaseCount} 条`
-                  : chip.count !== undefined
-                    ? ` ${chip.count}`
-                    : ''}
-              </Button>
-            ))}
-            <Tooltip title={t('该接口无需或不涉及此场景，不计入目标分母，也不算缺口')}>
-              <Tag style={{ marginInlineEnd: 0 }}>
-                {t('不适用')} {notApplicableCells}
-              </Tag>
-            </Tooltip>
-            <Button
-              type="link"
-              size="small"
-              icon={<InfoCircleOutlined />}
-              style={{ paddingInline: 0, height: 'auto' }}
-              onClick={() => setExplainOpen(true)}
-            >
-              {t('口径说明')}
-            </Button>
-          </Space>
         </div>
         <Space wrap size={6} align="start">
           {canEdit && (
@@ -875,6 +844,40 @@ export function PlanCoveragePanel({
               </Button>
             </Popconfirm>
           )}
+        </Space>
+      </div>
+
+      <div style={{ marginBottom: 6, overflowX: 'auto' }}>
+        <Space size={4}>
+          {filterChips.map((chip) => (
+            <Button
+              key={chip.key}
+              size="small"
+              type={statusFilter === chip.key ? 'primary' : 'default'}
+              onClick={() => applyFilter(chip.key)}
+            >
+              {chip.color ? <Tag color={chip.color}>{chip.label}</Tag> : chip.label}
+              {chip.key === 'draft'
+                ? ` ${chip.count ?? 0} 格 · ${draftCaseCount} 条`
+                : chip.count !== undefined
+                  ? ` ${chip.count}`
+                  : ''}
+            </Button>
+          ))}
+          <Tooltip title={t('该接口无需或不涉及此场景，不计入目标分母，也不算缺口')}>
+            <Tag style={{ marginInlineEnd: 0 }}>
+              {t('不适用')} {notApplicableCells}
+            </Tag>
+          </Tooltip>
+          <Button
+            type="link"
+            size="small"
+            icon={<InfoCircleOutlined />}
+            style={{ paddingInline: 0, height: 'auto' }}
+            onClick={() => setExplainOpen(true)}
+          >
+            {t('口径说明')}
+          </Button>
         </Space>
       </div>
 
