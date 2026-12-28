@@ -17,7 +17,8 @@
       "!**/.umi-production",
       "!**/coverage",
       "!**/.turbo",
-      "!apps/web/src/.umi"
+      "!apps/web/src/.umi",
+      "!apps/server/drizzle/meta"
     ]
   },
   "formatter": {

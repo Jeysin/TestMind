@@ -3,7 +3,13 @@ import { evaluateAssertions } from './assertions';
 import { runSandboxScript } from './scripts';
 import { assertUrlAllowed } from './ssrf';
 import type { ExecuteCaseInput, ExecutionResult, ResponseSnapshot } from './types';
-import { buildVariables, extractFromResponse, redactValue, renderTemplate } from './variables';
+import {
+  buildVariables,
+  extractFromResponse,
+  redactValue,
+  renderTemplate,
+  UnresolvedVariableError,
+} from './variables';
 
 function joinUrl(baseUrl: string, path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
@@ -58,6 +64,8 @@ export async function executeApiCase(input: ExecuteCaseInput): Promise<Execution
     input.environment.variables,
     input.extraVariables,
     input.datasetRow,
+    input.explicitVariables,
+    input.builtins,
   );
   const secretValues = Object.values(secrets);
   const requestState: Record<string, unknown> = {
@@ -218,8 +226,7 @@ export async function executeApiCase(input: ExecuteCaseInput): Promise<Execution
       extractedVariables: { ...extracted, ...scriptChangedVariables },
     };
   } catch (error) {
-    return {
-      status: 'error',
+    const base = {
       durationMs: Date.now() - startedAt,
       request: redactValue(
         {
@@ -235,6 +242,21 @@ export async function executeApiCase(input: ExecuteCaseInput): Promise<Execution
       error: error instanceof Error ? error.message : String(error),
       extractedVariables: {},
     };
+    if (error instanceof UnresolvedVariableError) {
+      return {
+        ...base,
+        status: 'blocked',
+        blockedReason: {
+          code: 'unresolved_variable',
+          variable: error.variable,
+          message: error.message,
+        },
+      };
+    }
+    return {
+      ...base,
+      status: 'error',
+    };
   }
 }
 
@@ -244,6 +266,7 @@ export function snapshotForArtifact(result: ExecutionResult) {
     response: result.response,
     assertions: result.assertions,
     error: result.error ?? null,
+    blockedReason: result.blockedReason ?? null,
     durationMs: result.durationMs,
   };
 }

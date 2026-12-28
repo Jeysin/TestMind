@@ -130,12 +130,21 @@ export interface Member {
   createdAt: string;
 }
 
+export type DataProvisioningMode = 'allow' | 'read_only';
+
+export interface EnvironmentDataPolicy {
+  provisioningMode: DataProvisioningMode;
+  allowSeedScripts: boolean;
+  cleanupDelaySeconds?: number;
+}
+
 export interface Environment {
   id: string;
   projectId: string;
   name: string;
   baseUrl: string;
   variables: Record<string, string>;
+  dataPolicy?: EnvironmentDataPolicy | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -325,7 +334,12 @@ export const environmentsApi = {
     apiRequest<{ items: Environment[] }>(`/projects/${projectId}/environments`),
   create: (
     projectId: string,
-    body: { name: string; baseUrl?: string; variables?: Record<string, string> },
+    body: {
+      name: string;
+      baseUrl?: string;
+      variables?: Record<string, string>;
+      dataPolicy?: Partial<EnvironmentDataPolicy>;
+    },
   ) =>
     apiRequest<Environment>(`/projects/${projectId}/environments`, {
       method: 'POST',
@@ -334,7 +348,12 @@ export const environmentsApi = {
   update: (
     projectId: string,
     id: string,
-    body: { name?: string; baseUrl?: string; variables?: Record<string, string> },
+    body: {
+      name?: string;
+      baseUrl?: string;
+      variables?: Record<string, string>;
+      dataPolicy?: Partial<EnvironmentDataPolicy>;
+    },
   ) =>
     apiRequest<Environment>(`/projects/${projectId}/environments/${id}`, {
       method: 'PATCH',
@@ -496,6 +515,8 @@ export interface TestPlan {
   passCriteria: { minPassRate: number; minCoverage: number; maxHighRiskFailures: number };
   summary: string;
   status: 'draft' | 'approved' | 'archived';
+  fixtureIds?: string[];
+  defaultDataSetId?: string | null;
   caseCount?: number;
   approvedCaseCount?: number;
   scopeEndpointCount?: number;
@@ -645,6 +666,45 @@ export interface EndpointCoverageResult {
   items: EndpointCoverageItem[];
 }
 
+export type DataRequirementKind = 'entity' | 'state' | 'scalar' | 'boundary';
+
+export type VariableBindingType =
+  | 'literal'
+  | 'env'
+  | 'dataset'
+  | 'data_resource'
+  | 'fixture'
+  | 'extraction'
+  | 'generator'
+  | 'builtin';
+
+export interface DataRequirement {
+  variable: string;
+  description?: string;
+  kind?: DataRequirementKind;
+  entity?: string;
+  condition?: string;
+  required?: boolean;
+  suggestedProviders?: VariableBindingType[];
+}
+
+export interface VariableBinding {
+  type: VariableBindingType;
+  key?: string;
+  value?: string;
+  fixtureId?: string;
+  variable?: string;
+  generator?: string;
+}
+
+export interface CaseVariableDefinition {
+  name: string;
+  source?: string;
+  example?: string;
+  binding?: VariableBinding;
+  [key: string]: unknown;
+}
+
 export interface TestCase {
   id: string;
   projectId: string;
@@ -660,6 +720,8 @@ export interface TestCase {
   request: Record<string, unknown>;
   assertions: Array<Record<string, unknown>>;
   variables: Array<Record<string, unknown>>;
+  dataRequirements?: DataRequirement[];
+  fixtureIds?: string[];
   source: string;
   confidence: number;
   assertionStrength: number;
@@ -733,6 +795,8 @@ export interface TestSuite {
   description: string;
   type: 'smoke' | 'regression' | 'custom' | string;
   caseIds: string[];
+  fixtureIds?: string[];
+  defaultDataSetId?: string | null;
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;
@@ -748,6 +812,26 @@ export interface TestDataSet {
   updatedAt: string;
 }
 
+export interface BlockedCaseSummary {
+  caseId: string;
+  name: string;
+  reason: string;
+}
+
+export interface BlockedReasonSummary {
+  code: string;
+  message?: string;
+  count: number;
+}
+
+export interface FixtureWarning {
+  fixtureId?: string;
+  fixtureName?: string;
+  phase?: string;
+  scope?: string;
+  error?: string;
+}
+
 export interface PlanEvaluation {
   passed: boolean;
   reasons: string[];
@@ -760,6 +844,8 @@ export interface PlanEvaluation {
     total: number;
     uncovered?: string[];
     highRiskFailures: number;
+    blocked?: number;
+    blockedCases?: BlockedCaseSummary[];
   };
 }
 
@@ -769,6 +855,10 @@ export interface RunStats {
   passed?: number;
   failed?: number;
   errors?: number;
+  blocked?: number;
+  blockedReasons?: BlockedReasonSummary[];
+  blockedCases?: BlockedCaseSummary[];
+  fixtureWarnings?: FixtureWarning[];
   passRate?: number;
   progress?: number;
   durationMs?: number;
@@ -792,11 +882,12 @@ export interface TestRun {
   environmentName?: string | null;
   dataSetId: string | null;
   dataSetName?: string | null;
+  fixtureIds?: string[];
   caseIds: string[];
   name: string;
   type: string;
   trigger: string;
-  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'blocked';
   stats: RunStats;
   shareToken: string | null;
   createdBy: string | null;
@@ -814,6 +905,70 @@ export interface AssertionResultView {
   message?: string;
 }
 
+export interface BlockedReasonView {
+  code: string;
+  message: string;
+  variable?: string;
+  provider?: { type: string; key?: string };
+  fixtureId?: string | null;
+  suggestion?: string;
+}
+
+export interface DataTraceRequirementView {
+  variable: string;
+  required?: boolean;
+  status: 'resolved' | 'missing' | 'error' | string;
+  source?: string;
+  key?: string;
+  fixtureRunId?: string;
+  maskedValue?: string;
+  durationMs?: number;
+  code?: string;
+  message?: string;
+}
+
+export interface DataTraceView {
+  requirements?: DataTraceRequirementView[];
+  unresolved?: string[];
+}
+
+export interface FixtureStepEvidence {
+  index: number;
+  name?: string;
+  kind: 'http' | 'db_seed' | string;
+  method: string;
+  path?: string;
+  seedScriptId?: string;
+  status: string;
+  durationMs: number;
+  request?: Record<string, unknown>;
+  response?: Record<string, unknown> | null;
+  assertions?: unknown[];
+  extractedVariables?: Record<string, string>;
+  affectedRows?: number;
+  error?: string;
+  blockedReason?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface FixtureRunRecord {
+  id: string;
+  projectId?: string;
+  environmentId?: string | null;
+  runId?: string | null;
+  resultId?: string | null;
+  fixtureId?: string | null;
+  fixtureSnapshot?: Record<string, unknown>;
+  scope?: string;
+  phase: string;
+  status: string;
+  steps?: FixtureStepEvidence[];
+  durationMs?: number;
+  error?: string | null;
+  executedAt: string;
+  [key: string]: unknown;
+}
+
 export interface RunResult {
   id: string;
   caseId: string | null;
@@ -826,9 +981,12 @@ export interface RunResult {
   caseVersion: number;
   caseSnapshot?: Record<string, unknown>;
   iteration: number;
-  status: 'passed' | 'failed' | 'error';
+  status: 'passed' | 'failed' | 'error' | 'blocked';
   durationMs: number;
   error: string | null;
+  blockedReason?: BlockedReasonView | null;
+  dataTrace?: DataTraceView;
+  fixtureRuns?: FixtureRunRecord[];
   assertions: AssertionResultView[];
   failedAssertions: AssertionResultView[];
   healed?: boolean;
@@ -850,6 +1008,10 @@ export interface RunReportSummary {
   passed: number;
   failed: number;
   errors: number;
+  blocked?: number;
+  blockedReasons?: BlockedReasonSummary[];
+  blockedCases?: BlockedCaseSummary[];
+  fixtureWarnings?: FixtureWarning[];
   durationMs: number;
   iterations: number;
   cases: number;
@@ -901,6 +1063,8 @@ export interface RunReport {
     environmentBaseUrl: string | null;
     dataSetId: string | null;
     dataSetName: string | null;
+    fixtureIds?: string[];
+    dataPlan?: Record<string, unknown>;
     caseIds: string[];
     stats: RunStats;
     shareToken: string | null;
@@ -911,6 +1075,7 @@ export interface RunReport {
   };
   summary: RunReportSummary;
   defects: DefectReportSummary;
+  fixtureRuns?: FixtureRunRecord[];
   results: RunResult[];
 }
 
@@ -1086,7 +1251,10 @@ export interface GenerationTask {
     | 'test_suites'
     | 'test_data_sets'
     | 'business_flows'
-    | 'endpoint_schemas';
+    | 'endpoint_schemas'
+    | 'data_fixtures'
+    | 'data_binding_suggestions'
+    | 'case_data_requirements_backfill';
   status: 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   progress: number;
   stage: string;
@@ -1301,6 +1469,10 @@ export const generationApi = {
       type: GenerationTask['type'];
       planId?: string;
       modelId?: string;
+      environmentId?: string;
+      caseIds?: string[];
+      fixtureIds?: string[];
+      requirement?: Record<string, unknown>;
       prompt?: string;
       locale?: 'zh-CN' | 'en-US';
       mode?: 'full' | 'fill_gaps';
@@ -1336,6 +1508,8 @@ export const testPlansApi = {
       scope?: TestPlan['scope'];
       strategy?: TestPlan['strategy'];
       passCriteria?: TestPlan['passCriteria'];
+      fixtureIds?: string[];
+      defaultDataSetId?: string | null;
     },
   ) =>
     apiRequest<TestPlan>(`/projects/${projectId}/test-plans`, {
@@ -1352,6 +1526,8 @@ export const testPlansApi = {
       scope: TestPlan['scope'];
       strategy: TestPlan['strategy'];
       passCriteria: TestPlan['passCriteria'];
+      fixtureIds: string[];
+      defaultDataSetId: string | null;
     }>,
   ) =>
     apiRequest<TestPlan>(`/projects/${projectId}/test-plans/${planId}`, {
@@ -1403,6 +1579,7 @@ export const testPlansApi = {
     body: {
       environmentId?: string;
       dataSetId?: string;
+      fixtureIds?: string[];
       name?: string;
       timeoutMs?: number;
       retries?: number;
@@ -1464,6 +1641,8 @@ export const testCasesApi = {
       request?: Record<string, unknown>;
       assertions?: Array<Record<string, unknown>>;
       variables?: Array<Record<string, unknown>>;
+      dataRequirements?: DataRequirement[];
+      fixtureIds?: string[];
       tags?: string[];
       scripts?: { pre?: string; post?: string };
       extractions?: Array<Record<string, unknown>>;
@@ -1486,6 +1665,8 @@ export const testCasesApi = {
       request: Record<string, unknown>;
       assertions: Array<Record<string, unknown>>;
       variables: Array<Record<string, unknown>>;
+      dataRequirements: DataRequirement[];
+      fixtureIds: string[];
       scenario: string;
       confidence: number;
       tags: string[];
@@ -1542,6 +1723,19 @@ export const testCasesApi = {
     apiRequest<{ ok: boolean }>(`/projects/${projectId}/test-cases/${caseId}`, {
       method: 'DELETE',
     }),
+  dataReadiness: (
+    projectId: string,
+    caseId: string,
+    filters: { environmentId?: string; dataSetId?: string } = {},
+  ) => {
+    const params = new URLSearchParams();
+    if (filters.environmentId) params.set('environmentId', filters.environmentId);
+    if (filters.dataSetId) params.set('dataSetId', filters.dataSetId);
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return apiRequest<CaseReadinessView>(
+      `/projects/${projectId}/test-cases/${caseId}/data-readiness${suffix}`,
+    );
+  },
 };
 
 export async function listAllTestCases(
@@ -1561,7 +1755,14 @@ export const suitesApi = {
   list: (projectId: string) => apiRequest<{ items: TestSuite[] }>(`/projects/${projectId}/suites`),
   create: (
     projectId: string,
-    body: { name: string; description?: string; type?: string; caseIds?: string[] },
+    body: {
+      name: string;
+      description?: string;
+      type?: string;
+      caseIds?: string[];
+      fixtureIds?: string[];
+      defaultDataSetId?: string | null;
+    },
   ) =>
     apiRequest<TestSuite>(`/projects/${projectId}/suites`, {
       method: 'POST',
@@ -1570,7 +1771,14 @@ export const suitesApi = {
   update: (
     projectId: string,
     suiteId: string,
-    body: Partial<{ name: string; description: string; type: string; caseIds: string[] }>,
+    body: Partial<{
+      name: string;
+      description: string;
+      type: string;
+      caseIds: string[];
+      fixtureIds: string[];
+      defaultDataSetId: string | null;
+    }>,
   ) =>
     apiRequest<TestSuite>(`/projects/${projectId}/suites/${suiteId}`, {
       method: 'PATCH',
@@ -1581,7 +1789,12 @@ export const suitesApi = {
   run: (
     projectId: string,
     suiteId: string,
-    body: { environmentId?: string; dataSetId?: string; name?: string } = {},
+    body: {
+      environmentId?: string;
+      dataSetId?: string;
+      fixtureIds?: string[];
+      name?: string;
+    } = {},
   ) =>
     apiRequest<TestRun>(`/projects/${projectId}/suites/${suiteId}/run`, {
       method: 'POST',
@@ -1615,6 +1828,676 @@ export const dataSetsApi = {
     }),
 };
 
+export interface PreflightInput {
+  caseIds?: string[];
+  suiteId?: string;
+  planId?: string;
+  environmentId?: string;
+  dataSetId?: string;
+  fixtureIds?: string[];
+}
+
+export type DataReadinessLevel = 'ready' | 'needs_binding' | 'blocked';
+
+export interface PreflightSuggestion {
+  action:
+    | 'bind_env'
+    | 'bind_dataset'
+    | 'bind_resource'
+    | 'attach_fixture'
+    | 'generate_fixture'
+    | 'select_dataset'
+    | 'edit_case'
+    | string;
+  label: string;
+  key?: string;
+  resourceName?: string;
+  fixtureId?: string;
+  fixtureName?: string;
+  datasetId?: string;
+  datasetName?: string;
+}
+
+export interface PreflightRequirement {
+  variable: string;
+  description?: string;
+  required: boolean;
+  status: string;
+  code?: string;
+  message?: string;
+  provider?: { type?: string; key?: string; fixtureId?: string } | null;
+  implicit?: boolean;
+  kind?: string;
+  suggestions: PreflightSuggestion[];
+}
+
+export interface PreflightCase {
+  caseId: string;
+  name: string;
+  type: string;
+  scenario: string;
+  readiness: DataReadinessLevel;
+  requirements: PreflightRequirement[];
+  warnings: string[];
+  fixtureIds: string[];
+}
+
+export interface PreflightBlocker {
+  caseId: string;
+  variable: string;
+  code?: string;
+  message?: string;
+}
+
+export interface PreflightResult {
+  summary: {
+    total: number;
+    ready: number;
+    needsBinding: number;
+    blocked: number;
+    canProceed: boolean;
+  };
+  environmentId: string | null;
+  environmentPolicy: 'allow' | 'read_only';
+  dataSetId: string | null;
+  fixtureIds: string[];
+  cases: PreflightCase[];
+  blockers: PreflightBlocker[];
+}
+
+export interface CaseReadinessView {
+  caseId: string;
+  name: string;
+  readiness: DataReadinessLevel;
+  requirements: PreflightRequirement[];
+  warnings: string[];
+  environmentId: string | null;
+  environmentPolicy: 'allow' | 'read_only';
+  dataSetId: string | null;
+}
+
+export interface DataSourceConfigInput {
+  host?: string;
+  port?: number;
+  database?: string;
+  user?: string;
+  password?: string;
+  ssl?: boolean;
+  allowTables?: string[];
+  connectTimeoutMs?: number;
+  queryTimeoutMs?: number;
+}
+
+export interface DataSourceItem {
+  id: string;
+  projectId: string;
+  name: string;
+  type: 'postgres' | 'mysql' | string;
+  status: string;
+  lastTestedAt: string | null;
+  lastError: string;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  config: {
+    host: string;
+    port: number;
+    database: string;
+    user: string;
+    ssl?: boolean;
+    allowTables?: string[];
+    connectTimeoutMs?: number;
+    queryTimeoutMs?: number;
+    hasPassword: boolean;
+  };
+}
+
+export interface DataSourceTestResult {
+  ok: boolean;
+  latencyMs: number;
+  error?: string;
+  source: DataSourceItem;
+}
+
+export const dataSourcesApi = {
+  list: (projectId: string) =>
+    apiRequest<{ items: DataSourceItem[] }>(`/projects/${projectId}/data-sources`),
+  create: (
+    projectId: string,
+    body: { name: string; type?: 'postgres' | 'mysql'; config: DataSourceConfigInput },
+  ) =>
+    apiRequest<DataSourceItem>(`/projects/${projectId}/data-sources`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  update: (
+    projectId: string,
+    sourceId: string,
+    body: {
+      name?: string;
+      type?: 'postgres' | 'mysql';
+      config?: DataSourceConfigInput;
+    },
+  ) =>
+    apiRequest<DataSourceItem>(`/projects/${projectId}/data-sources/${sourceId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  remove: (projectId: string, sourceId: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/data-sources/${sourceId}`, {
+      method: 'DELETE',
+    }),
+  testConnection: (projectId: string, sourceId: string) =>
+    apiRequest<DataSourceTestResult>(
+      `/projects/${projectId}/data-sources/${sourceId}/test-connection`,
+      { method: 'POST' },
+    ),
+};
+
+export type DataResourceType = 'static' | 'generator' | 'sql' | 'http';
+
+export interface DataResourceValidation {
+  nonEmpty?: boolean;
+  type?: 'string' | 'number';
+  regex?: string;
+  maxLength?: number;
+}
+
+export interface DataResourceItem {
+  id: string;
+  projectId: string;
+  environmentId: string;
+  sourceId: string | null;
+  templateId: string | null;
+  name: string;
+  description: string;
+  type: DataResourceType | string;
+  config: Record<string, unknown>;
+  validation: DataResourceValidation;
+  sensitive: boolean;
+  cacheTtlSeconds: number;
+  enabled: boolean;
+  lastStatus: string;
+  lastCheckedAt: string | null;
+  lastError: string;
+  hasValue?: boolean;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DataResourceInput {
+  name: string;
+  description?: string;
+  type: DataResourceType;
+  config?: Record<string, unknown>;
+  value?: string;
+  validation?: DataResourceValidation;
+  sensitive?: boolean;
+  cacheTtlSeconds?: number;
+  enabled?: boolean;
+  sourceId?: string | null;
+  templateId?: string | null;
+}
+
+export interface DataResourcePreview {
+  status: 'ok' | 'error';
+  valueMasked?: string;
+  sensitive?: boolean;
+  durationMs: number;
+  code?: string;
+  message?: string;
+}
+
+export interface DataResourceTemplateBinding {
+  resourceId: string;
+  environmentId: string;
+  name: string;
+  type: string;
+  enabled: boolean;
+  lastStatus: string;
+}
+
+export interface DataResourceTemplateItem {
+  id: string;
+  projectId: string;
+  key: string;
+  description: string;
+  type: DataResourceType | string;
+  validation?: Record<string, unknown>;
+  sensitive: boolean;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  bindings: DataResourceTemplateBinding[];
+}
+
+export interface DataResourceTemplateInput {
+  key: string;
+  description?: string;
+  type?: DataResourceType;
+  validation?: Record<string, unknown>;
+  sensitive?: boolean;
+}
+
+export const dataResourcesApi = {
+  list: (projectId: string, environmentId: string) =>
+    apiRequest<{ items: DataResourceItem[] }>(
+      `/projects/${projectId}/environments/${environmentId}/data-resources`,
+    ),
+  create: (projectId: string, environmentId: string, body: DataResourceInput) =>
+    apiRequest<DataResourceItem>(
+      `/projects/${projectId}/environments/${environmentId}/data-resources`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  update: (
+    projectId: string,
+    environmentId: string,
+    resourceId: string,
+    body: Partial<DataResourceInput>,
+  ) =>
+    apiRequest<DataResourceItem>(
+      `/projects/${projectId}/environments/${environmentId}/data-resources/${resourceId}`,
+      { method: 'PATCH', body: JSON.stringify(body) },
+    ),
+  remove: (projectId: string, environmentId: string, resourceId: string) =>
+    apiRequest<{ ok: boolean }>(
+      `/projects/${projectId}/environments/${environmentId}/data-resources/${resourceId}`,
+      { method: 'DELETE' },
+    ),
+  preview: (projectId: string, environmentId: string, resourceId: string) =>
+    apiRequest<DataResourcePreview>(
+      `/projects/${projectId}/environments/${environmentId}/data-resources/${resourceId}/preview`,
+      { method: 'POST' },
+    ),
+  listTemplates: (projectId: string) =>
+    apiRequest<{ items: DataResourceTemplateItem[] }>(
+      `/projects/${projectId}/data-resource-templates`,
+    ),
+  createTemplate: (projectId: string, body: DataResourceTemplateInput) =>
+    apiRequest<DataResourceTemplateItem>(`/projects/${projectId}/data-resource-templates`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateTemplate: (
+    projectId: string,
+    templateId: string,
+    body: Partial<Omit<DataResourceTemplateInput, 'key'>>,
+  ) =>
+    apiRequest<DataResourceTemplateItem>(
+      `/projects/${projectId}/data-resource-templates/${templateId}`,
+      { method: 'PATCH', body: JSON.stringify(body) },
+    ),
+  removeTemplate: (projectId: string, templateId: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/data-resource-templates/${templateId}`, {
+      method: 'DELETE',
+    }),
+};
+
+export interface FixtureStep {
+  kind?: 'http' | 'db_seed';
+  seedScriptId?: string;
+  name?: string;
+  method: string;
+  path: string;
+  request?: Record<string, unknown>;
+  assertions?: Array<Record<string, unknown>>;
+  extractions?: Array<Record<string, unknown>>;
+  scripts?: { pre?: string; post?: string };
+  timeoutMs?: number;
+}
+
+export interface FixtureConfig {
+  setupSteps: FixtureStep[];
+  teardownSteps: FixtureStep[];
+  variables?: CaseVariableDefinition[];
+}
+
+export interface FixtureUsage {
+  cases: Array<{ id: string; name: string }>;
+  suites: Array<{ id: string; name: string }>;
+  plans: Array<{ id: string; name: string }>;
+}
+
+export interface FixtureVersionItem {
+  id: string;
+  fixtureId: string;
+  projectId: string;
+  version: number;
+  snapshot: Record<string, unknown>;
+  changeSummary: string;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+export interface DataFixtureItem {
+  id: string;
+  projectId: string;
+  name: string;
+  description: string;
+  type: string;
+  source: 'human' | 'ai' | string;
+  status: 'draft' | 'approved' | 'archived' | string;
+  version: number;
+  config: FixtureConfig;
+  provides: string[];
+  confidence: number;
+  rationale: string;
+  validationReport: Record<string, unknown>;
+  createdBy: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  referenceCount?: number;
+}
+
+export interface DataFixtureDetail extends DataFixtureItem {
+  usage: FixtureUsage;
+  versions: Array<{
+    id: string;
+    version: number;
+    changeSummary: string;
+    createdBy: string | null;
+    createdAt: string;
+  }>;
+}
+
+export interface FixtureRunOutcome {
+  fixtureId?: string | null;
+  fixtureName?: string;
+  phase: string;
+  scope: string;
+  status: string;
+  steps: FixtureStepEvidence[];
+  extracted: Record<string, string>;
+  durationMs: number;
+  error?: string;
+  fixtureRunId?: string | null;
+  fixtureSnapshot?: Record<string, unknown>;
+}
+
+export interface FixtureTestRunResult {
+  setup: FixtureRunOutcome;
+  teardown: FixtureRunOutcome;
+}
+
+export interface FixtureExportPayload {
+  format: 'testmind-data-fixture' | string;
+  exportVersion?: number;
+  name?: string;
+  description?: string;
+  config: FixtureConfig;
+  provides?: string[];
+  source?: string;
+  rationale?: string;
+}
+
+export const dataFixturesApi = {
+  list: (projectId: string, filters: { status?: string; source?: string; q?: string } = {}) => {
+    const params = new URLSearchParams();
+    if (filters.status) params.set('status', filters.status);
+    if (filters.source) params.set('source', filters.source);
+    if (filters.q) params.set('q', filters.q);
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return apiRequest<{ items: DataFixtureItem[] }>(
+      `/projects/${projectId}/data-fixtures${suffix}`,
+    );
+  },
+  create: (
+    projectId: string,
+    body: {
+      name: string;
+      description?: string;
+      config: unknown;
+      source?: 'human' | 'ai';
+      confidence?: number;
+      rationale?: string;
+    },
+  ) =>
+    apiRequest<DataFixtureItem>(`/projects/${projectId}/data-fixtures`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  get: (projectId: string, fixtureId: string) =>
+    apiRequest<DataFixtureDetail>(`/projects/${projectId}/data-fixtures/${fixtureId}`),
+  update: (
+    projectId: string,
+    fixtureId: string,
+    body: {
+      name?: string;
+      description?: string;
+      config?: unknown;
+      rationale?: string;
+    },
+  ) =>
+    apiRequest<DataFixtureItem>(`/projects/${projectId}/data-fixtures/${fixtureId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  remove: (projectId: string, fixtureId: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/data-fixtures/${fixtureId}`, {
+      method: 'DELETE',
+    }),
+  approve: (projectId: string, fixtureId: string) =>
+    apiRequest<DataFixtureItem>(`/projects/${projectId}/data-fixtures/${fixtureId}/approve`, {
+      method: 'POST',
+    }),
+  archive: (projectId: string, fixtureId: string) =>
+    apiRequest<DataFixtureItem>(`/projects/${projectId}/data-fixtures/${fixtureId}/archive`, {
+      method: 'POST',
+    }),
+  testRun: (projectId: string, fixtureId: string, environmentId: string) =>
+    apiRequest<FixtureTestRunResult>(`/projects/${projectId}/data-fixtures/${fixtureId}/test-run`, {
+      method: 'POST',
+      body: JSON.stringify({ environmentId }),
+    }),
+  versions: (projectId: string, fixtureId: string) =>
+    apiRequest<{ items: FixtureVersionItem[] }>(
+      `/projects/${projectId}/data-fixtures/${fixtureId}/versions`,
+    ),
+  runs: (projectId: string, fixtureId: string) =>
+    apiRequest<{ items: FixtureRunRecord[] }>(
+      `/projects/${projectId}/data-fixtures/${fixtureId}/runs`,
+    ),
+  export: (projectId: string, fixtureId: string) =>
+    apiRequest<FixtureExportPayload>(`/projects/${projectId}/data-fixtures/${fixtureId}/export`),
+  import: (
+    projectId: string,
+    body: {
+      format: string;
+      name?: string;
+      description?: string;
+      config: unknown;
+      rationale?: string;
+    },
+  ) =>
+    apiRequest<DataFixtureItem>(`/projects/${projectId}/data-fixtures/import`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+};
+
+export interface DataSeedScriptConfig {
+  sourceId?: string;
+  sql?: string;
+  teardownSql?: string;
+  params?: Record<string, string>;
+}
+
+export interface DataSeedScriptItem {
+  id: string;
+  projectId: string;
+  environmentId: string | null;
+  name: string;
+  description: string;
+  config: DataSeedScriptConfig;
+  status: string;
+  version: number;
+  createdBy: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SeedExecutionResult {
+  status: 'passed' | 'failed' | 'error';
+  affectedRows: number;
+  durationMs: number;
+  statementCount: number;
+  error?: string;
+  code?: string;
+}
+
+export const dataSeedScriptsApi = {
+  list: (projectId: string) =>
+    apiRequest<{ items: DataSeedScriptItem[] }>(`/projects/${projectId}/data-seed-scripts`),
+  create: (
+    projectId: string,
+    body: {
+      name: string;
+      description?: string;
+      environmentId?: string | null;
+      config: DataSeedScriptConfig;
+    },
+  ) =>
+    apiRequest<DataSeedScriptItem>(`/projects/${projectId}/data-seed-scripts`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  update: (
+    projectId: string,
+    scriptId: string,
+    body: {
+      name?: string;
+      description?: string;
+      environmentId?: string | null;
+      config?: DataSeedScriptConfig;
+    },
+  ) =>
+    apiRequest<DataSeedScriptItem>(`/projects/${projectId}/data-seed-scripts/${scriptId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  remove: (projectId: string, scriptId: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/data-seed-scripts/${scriptId}`, {
+      method: 'DELETE',
+    }),
+  approve: (projectId: string, scriptId: string) =>
+    apiRequest<DataSeedScriptItem>(`/projects/${projectId}/data-seed-scripts/${scriptId}/approve`, {
+      method: 'POST',
+    }),
+  archive: (projectId: string, scriptId: string) =>
+    apiRequest<DataSeedScriptItem>(`/projects/${projectId}/data-seed-scripts/${scriptId}/archive`, {
+      method: 'POST',
+    }),
+  execute: (
+    projectId: string,
+    scriptId: string,
+    body: { environmentId: string; phase?: 'setup' | 'teardown' },
+  ) =>
+    apiRequest<SeedExecutionResult>(
+      `/projects/${projectId}/data-seed-scripts/${scriptId}/execute`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+};
+
+export interface DataCleanupJobItem {
+  id: string;
+  projectId: string;
+  environmentId: string | null;
+  runId: string | null;
+  fixtureId: string | null;
+  status: string;
+  attempts: number;
+  maxAttempts: number;
+  scheduledAt: string;
+  lastError: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const dataCleanupJobsApi = {
+  list: (projectId: string, status?: string) =>
+    apiRequest<{ items: DataCleanupJobItem[] }>(
+      `/projects/${projectId}/data-cleanup-jobs${status ? `?status=${encodeURIComponent(status)}` : ''}`,
+    ),
+  retry: (projectId: string, jobId: string) =>
+    apiRequest<DataCleanupJobItem>(`/projects/${projectId}/data-cleanup-jobs/${jobId}/retry`, {
+      method: 'POST',
+    }),
+};
+
+export interface DataAlertItem {
+  type: string;
+  severity: string;
+  id: string;
+  name: string;
+  environmentId?: string;
+  environmentName?: string;
+  message: string;
+  at: string | null;
+}
+
+export interface DataDashboard {
+  generatedAt?: string;
+  readiness: {
+    recentResults: number;
+    readyPassed: number;
+    failed: number;
+    blocked: number;
+    blockedRate: number;
+    blockedReasonDistribution: Record<string, number>;
+  };
+  recentRuns: Array<{
+    id: string;
+    status: string;
+    blocked: number;
+    completed: number;
+    createdAt: string;
+  }>;
+  fixtureRuns: {
+    total: number;
+    byPhaseAndStatus: Record<string, number>;
+    teardownFailed: number;
+    avgDurationMs: number;
+  };
+  fixtureStatus: Record<string, number>;
+  fixtureReferences: Array<{
+    id: string;
+    name: string;
+    source: string;
+    status: string;
+    references: number;
+  }>;
+  resources: {
+    total: number;
+    enabled: number;
+    unhealthy: number;
+    byEnvironment: Record<string, number>;
+  };
+  cleanup: {
+    byStatus: Record<string, number>;
+    failed: number;
+  };
+  seeds: {
+    byStatus: Record<string, number>;
+    totalAffectedRows: number;
+  };
+  assets: {
+    datasets: number;
+    fixtures: number;
+    resources: number;
+  };
+  alerts: DataAlertItem[];
+}
+
+export const dataDashboardApi = {
+  get: (projectId: string) => apiRequest<DataDashboard>(`/projects/${projectId}/data-dashboard`),
+};
+
 export const runsApi = {
   list: (
     projectId: string,
@@ -1644,6 +2527,7 @@ export const runsApi = {
       caseIds?: string[];
       environmentId?: string;
       dataSetId?: string;
+      fixtureIds?: string[];
       name?: string;
       timeoutMs?: number;
       retries?: number;
@@ -1653,14 +2537,25 @@ export const runsApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  preflight: (projectId: string, body: PreflightInput) =>
+    apiRequest<PreflightResult>(`/projects/${projectId}/runs/preflight`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   get: (projectId: string, runId: string) =>
     apiRequest<TestRun>(`/projects/${projectId}/runs/${runId}`),
   report: (projectId: string, runId: string) =>
     apiRequest<RunReport>(`/projects/${projectId}/runs/${runId}/report`),
+  fixtureRuns: (projectId: string, runId: string, resultId?: string) =>
+    apiRequest<{ items: FixtureRunRecord[] }>(
+      `/projects/${projectId}/runs/${runId}/fixture-runs${resultId ? `?resultId=${encodeURIComponent(resultId)}` : ''}`,
+    ),
   cancel: (projectId: string, runId: string) =>
     apiRequest<TestRun>(`/projects/${projectId}/runs/${runId}/cancel`, { method: 'POST' }),
   retry: (projectId: string, runId: string) =>
     apiRequest<TestRun>(`/projects/${projectId}/runs/${runId}/retry`, { method: 'POST' }),
+  retryBlocked: (projectId: string, runId: string) =>
+    apiRequest<TestRun>(`/projects/${projectId}/runs/${runId}/retry-blocked`, { method: 'POST' }),
   share: (projectId: string, runId: string) =>
     apiRequest<{ shareToken: string; path: string }>(`/projects/${projectId}/runs/${runId}/share`, {
       method: 'POST',

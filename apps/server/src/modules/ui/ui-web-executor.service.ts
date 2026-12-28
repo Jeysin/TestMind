@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { PROMPT_VERSIONS } from '@testmind/ai';
+import { collectTemplateVariables } from '@testmind/core';
 import {
   describeLocator,
   executeUiCase,
@@ -32,6 +33,9 @@ export interface UiExecutionInput {
   caseRow: CaseRow;
   environment: EnvironmentRow;
   userId?: string | null;
+  extraVariables?: Record<string, string>;
+  explicitVariables?: Record<string, string>;
+  builtins?: Record<string, string>;
 }
 
 @Injectable()
@@ -93,6 +97,9 @@ export class UiWebExecutorService {
       ...((environment.variables ?? {}) as Record<string, string>),
       ...secretValues,
       ...caseVariables,
+      ...(input.explicitVariables ?? {}),
+      ...(input.extraVariables ?? {}),
+      ...(input.builtins ?? {}),
     };
     const steps = Array.isArray(caseRow.steps) ? (caseRow.steps as UiStep[]) : [];
     const definition: UiCaseDefinition = {
@@ -124,6 +131,28 @@ export class UiWebExecutorService {
         response: { platform: 'web', error: 'UI 用例没有步骤' },
         assertions: [],
         error: 'UI 用例没有步骤',
+        healed: false,
+        healRecords: [],
+        artifacts: {},
+      };
+    }
+    const missingVariables = collectTemplateVariables(steps).filter(
+      (name) => variables[name] === undefined && secretValues[name] === undefined,
+    );
+    if (missingVariables.length > 0) {
+      const variable = missingVariables[0];
+      return {
+        status: 'blocked',
+        durationMs: 0,
+        request: requestSnapshot,
+        response: { platform: 'web', error: `未解析变量：${variable}` },
+        assertions: [],
+        error: `Unresolved variable: ${variable}`,
+        blockedReason: {
+          code: 'unresolved_variable',
+          variable,
+          message: `UI 步骤引用的变量未解析：${variable}`,
+        },
         healed: false,
         healRecords: [],
         artifacts: {},

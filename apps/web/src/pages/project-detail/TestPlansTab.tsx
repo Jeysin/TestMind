@@ -33,6 +33,7 @@ import {
   PLAN_SCENARIO_VALUES,
 } from '@/i18n/enums';
 import {
+  dataFixturesApi,
   dataSetsApi,
   environmentsApi,
   listAllTestCases,
@@ -51,6 +52,7 @@ import { AiGenerateButton } from './AiGenerateButton';
 import { PlanCaseDrawer } from './PlanCaseDrawer';
 import { PlanCoveragePanel } from './PlanCoveragePanel';
 import { PlanCriteriaHelp } from './PlanCriteriaHelp';
+import { PreflightResultView, usePreflightQuery } from './RunPreflight';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
 function scenarioOptionRender(option: { data: unknown }) {
@@ -77,16 +79,27 @@ interface PlanFormValues {
   minCoveragePercent: number;
   maxHighRiskFailures: number;
   endpointsText: string;
+  fixtureIds?: string[];
+  defaultDataSetId?: string;
 }
 
 interface RunFormValues {
   environmentId?: string;
   dataSetId?: string;
+  fixtureIds?: string[];
   name?: string;
 }
 
 type FieldEditorKind =
-  'text' | 'textarea' | 'lines' | 'select' | 'multi-select' | 'percent' | 'number';
+  | 'text'
+  | 'textarea'
+  | 'lines'
+  | 'select'
+  | 'multi-select'
+  | 'percent'
+  | 'number'
+  | 'fixtures'
+  | 'default-dataset';
 
 type FieldKey =
   | 'name'
@@ -99,7 +112,9 @@ type FieldKey =
   | 'excluded'
   | 'minPassRate'
   | 'minCoverage'
-  | 'maxHighRiskFailures';
+  | 'maxHighRiskFailures'
+  | 'fixtures'
+  | 'defaultDataSet';
 
 interface FieldEditorState {
   key: FieldKey;
@@ -173,12 +188,29 @@ function EvaluationAlert({ evaluation }: { evaluation: PlanEvaluation | null | u
             <Tag color="red">
               {t('高风险失败 {count}', { count: evaluation.metrics.highRiskFailures })}
             </Tag>
+            {(evaluation.metrics.blocked ?? 0) > 0 && (
+              <Tag color="gold">
+                {t('阻塞 {count}', { count: evaluation.metrics.blocked ?? 0 })}
+              </Tag>
+            )}
           </Space>
           <ul style={{ margin: 0, paddingLeft: 18 }}>
             {evaluation.reasons.map((reason) => (
               <li key={reason}>{reason}</li>
             ))}
           </ul>
+          {(evaluation.metrics.blockedCases ?? []).length > 0 && (
+            <div style={{ marginTop: 8 }}>
+              <div style={{ fontWeight: 600, marginBottom: 4 }}>{t('阻塞用例（未完成验证）')}</div>
+              <ul style={{ margin: 0, paddingLeft: 18, color: 'var(--tm-text-secondary)' }}>
+                {(evaluation.metrics.blockedCases ?? []).map((item) => (
+                  <li key={`${item.caseId}-${item.reason}`}>
+                    {item.name}：{item.reason}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       }
     />
@@ -262,6 +294,23 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
     queryKey: ['project', projectId, 'data-sets'],
     queryFn: () => dataSetsApi.list(projectId),
   });
+  const fixturesQuery = useQuery({
+    queryKey: ['project', projectId, 'data-fixtures', 'approved'],
+    queryFn: () => dataFixturesApi.list(projectId, { status: 'approved' }),
+  });
+  const runEnvId = Form.useWatch('environmentId', runForm);
+  const runDataSetId = Form.useWatch('dataSetId', runForm);
+  const runFixtureIds = Form.useWatch('fixtureIds', runForm);
+  const preflightQuery = usePreflightQuery(
+    projectId,
+    {
+      ...(runningPlan ? { planId: runningPlan.id } : {}),
+      ...(runEnvId ? { environmentId: runEnvId } : {}),
+      ...(runDataSetId ? { dataSetId: runDataSetId } : {}),
+      ...(runFixtureIds ? { fixtureIds: runFixtureIds } : {}),
+    },
+    Boolean(runningPlan && runEnvId && (runningPlan.approvedCaseCount ?? 0) > 0),
+  );
   const reportQuery = useQuery({
     queryKey: ['project', projectId, 'runs', reportRunId, 'report'],
     queryFn: () => runsApi.report(projectId, reportRunId as string),
@@ -330,6 +379,8 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           endpoints: parseLines(values.endpointsText),
           excluded: parseLines(values.excludedText),
         },
+        fixtureIds: values.fixtureIds ?? [],
+        defaultDataSetId: values.defaultDataSetId ?? null,
       }),
     onSuccess: () => {
       message.success(t('测试计划已创建'));
@@ -545,6 +596,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
       testPlansApi.run(projectId, planId, {
         ...(values.environmentId ? { environmentId: values.environmentId } : {}),
         ...(values.dataSetId ? { dataSetId: values.dataSetId } : {}),
+        ...(values.fixtureIds ? { fixtureIds: values.fixtureIds } : {}),
         ...(values.name ? { name: values.name } : {}),
       }),
     onSuccess: (run) => {
@@ -573,6 +625,8 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
       minCoveragePercent: Math.round(defaults.minCoverage * 100),
       maxHighRiskFailures: defaults.maxHighRiskFailures,
       endpointsText: '',
+      fixtureIds: [],
+      defaultDataSetId: undefined,
     });
     setCreateOpen(true);
   };
@@ -591,7 +645,8 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
     setRunningPlan(plan);
     runForm.setFieldsValue({
       environmentId: environmentsQuery.data?.items?.[0]?.id,
-      dataSetId: undefined,
+      dataSetId: plan.defaultDataSetId ?? undefined,
+      fixtureIds: plan.fixtureIds ?? [],
       name: '',
     });
   };
@@ -677,6 +732,12 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           },
         };
         break;
+      case 'fixtures':
+        patch = { fixtureIds: Array.isArray(fieldValue) ? fieldValue : [] };
+        break;
+      case 'defaultDataSet':
+        patch = { defaultDataSetId: text || null };
+        break;
     }
     updateFieldMutation.mutate({ planId: detailPlan.id, patch });
   };
@@ -687,6 +748,8 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
   );
   const environments = environmentsQuery.data?.items ?? [];
   const dataSets = dataSetsQuery.data?.items ?? [];
+  const approvedFixtures = fixturesQuery.data?.items ?? [];
+  const dataSetNameById = new Map(dataSets.map((item) => [item.id, item.name]));
   const report: RunReport | undefined = reportQuery.data;
   const runTargetPlan =
     runningPlan && detailPlan && detailPlan.id === runningPlan.id ? detailPlan : runningPlan;
@@ -794,10 +857,11 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           <Descriptions.Item label={t('通过率')}>
             {Math.round((report.summary.passRate ?? 0) * 100)}%
           </Descriptions.Item>
-          <Descriptions.Item label={t('通过 / 失败 / 错误')}>
+          <Descriptions.Item label={t('通过 / 失败 / 错误 / 阻塞')}>
             <Tag color="green">{report.summary.passed}</Tag>
             <Tag color="red">{report.summary.failed}</Tag>
             <Tag color="orange">{report.summary.errors}</Tag>
+            <Tag color="gold">{report.summary.blocked ?? 0}</Tag>
           </Descriptions.Item>
           <Descriptions.Item label={t('接口覆盖率')}>
             {t('{covered}/{total}（{percent}%）', {
@@ -821,6 +885,23 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             </>
           ) : null}
         </Descriptions>
+        {(report.summary.blockedReasons ?? []).length > 0 && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message={t('阻塞原因汇总')}
+            description={
+              <Space wrap>
+                {(report.summary.blockedReasons ?? []).map((item) => (
+                  <Tag key={item.code} color="gold">
+                    {enumLabel('blockedReason', item.code, t)} × {item.count}
+                  </Tag>
+                ))}
+              </Space>
+            }
+          />
+        )}
         <Table<RunResult>
           rowKey="id"
           size="small"
@@ -859,7 +940,10 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             {
               title: t('失败原因'),
               width: 260,
-              render: (_, record) => record.error ?? '-',
+              render: (_, record) =>
+                record.status === 'blocked' && record.blockedReason
+                  ? `${enumLabel('blockedReason', record.blockedReason.code, t)}：${record.blockedReason.message}`
+                  : (record.error ?? '-'),
             },
           ]}
         />
@@ -1061,6 +1145,41 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           })}
         >
           {detailPlan.passCriteria.maxHighRiskFailures}
+        </Descriptions.Item>
+        <Descriptions.Item
+          label={fieldLabel(t('默认数据集'), {
+            key: 'defaultDataSet',
+            title: t('编辑默认数据集'),
+            kind: 'default-dataset',
+            value: detailPlan.defaultDataSetId ?? '',
+          })}
+        >
+          {detailPlan.defaultDataSetId
+            ? (dataSetNameById.get(detailPlan.defaultDataSetId) ?? detailPlan.defaultDataSetId)
+            : '-'}
+        </Descriptions.Item>
+        <Descriptions.Item
+          label={fieldLabel(t('前置造数夹具'), {
+            key: 'fixtures',
+            title: t('编辑前置造数夹具'),
+            kind: 'fixtures',
+            value: detailPlan.fixtureIds ?? [],
+          })}
+        >
+          {(detailPlan.fixtureIds ?? []).length === 0 ? (
+            '-'
+          ) : (
+            <Space wrap size={4}>
+              {(detailPlan.fixtureIds ?? []).map((fixtureId) => {
+                const fixture = approvedFixtures.find((item) => item.id === fixtureId);
+                return (
+                  <Tag key={fixtureId} color="purple">
+                    {fixture?.name ?? t('夹具 {id}', { id: fixtureId.slice(0, 8) })}
+                  </Tag>
+                );
+              })}
+            </Space>
+          )}
         </Descriptions.Item>
         <Descriptions.Item label={t('指标口径')}>
           <PlanCriteriaHelp />
@@ -1317,6 +1436,35 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             <Input.TextArea
               autoSize={{ minRows: 4, maxRows: 12 }}
               placeholder={t('可选：不纳入本次测试计划的接口')}
+            />
+          </Form.Item>
+          <Form.Item label={t('默认数据集（可选）')} name="defaultDataSetId">
+            <Select
+              allowClear
+              style={{ width: '100%' }}
+              placeholder={t('计划执行时默认使用的数据集')}
+              options={dataSets.map((item) => ({
+                value: item.id,
+                label: t('{name}（{count} 行）', { name: item.name, count: item.rows.length }),
+              }))}
+            />
+          </Form.Item>
+          <Form.Item label={t('前置造数夹具（可选，仅已批准夹具）')} name="fixtureIds">
+            <Select
+              mode="multiple"
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              style={{ width: '100%' }}
+              placeholder={t('计划执行时自动执行 Setup / Teardown 的夹具')}
+              loading={fixturesQuery.isLoading}
+              options={approvedFixtures.map((fixture) => ({
+                value: fixture.id,
+                label:
+                  (fixture.provides ?? []).length > 0
+                    ? `${fixture.name}（${t('提供')}：${fixture.provides.join(', ')}）`
+                    : fixture.name,
+              }))}
             />
           </Form.Item>
         </Form>
@@ -1615,6 +1763,38 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             options={editScenarioOptions}
             optionRender={scenarioOptionRender}
           />
+        ) : fieldEditor?.kind === 'fixtures' ? (
+          <Select
+            mode="multiple"
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            style={{ width: '100%' }}
+            placeholder={t('选择已批准的数据夹具')}
+            loading={fixturesQuery.isLoading}
+            value={Array.isArray(fieldValue) ? fieldValue : []}
+            onChange={(value) => setFieldValue(value)}
+            options={approvedFixtures.map((fixture) => ({
+              value: fixture.id,
+              label:
+                (fixture.provides ?? []).length > 0
+                  ? `${fixture.name}（${t('提供')}：${fixture.provides.join(', ')}）`
+                  : fixture.name,
+            }))}
+          />
+        ) : fieldEditor?.kind === 'default-dataset' ? (
+          <Select
+            allowClear
+            style={{ width: '100%' }}
+            placeholder={t('选择默认数据集')}
+            loading={dataSetsQuery.isLoading}
+            value={fieldValue ? String(fieldValue) : undefined}
+            onChange={(value) => setFieldValue(value ?? '')}
+            options={dataSets.map((item) => ({
+              value: item.id,
+              label: t('{name}（{count} 行）', { name: item.name, count: item.rows.length }),
+            }))}
+          />
         ) : fieldEditor?.kind === 'percent' ? (
           <InputNumber
             style={{ width: 220 }}
@@ -1825,6 +2005,28 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
               }))}
             />
           </Form.Item>
+          <Form.Item label={t('前置造数夹具（可选，仅已批准夹具）')} name="fixtureIds">
+            <Select
+              mode="multiple"
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder={t('追加本次执行的前置造数夹具（默认继承计划配置）')}
+              loading={fixturesQuery.isLoading}
+              options={approvedFixtures.map((fixture) => ({
+                value: fixture.id,
+                label:
+                  (fixture.provides ?? []).length > 0
+                    ? `${fixture.name}（${t('提供')}：${fixture.provides.join(', ')}）`
+                    : fixture.name,
+              }))}
+            />
+          </Form.Item>
+          <PreflightResultView
+            result={preflightQuery.data}
+            loading={preflightQuery.isLoading}
+            error={preflightQuery.error as Error | null}
+          />
         </Form>
       </Modal>
 

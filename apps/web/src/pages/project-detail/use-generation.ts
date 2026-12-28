@@ -48,6 +48,10 @@ export function useCreateGenerationTask(projectId: string) {
       type: GenerationTaskType;
       planId?: string;
       modelId?: string;
+      environmentId?: string;
+      caseIds?: string[];
+      fixtureIds?: string[];
+      requirement?: Record<string, unknown>;
       prompt?: string;
       locale?: 'zh-CN' | 'en-US';
       mode?: 'full' | 'fill_gaps';

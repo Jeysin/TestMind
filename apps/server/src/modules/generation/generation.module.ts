@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { SystemModelModule } from '../system-model/system-model.module';
+import { TestDataModule } from '../test-data/test-data.module';
 import {
   AssetsController,
   EndpointCoverageController,
@@ -10,7 +11,7 @@ import {
 import { GenerationService } from './generation.service';
 
 @Module({
-  imports: [SystemModelModule],
+  imports: [SystemModelModule, TestDataModule],
   controllers: [
     GenerationController,
     TestPlansController,

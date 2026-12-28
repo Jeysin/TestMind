@@ -1,3 +1,4 @@
+import type { DataRequirement, VariableBinding } from './data';
 import type { NormalizedEndpoint } from './openapi';
 
 export const CASE_SCENARIOS = [
@@ -32,6 +33,7 @@ export interface ApiCaseVariable {
   name: string;
   source?: string;
   example?: string;
+  binding?: VariableBinding;
 }
 
 export interface GeneratedApiCase {
@@ -45,6 +47,7 @@ export interface GeneratedApiCase {
   request: ApiCaseRequest;
   assertions: ApiAssertion[];
   variables?: ApiCaseVariable[];
+  dataRequirements?: DataRequirement[];
   confidence?: number;
   rationale?: string;
 }
@@ -55,6 +58,7 @@ export interface CaseValidationResult {
   warnings: string[];
   assertionStrength: number;
   signature: string;
+  dataReadinessHints: string[];
 }
 
 export function caseSignature(testCase: Pick<GeneratedApiCase, 'method' | 'path' | 'scenario'>) {
@@ -173,8 +177,40 @@ export function validateApiCase(
   collectPlaceholders(testCase.assertions ?? [], placeholders);
   const definedVariables = new Set((testCase.variables ?? []).map((item) => item.name));
   for (const placeholder of placeholders) {
+    if (placeholder.startsWith('__')) continue;
     if (!definedVariables.has(placeholder)) {
       errors.push(`undefined variable placeholder: {{${placeholder}}}`);
+    }
+  }
+
+  const dataReadinessHints: string[] = [];
+  const dataDependentScenarios = new Set(['positive', 'boundary', 'idempotency']);
+  if (dataDependentScenarios.has(testCase.scenario)) {
+    const literalKeys: string[] = [];
+    for (const [key, value] of Object.entries(testCase.request?.pathParams ?? {})) {
+      if (typeof value === 'string' && value.trim() && !value.includes('{{')) {
+        literalKeys.push(`pathParams.${key}=${value}`);
+      }
+    }
+    for (const [key, value] of Object.entries(testCase.request?.query ?? {})) {
+      if (
+        /(^id$|Id$|_id$|uuid)$/i.test(key) &&
+        typeof value === 'string' &&
+        value.trim() &&
+        !value.includes('{{')
+      ) {
+        literalKeys.push(`query.${key}=${value}`);
+      }
+    }
+    if (literalKeys.length > 0) {
+      dataReadinessHints.push(
+        `正向类用例疑似使用写死数据（${literalKeys.join('、')}），建议改为变量并声明数据需求`,
+      );
+    }
+  }
+  for (const requirement of testCase.dataRequirements ?? []) {
+    if (!definedVariables.has(requirement.variable)) {
+      dataReadinessHints.push(`数据需求引用了未声明的变量 ${requirement.variable}`);
     }
   }
 
@@ -198,6 +234,7 @@ export function validateApiCase(
     warnings,
     assertionStrength: strength,
     signature: caseSignature({ method, path: testCase.path, scenario: testCase.scenario }),
+    dataReadinessHints,
   };
 }
 

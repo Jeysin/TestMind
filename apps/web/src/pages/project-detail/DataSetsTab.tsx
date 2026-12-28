@@ -5,6 +5,12 @@ import { AiGenerationProgress } from '@/components/AiGenerationProgress';
 import { useI18n } from '@/i18n';
 import { dataSetsApi, type TestDataSet } from '@/services/api';
 import { AiGenerateButton } from './AiGenerateButton';
+import { DataCleanupPanel } from './data/DataCleanupPanel';
+import { DataDashboardPanel } from './data/DataDashboardPanel';
+import { DataFixturesPanel } from './data/DataFixturesPanel';
+import { DataResourcesPanel } from './data/DataResourcesPanel';
+import { DataSeedScriptsPanel } from './data/DataSeedScriptsPanel';
+import { DataSourcesPanel } from './data/DataSourcesPanel';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
 interface DataSetFormValues {
@@ -13,7 +19,7 @@ interface DataSetFormValues {
   rowsText: string;
 }
 
-export function DataSetsTab({ projectId, role }: { projectId: string; role: string }) {
+function DatasetsPanel({ projectId, role }: { projectId: string; role: string }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const canEdit = role === 'owner' || role === 'admin' || role === 'member';
@@ -261,4 +267,51 @@ export function DataSetsTab({ projectId, role }: { projectId: string; role: stri
       </Drawer>
     </div>
   );
+}
+
+export function DataSetsTab({ projectId, role }: { projectId: string; role: string }) {
+  const { t } = useI18n();
+  const canAdmin = role === 'owner' || role === 'admin';
+  const items = [
+    {
+      key: 'datasets',
+      label: t('数据集'),
+      children: <DatasetsPanel projectId={projectId} role={role} />,
+    },
+    {
+      key: 'resources',
+      label: t('数据资源'),
+      children: <DataResourcesPanel projectId={projectId} role={role} />,
+    },
+    {
+      key: 'fixtures',
+      label: t('前置造数'),
+      children: <DataFixturesPanel projectId={projectId} role={role} />,
+    },
+    ...(canAdmin
+      ? [
+          {
+            key: 'sources',
+            label: t('数据源'),
+            children: <DataSourcesPanel projectId={projectId} role={role} />,
+          },
+          {
+            key: 'seed-scripts',
+            label: t('数据准备脚本'),
+            children: <DataSeedScriptsPanel projectId={projectId} role={role} />,
+          },
+        ]
+      : []),
+    {
+      key: 'cleanup',
+      label: t('清理任务'),
+      children: <DataCleanupPanel projectId={projectId} role={role} />,
+    },
+    {
+      key: 'dashboard',
+      label: t('数据看板'),
+      children: <DataDashboardPanel projectId={projectId} />,
+    },
+  ];
+  return <Tabs items={items} destroyOnHidden />;
 }

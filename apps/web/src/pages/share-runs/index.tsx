@@ -31,6 +31,17 @@ function ShareResultDetail({ result }: { result: RunResult }) {
   const { t } = useI18n();
   return (
     <div>
+      {result.blockedReason && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={t('执行阻塞（{code}）：{message}', {
+            code: enumLabel('blockedReason', result.blockedReason.code, t),
+            message: result.blockedReason.message,
+          })}
+        />
+      )}
       {result.error && <Alert type="error" message={result.error} style={{ marginBottom: 12 }} />}
       <Table<AssertionResultView>
         rowKey={(record, index) => `${record.type}-${index ?? 0}`}
@@ -168,10 +179,11 @@ export default function ShareRunPage() {
           <Descriptions.Item label={t('通过率')}>
             {Math.round((report.summary.passRate ?? 0) * 100)}%
           </Descriptions.Item>
-          <Descriptions.Item label={t('通过 / 失败 / 错误')}>
+          <Descriptions.Item label={t('通过 / 失败 / 错误 / 阻塞')}>
             <Tag color="green">{report.summary.passed}</Tag>
             <Tag color="red">{report.summary.failed}</Tag>
             <Tag color="orange">{report.summary.errors}</Tag>
+            <Tag color="gold">{report.summary.blocked ?? 0}</Tag>
           </Descriptions.Item>
           <Descriptions.Item label={t('总耗时')}>{report.summary.durationMs}ms</Descriptions.Item>
           <Descriptions.Item label={t('用例 / 迭代')}>
@@ -238,6 +250,24 @@ export default function ShareRunPage() {
             }
           />
         </Card>
+      )}
+
+      {(report.summary.blockedReasons ?? []).length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={t('阻塞原因汇总')}
+          description={
+            <Space wrap>
+              {(report.summary.blockedReasons ?? []).map((item) => (
+                <Tag key={item.code} color="gold">
+                  {enumLabel('blockedReason', item.code, t)} × {item.count}
+                </Tag>
+              ))}
+            </Space>
+          }
+        />
       )}
 
       {report.summary.failureReasons.length > 0 && (
@@ -338,6 +368,15 @@ export default function ShareRunPage() {
               title: t('失败原因'),
               width: 280,
               render: (_, record) => {
+                if (record.status === 'blocked') {
+                  return (
+                    <span style={{ color: '#d46b08', fontSize: 12 }}>
+                      {record.blockedReason
+                        ? `${enumLabel('blockedReason', record.blockedReason.code, t)}：${record.blockedReason.message}`
+                        : (record.error ?? t('测试数据未就绪'))}
+                    </span>
+                  );
+                }
                 if (record.error)
                   return <span style={{ color: 'var(--tm-danger)' }}>{record.error}</span>;
                 if (record.failedAssertions.length === 0) return '-';

@@ -1,9 +1,16 @@
 import { Injectable } from '@nestjs/common';
+import { normalizeDataPolicy } from '@testmind/core';
 import { uuidv7 } from '@testmind/shared';
 import { and, eq } from 'drizzle-orm';
 import { conflict, notFound } from '../../common/errors';
 import { DbService } from '../../db/db.service';
 import { environments } from '../../db/schema';
+
+export interface DataPolicyInput {
+  provisioningMode?: 'allow' | 'read_only';
+  allowSeedScripts?: boolean;
+  cleanupDelaySeconds?: number;
+}
 
 @Injectable()
 export class EnvironmentsService {
@@ -15,7 +22,12 @@ export class EnvironmentsService {
 
   async create(
     projectId: string,
-    input: { name: string; baseUrl?: string; variables?: Record<string, string> },
+    input: {
+      name: string;
+      baseUrl?: string;
+      variables?: Record<string, string>;
+      dataPolicy?: DataPolicyInput;
+    },
   ) {
     const [existing] = await this.db.db
       .select({ id: environments.id })
@@ -25,6 +37,7 @@ export class EnvironmentsService {
     if (existing) {
       throw conflict('Environment name already exists in this project');
     }
+    const policy = normalizeDataPolicy(input.dataPolicy);
     const [created] = await this.db.db
       .insert(environments)
       .values({
@@ -33,6 +46,18 @@ export class EnvironmentsService {
         name: input.name,
         baseUrl: input.baseUrl ?? '',
         variables: input.variables ?? {},
+        dataPolicy: {
+          provisioningMode: policy.provisioningMode,
+          allowSeedScripts: policy.allowSeedScripts,
+          ...(typeof input.dataPolicy?.cleanupDelaySeconds === 'number'
+            ? {
+                cleanupDelaySeconds: Math.max(
+                  0,
+                  Math.min(86400, Math.round(input.dataPolicy.cleanupDelaySeconds)),
+                ),
+              }
+            : {}),
+        },
       })
       .returning();
     return created;
@@ -41,7 +66,12 @@ export class EnvironmentsService {
   async update(
     projectId: string,
     environmentId: string,
-    input: { name?: string; baseUrl?: string; variables?: Record<string, string> },
+    input: {
+      name?: string;
+      baseUrl?: string;
+      variables?: Record<string, string>;
+      dataPolicy?: DataPolicyInput;
+    },
   ) {
     const [existing] = await this.db.db
       .select()
@@ -61,12 +91,35 @@ export class EnvironmentsService {
         throw conflict('Environment name already exists in this project');
       }
     }
+    const currentPolicy = normalizeDataPolicy(existing.dataPolicy);
+    const nextPolicy = input.dataPolicy
+      ? {
+          provisioningMode:
+            input.dataPolicy.provisioningMode === 'read_only' ? 'read_only' : 'allow',
+          allowSeedScripts: input.dataPolicy.allowSeedScripts ?? currentPolicy.allowSeedScripts,
+          ...(input.dataPolicy.cleanupDelaySeconds !== undefined
+            ? {
+                cleanupDelaySeconds: Math.max(
+                  0,
+                  Math.min(86400, Math.round(input.dataPolicy.cleanupDelaySeconds)),
+                ),
+              }
+            : typeof (existing.dataPolicy as Record<string, unknown> | null)
+                  ?.cleanupDelaySeconds === 'number'
+              ? {
+                  cleanupDelaySeconds: (existing.dataPolicy as Record<string, unknown>)
+                    .cleanupDelaySeconds,
+                }
+              : {}),
+        }
+      : existing.dataPolicy;
     const [updated] = await this.db.db
       .update(environments)
       .set({
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl } : {}),
         ...(input.variables !== undefined ? { variables: input.variables } : {}),
+        ...(input.dataPolicy !== undefined ? { dataPolicy: nextPolicy } : {}),
         updatedAt: new Date(),
       })
       .where(eq(environments.id, environmentId))

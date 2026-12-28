@@ -43,6 +43,26 @@ export const enGeneration: Record<string, string> = {
   正在保存测试套件: 'Saving test suites',
   正在生成测试数据: 'Generating test data',
   正在保存测试数据: 'Saving test data',
+  生成前置造数夹具: 'Generate provisioning fixtures',
+  分析数据绑定建议: 'Analyze data binding suggestions',
+  补齐用例数据需求: 'Backfill case data requirements',
+  读取数据需求: 'Load data requirements',
+  校验与保存夹具: 'Validate and save fixtures',
+  匹配数据来源: 'Match data sources',
+  生成绑定建议: 'Generate binding suggestions',
+  分析数据依赖: 'Analyze data dependencies',
+  生成数据需求: 'Generate data requirements',
+  正在读取数据需求: 'Loading data requirements',
+  正在生成前置造数夹具: 'Generating provisioning fixtures',
+  正在校验前置造数夹具: 'Validating provisioning fixtures',
+  正在匹配数据来源: 'Matching data sources',
+  正在分析用例数据依赖: 'Analyzing case data dependencies',
+  '生成并保存 {count} 个夹具，另有 {unresolved} 项未自动解决':
+    'Generated and saved {count} fixtures; {unresolved} items remain unresolved',
+  '生成并保存 {count} 个夹具': 'Generated and saved {count} fixtures',
+  '发现 {count} 条数据绑定建议': 'Found {count} data binding suggestions',
+  '分析 {analyzed} 条用例，{count} 条需要补全数据需求':
+    'Analyzed {analyzed} cases; {count} need data requirement backfill',
   '正在执行...': 'Running...',
 
   // Progress panel copy

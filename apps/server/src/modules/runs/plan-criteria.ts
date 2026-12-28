@@ -16,6 +16,12 @@ export interface PlanScopeLike {
   excluded?: string[] | null;
 }
 
+export interface BlockedCaseSummary {
+  caseId: string;
+  name: string;
+  reason: string;
+}
+
 export interface PlanEvaluation {
   passed: boolean;
   reasons: string[];
@@ -28,6 +34,8 @@ export interface PlanEvaluation {
     total: number;
     uncovered: string[];
     highRiskFailures: number;
+    blocked: number;
+    blockedCases: BlockedCaseSummary[];
   };
 }
 
@@ -38,6 +46,8 @@ export interface PlanEvaluationInput {
   coverage: { covered: number; total: number; ratio: number; uncovered?: string[] };
   highRiskFailures: number;
   cancelled?: boolean;
+  blocked?: number;
+  blockedCases?: BlockedCaseSummary[];
 }
 
 export function parseEndpointRefs(refs: string[] | null | undefined): EndpointRef[] {
@@ -62,12 +72,17 @@ function formatPercent(value: number): string {
 export function evaluatePlanCriteria(input: PlanEvaluationInput): PlanEvaluation {
   const { criteria } = input;
   const reasons: string[] = [];
+  const blocked = input.blocked ?? 0;
+  const blockedCases = input.blockedCases ?? [];
   if (input.cancelled) {
     reasons.push('运行已取消，未完成计划验收');
   }
   if (input.completed <= 0) {
     reasons.push('未执行任何用例，无法判定计划达标');
   } else {
+    if (blocked > 0) {
+      reasons.push(`存在 ${blocked} 条阻塞用例未完成验证（非产品失败），计划暂不能判定达标`);
+    }
     if (input.passRate + 1e-9 < criteria.minPassRate) {
       reasons.push(
         `最低通过率未达标：实际 ${formatPercent(input.passRate)}，要求 ≥ ${formatPercent(criteria.minPassRate)}`,
@@ -98,6 +113,8 @@ export function evaluatePlanCriteria(input: PlanEvaluationInput): PlanEvaluation
       total: input.coverage.total,
       uncovered: input.coverage.uncovered ?? [],
       highRiskFailures: input.highRiskFailures,
+      blocked,
+      blockedCases,
     },
   };
 }

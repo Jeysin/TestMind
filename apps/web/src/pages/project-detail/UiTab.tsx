@@ -29,6 +29,8 @@ import { GenerationLanguageSelect } from '@/components/GenerationLanguageSelect'
 import { formatDateTime, useI18n } from '@/i18n';
 import { enumLabel } from '@/i18n/enums';
 import {
+  dataFixturesApi,
+  dataSetsApi,
   environmentsApi,
   type RunReport,
   type RunResult,
@@ -44,6 +46,7 @@ import {
   type UiStepResultView,
   uiApi,
 } from '@/services/api';
+import { PreflightResultView, usePreflightQuery } from './RunPreflight';
 import { CaseEditorModal, PLATFORM_OPTIONS, type UiPlatformView } from './UiCaseEditorModal';
 
 const CASE_STATUS_META: Record<string, { label: string; color: string }> = {
@@ -64,6 +67,7 @@ const RUN_STATUS_META: Record<string, { label: string; color: string }> = {
   succeeded: { label: '成功', color: 'green' },
   failed: { label: '失败', color: 'red' },
   cancelled: { label: '已取消', color: 'default' },
+  blocked: { label: '阻塞', color: 'gold' },
 };
 
 const PROPOSAL_STATUS_META: Record<string, { label: string; color: string }> = {
@@ -930,6 +934,13 @@ function GenerateCasesModal({
   );
 }
 
+interface RunCaseFormValues {
+  environmentId?: string;
+  dataSetId?: string;
+  fixtureIds?: string[];
+  onlyReady?: boolean;
+}
+
 function RunCaseModal({
   projectId,
   open,
@@ -948,18 +959,62 @@ function RunCaseModal({
   onCreated: (runId: string) => void;
 }) {
   const { t } = useI18n();
-  const [form] = Form.useForm();
+  const [form] = Form.useForm<RunCaseFormValues>();
   const queryClient = useQueryClient();
+  const environmentId = Form.useWatch('environmentId', form);
+  const dataSetId = Form.useWatch('dataSetId', form);
+  const fixtureIds = Form.useWatch('fixtureIds', form);
+  const onlyReady = Form.useWatch('onlyReady', form);
+
+  const dataSetsQuery = useQuery({
+    queryKey: ['project', projectId, 'data-sets'],
+    queryFn: () => dataSetsApi.list(projectId),
+    enabled: open,
+  });
+  const fixturesQuery = useQuery({
+    queryKey: ['project', projectId, 'data-fixtures', 'approved'],
+    queryFn: () => dataFixturesApi.list(projectId, { status: 'approved' }),
+    enabled: open,
+  });
+  const preflightQuery = usePreflightQuery(
+    projectId,
+    {
+      caseIds,
+      ...(environmentId ? { environmentId } : {}),
+      ...(dataSetId ? { dataSetId } : {}),
+      ...(fixtureIds ? { fixtureIds } : {}),
+    },
+    open && Boolean(environmentId) && caseIds.length > 0,
+  );
+
   useEffect(() => {
     if (!open) return;
-    form.setFieldsValue({ environmentId: environments[0]?.id });
+    form.setFieldsValue({
+      environmentId: environments[0]?.id,
+      dataSetId: undefined,
+      fixtureIds: [],
+      onlyReady: false,
+    });
   }, [open, environments, form]);
+
   const mutation = useMutation({
-    mutationFn: (values: { environmentId?: string }) =>
-      runsApi.create(projectId, {
-        caseIds,
+    mutationFn: (values: RunCaseFormValues) => {
+      const statusByCase = new Map(
+        (preflightQuery.data?.cases ?? []).map((item) => [item.caseId, item.readiness]),
+      );
+      const effectiveCaseIds = values.onlyReady
+        ? caseIds.filter((id) => statusByCase.get(id) === 'ready')
+        : caseIds;
+      if (effectiveCaseIds.length === 0) {
+        throw new Error(t('没有就绪用例可执行，请取消「仅执行就绪用例」或先修复数据绑定'));
+      }
+      return runsApi.create(projectId, {
+        caseIds: effectiveCaseIds,
         ...(values.environmentId ? { environmentId: values.environmentId } : {}),
-      }),
+        ...(values.dataSetId ? { dataSetId: values.dataSetId } : {}),
+        ...(values.fixtureIds ? { fixtureIds: values.fixtureIds } : {}),
+      });
+    },
     onSuccess: (run) => {
       message.success(t('已创建 UI 运行'));
       queryClient.invalidateQueries({ queryKey: ['ui-runs', projectId] });
@@ -969,6 +1024,9 @@ function RunCaseModal({
     },
     onError: (error: Error) => message.error(error.message),
   });
+  const dataSets = dataSetsQuery.data?.items ?? [];
+  const approvedFixtures = fixturesQuery.data?.items ?? [];
+  const readyCount = preflightQuery.data?.summary.ready ?? 0;
   return (
     <Modal
       title={title}
@@ -978,7 +1036,11 @@ function RunCaseModal({
       okText={t('开始运行')}
       cancelText={t('取消')}
       confirmLoading={mutation.isPending}
+      okButtonProps={{
+        disabled: onlyReady === true && Boolean(preflightQuery.data) && readyCount === 0,
+      }}
       onOk={() => form.submit()}
+      width={720}
     >
       <Form form={form} layout="vertical" onFinish={(values) => mutation.mutate(values)}>
         <Form.Item
@@ -997,6 +1059,42 @@ function RunCaseModal({
             }))}
           />
         </Form.Item>
+        <Form.Item name="dataSetId" label={t('数据集（可选）')}>
+          <Select
+            allowClear
+            placeholder={t('选择数据集后每条用例按数据行迭代执行')}
+            loading={dataSetsQuery.isLoading}
+            options={dataSets.map((item) => ({
+              value: item.id,
+              label: t('{name}（{count} 行）', { name: item.name, count: item.rows.length }),
+            }))}
+          />
+        </Form.Item>
+        <Form.Item name="fixtureIds" label={t('前置造数夹具（可选，仅已批准夹具）')}>
+          <Select
+            mode="multiple"
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            placeholder={t('选择本次运行执行的夹具')}
+            loading={fixturesQuery.isLoading}
+            options={approvedFixtures.map((fixture) => ({
+              value: fixture.id,
+              label:
+                (fixture.provides ?? []).length > 0
+                  ? `${fixture.name}（${t('提供')}：${fixture.provides.join(', ')}）`
+                  : fixture.name,
+            }))}
+          />
+        </Form.Item>
+        <Form.Item name="onlyReady" valuePropName="checked" style={{ marginBottom: 8 }}>
+          <Checkbox>{t('仅执行就绪用例')}</Checkbox>
+        </Form.Item>
+        <PreflightResultView
+          result={preflightQuery.data}
+          loading={preflightQuery.isLoading}
+          error={preflightQuery.error as Error | null}
+        />
       </Form>
     </Modal>
   );

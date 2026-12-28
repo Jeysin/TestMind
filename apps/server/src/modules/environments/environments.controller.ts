@@ -8,16 +8,26 @@ import { EnvironmentsService } from './environments.service';
 
 const variablesSchema = z.record(z.string(), z.string());
 
+const dataPolicySchema = z
+  .object({
+    provisioningMode: z.enum(['allow', 'read_only']).optional(),
+    allowSeedScripts: z.boolean().optional(),
+    cleanupDelaySeconds: z.number().int().min(0).max(86400).optional(),
+  })
+  .optional();
+
 const createSchema = z.object({
   name: z.string().min(1).max(80),
   baseUrl: z.string().max(500).optional(),
   variables: variablesSchema.optional(),
+  dataPolicy: dataPolicySchema,
 });
 
 const updateSchema = z.object({
   name: z.string().min(1).max(80).optional(),
   baseUrl: z.string().max(500).optional(),
   variables: variablesSchema.optional(),
+  dataPolicy: dataPolicySchema,
 });
 
 @ApiTags('environments')

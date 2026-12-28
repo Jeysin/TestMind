@@ -1,5 +1,6 @@
 import { enAuth } from './en/auth';
 import { enCommon } from './en/common';
+import { enData } from './en/data';
 import { enEnums } from './en/enums';
 import { enErrors } from './en/errors';
 import { enGeneration } from './en/generation';
@@ -30,4 +31,5 @@ export const enUS: Record<string, string> = {
   ...enTasks,
   ...enEnums,
   ...enGeneration,
+  ...enData,
 };

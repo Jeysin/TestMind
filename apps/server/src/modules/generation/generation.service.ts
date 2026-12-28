@@ -3,6 +3,8 @@ import {
   type ApiCaseTargetCell,
   buildApiCasesMessages,
   buildBusinessFlowsMessages,
+  buildCaseDataRequirementsBackfillMessages,
+  buildDataFixturesMessages,
   buildEndpointSchemasMessages,
   buildSystemContext,
   buildTestDataSetsMessages,
@@ -10,6 +12,7 @@ import {
   buildTestPlanRevisionMessages,
   buildTestSuitesMessages,
   generateFixtureApiCases,
+  generateFixtureDataFixtures,
   generateFixtureTestPlan,
   type OutputLocale,
   PROMPT_VERSIONS,
@@ -22,9 +25,14 @@ import {
   assertionStrength,
   caseSignature,
   computeCoverage,
+  type DataRequirement,
   dedupeGeneratedCases,
   type GeneratedApiCase,
+  isValidVariableName,
   type NormalizedEndpoint,
+  normalizeCaseVariables,
+  normalizeDataRequirements,
+  normalizeFixtureConfig,
   repairGeneratedCase,
   validateApiCase,
 } from '@testmind/core';
@@ -34,12 +42,27 @@ import {
   type SupportedLocale,
   uuidv7,
 } from '@testmind/shared';
-import { and, count, desc, eq, getTableColumns, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  getTableColumns,
+  ilike,
+  inArray,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { stringify as stringifyYaml } from 'yaml';
 import { AppError, conflict, notFound, validationError } from '../../common/errors';
 import { loadConfig } from '../../config';
 import { DbService } from '../../db/db.service';
 import {
+  dataFixtures,
+  dataResources,
+  environments,
   generationTasks,
   projects,
   testCases,
@@ -60,6 +83,8 @@ import {
   SystemModelService,
   toSystemModelLike,
 } from '../system-model/system-model.service';
+import { DataFixturesService } from '../test-data/data-fixtures.service';
+import { DataReadinessService } from '../test-data/data-readiness.service';
 import {
   buildPlanCoverage,
   buildTargetCells,
@@ -90,7 +115,10 @@ export type GenerationTaskType =
   | 'test_suites'
   | 'test_data_sets'
   | 'business_flows'
-  | 'endpoint_schemas';
+  | 'endpoint_schemas'
+  | 'data_fixtures'
+  | 'data_binding_suggestions'
+  | 'case_data_requirements_backfill';
 
 const SUPPORTED_TASK_TYPES: GenerationTaskType[] = [
   'test_plan',
@@ -99,6 +127,9 @@ const SUPPORTED_TASK_TYPES: GenerationTaskType[] = [
   'test_data_sets',
   'business_flows',
   'endpoint_schemas',
+  'data_fixtures',
+  'data_binding_suggestions',
+  'case_data_requirements_backfill',
 ];
 
 function normalizePrompt(value: unknown): string {
@@ -113,6 +144,8 @@ export interface CaseUpdateInput {
   request?: Record<string, unknown>;
   assertions?: Array<Record<string, unknown>>;
   variables?: unknown[];
+  dataRequirements?: unknown[];
+  fixtureIds?: string[];
   scenario?: string;
   confidence?: number;
   tags?: string[];
@@ -214,6 +247,19 @@ function normalizeRawCase(raw: unknown, index: number): GeneratedApiCase {
   const request = (
     record.request && typeof record.request === 'object' ? record.request : {}
   ) as Record<string, unknown>;
+  const dataRequirements = normalizeDataRequirements(record.dataRequirements);
+  const rawVariables = Array.isArray(record.variables)
+    ? normalizeCaseVariables(record.variables)
+    : [];
+  const requiredVariables = new Set(
+    dataRequirements.filter((item) => item.required !== false).map((item) => item.variable),
+  );
+  const variables = rawVariables.map((variable) => ({
+    ...variable,
+    // Data-dependent variables must not carry a fake example value, otherwise preflight
+    // would treat them as resolved literals and hide missing real data.
+    ...(requiredVariables.has(variable.name) ? { example: '' } : {}),
+  }));
   return {
     ...(typeof record.cellKey === 'string' && record.cellKey.trim()
       ? { cellKey: record.cellKey.trim() }
@@ -231,9 +277,8 @@ function normalizeRawCase(raw: unknown, index: number): GeneratedApiCase {
       auth: request.auth === undefined ? true : Boolean(request.auth),
     },
     assertions: Array.isArray(record.assertions) ? (record.assertions as ApiAssertion[]) : [],
-    variables: Array.isArray(record.variables)
-      ? (record.variables as GeneratedApiCase['variables'])
-      : [],
+    variables,
+    dataRequirements,
     confidence: typeof record.confidence === 'number' ? record.confidence : 0.75,
     rationale: typeof record.rationale === 'string' ? record.rationale : undefined,
   };
@@ -403,6 +448,8 @@ export class GenerationService {
     private readonly db: DbService,
     private readonly systemModel: SystemModelService,
     private readonly ai: AiService,
+    private readonly dataFixtures: DataFixturesService,
+    private readonly dataReadiness: DataReadinessService,
   ) {}
 
   // ---------- Generation tasks ----------
@@ -414,6 +461,10 @@ export class GenerationService {
       type: GenerationTaskType;
       planId?: string;
       modelId?: string;
+      environmentId?: string;
+      caseIds?: string[];
+      fixtureIds?: string[];
+      requirement?: Record<string, unknown>;
       prompt?: string;
       locale?: SupportedLocale;
       mode?: 'full' | 'fill_gaps';
@@ -441,6 +492,12 @@ export class GenerationService {
         input: {
           ...(input.planId ? { planId: input.planId } : {}),
           ...(input.modelId ? { modelId: input.modelId } : {}),
+          ...(input.environmentId ? { environmentId: input.environmentId } : {}),
+          ...(input.caseIds && input.caseIds.length > 0 ? { caseIds: input.caseIds } : {}),
+          ...(input.fixtureIds && input.fixtureIds.length > 0
+            ? { fixtureIds: input.fixtureIds }
+            : {}),
+          ...(input.requirement ? { requirement: input.requirement } : {}),
           ...(prompt ? { prompt } : {}),
           ...(locale ? { locale } : {}),
           ...(input.mode ? { mode: input.mode } : {}),
@@ -601,7 +658,8 @@ export class GenerationService {
         task.type === 'test_plan' ||
         task.type === 'api_cases' ||
         task.type === 'business_flows' ||
-        task.type === 'endpoint_schemas';
+        task.type === 'endpoint_schemas' ||
+        task.type === 'data_fixtures';
       if (requiresModel && !modelDetail) {
         throw new Error(
           'No system model found. Scan a Git repository, import an OpenAPI document or add endpoints manually first.',
@@ -621,6 +679,12 @@ export class GenerationService {
         await this.runBusinessFlowsTask(task, modelDetail);
       } else if (task.type === 'endpoint_schemas' && modelDetail) {
         await this.runEndpointSchemasTask(task, modelDetail);
+      } else if (task.type === 'data_fixtures' && modelDetail) {
+        await this.runDataFixturesTask(task, modelDetail);
+      } else if (task.type === 'data_binding_suggestions') {
+        await this.runDataBindingSuggestionsTask(task);
+      } else if (task.type === 'case_data_requirements_backfill') {
+        await this.runCaseDataRequirementsBackfillTask(task);
       } else {
         throw new Error(`Unsupported task type: ${task.type}`);
       }
@@ -634,6 +698,548 @@ export class GenerationService {
         finishedAt: new Date(),
       });
     }
+  }
+
+  private async buildCaseDataContext(projectId: string, environmentId?: string) {
+    const conditions = [eq(environments.projectId, projectId)];
+    if (environmentId) conditions.push(eq(environments.id, environmentId));
+    const [environment] = await this.db.db
+      .select()
+      .from(environments)
+      .where(and(...conditions))
+      .orderBy(asc(environments.createdAt))
+      .limit(1);
+    if (!environment) return undefined;
+    const [resources, fixtures] = await Promise.all([
+      this.db.db
+        .select({
+          name: dataResources.name,
+          description: dataResources.description,
+          type: dataResources.type,
+          sensitive: dataResources.sensitive,
+        })
+        .from(dataResources)
+        .where(
+          and(
+            eq(dataResources.projectId, projectId),
+            eq(dataResources.environmentId, environment.id),
+            eq(dataResources.enabled, true),
+          ),
+        )
+        .orderBy(asc(dataResources.name))
+        .limit(100),
+      this.db.db
+        .select({ id: dataFixtures.id, name: dataFixtures.name, provides: dataFixtures.provides })
+        .from(dataFixtures)
+        .where(and(eq(dataFixtures.projectId, projectId), eq(dataFixtures.status, 'approved')))
+        .limit(50),
+    ]);
+    return {
+      envVariables: Object.keys(environment.variables ?? {}).slice(0, 100),
+      resources: resources.map((item) => ({
+        name: item.name,
+        ...(item.description ? { description: item.description } : {}),
+        type: item.type,
+        ...(item.sensitive ? { sensitive: true } : {}),
+      })),
+      fixtures: fixtures.map((item) => ({
+        id: item.id,
+        name: item.name,
+        provides: item.provides ?? [],
+      })),
+    };
+  }
+
+  private async runDataFixturesTask(task: TaskRow, modelDetail: SystemModelDetail) {
+    const locale = await this.resolveTaskLocale(task);
+    const prompt = normalizePrompt(task.input.prompt);
+    await this.patchTask(task.id, { stage: 'loading_data_requirements', progress: 15 });
+    const caseIds = Array.isArray(task.input.caseIds)
+      ? task.input.caseIds.filter((item): item is string => typeof item === 'string')
+      : [];
+    const caseRows =
+      caseIds.length > 0
+        ? await this.db.db
+            .select()
+            .from(testCases)
+            .where(and(eq(testCases.projectId, task.projectId), inArray(testCases.id, caseIds)))
+            .limit(50)
+        : await this.db.db
+            .select()
+            .from(testCases)
+            .where(
+              and(
+                eq(testCases.projectId, task.projectId),
+                ne(testCases.status, 'archived'),
+                ne(testCases.status, 'rejected'),
+              ),
+            )
+            .orderBy(desc(testCases.updatedAt))
+            .limit(20);
+    if (caseRows.length === 0) {
+      throw new Error('没有可用于生成前置造数夹具的用例');
+    }
+    const environmentId =
+      typeof task.input.environmentId === 'string' ? task.input.environmentId : undefined;
+    const envConditions = [eq(environments.projectId, task.projectId)];
+    if (environmentId) envConditions.push(eq(environments.id, environmentId));
+    const [environment] = await this.db.db
+      .select()
+      .from(environments)
+      .where(and(...envConditions))
+      .orderBy(asc(environments.createdAt))
+      .limit(1);
+    const resources = environment
+      ? await this.db.db
+          .select({
+            name: dataResources.name,
+            description: dataResources.description,
+            type: dataResources.type,
+            sensitive: dataResources.sensitive,
+          })
+          .from(dataResources)
+          .where(
+            and(
+              eq(dataResources.projectId, task.projectId),
+              eq(dataResources.environmentId, environment.id),
+            ),
+          )
+          .limit(50)
+      : [];
+    const existingFixtures = await this.db.db
+      .select({
+        id: dataFixtures.id,
+        name: dataFixtures.name,
+        status: dataFixtures.status,
+        provides: dataFixtures.provides,
+      })
+      .from(dataFixtures)
+      .where(eq(dataFixtures.projectId, task.projectId))
+      .limit(50);
+
+    const requirements: Array<DataRequirement & { caseId?: string }> = [];
+    if (task.input.requirement && typeof task.input.requirement === 'object') {
+      const normalized = normalizeDataRequirements([task.input.requirement]);
+      for (const requirement of normalized) {
+        requirements.push({
+          ...requirement,
+          ...(caseIds[0] ? { caseId: caseIds[0] } : {}),
+        });
+      }
+    }
+    if (requirements.length === 0) {
+      for (const row of caseRows) {
+        for (const requirement of normalizeDataRequirements(row.dataRequirements)) {
+          requirements.push({ ...requirement, caseId: row.id });
+        }
+      }
+    }
+    if (requirements.length === 0) {
+      for (const row of caseRows.slice(0, 5)) {
+        for (const variable of normalizeCaseVariables(row.variables)) {
+          if (variable.name.startsWith('__') || /idempotency/i.test(variable.name)) continue;
+          requirements.push({
+            variable: variable.name,
+            description: variable.source ?? '',
+            kind: 'entity',
+            required: true,
+            caseId: row.id,
+          });
+        }
+      }
+    }
+    if (requirements.length === 0) {
+      throw new Error('所选用例没有可识别的数据需求，请先在用例中声明数据需求或绑定数据来源');
+    }
+
+    const endpoints = modelDetail.endpoints.slice(0, 80).map((endpoint) => ({
+      method: endpoint.method.toUpperCase(),
+      path: endpoint.path,
+      summary: endpoint.summary ?? null,
+      requestSchema: endpoint.requestSchema,
+      responseSchema: endpoint.responseSchema,
+      successCode: endpoint.successCode,
+      requiresAuth: endpoint.requiresAuth,
+    }));
+    const ai = await this.ai.createGateway(task.projectId, task.id);
+    await this.patchTask(task.id, { stage: 'generating_data_fixtures', progress: 40 });
+    let rawFixtures: unknown[] = [];
+    let unresolved: Array<Record<string, unknown>> = [];
+    let promptVersion = 'fixture-v1';
+    if (ai.isFixture || !ai.gateway) {
+      const primary = requirements[0];
+      const fallback = generateFixtureDataFixtures({
+        schemas: modelDetail.schemas ?? {},
+        endpoints,
+        requirement: primary,
+        ...(primary.caseId ? { caseId: primary.caseId } : {}),
+      });
+      rawFixtures = fallback.fixtures;
+      unresolved = fallback.unresolved;
+    } else {
+      const messages = buildDataFixturesMessages({
+        requirement: requirements[0] as unknown as Record<string, unknown>,
+        cases: caseRows.slice(0, 10).map((row) => ({
+          id: row.id,
+          name: row.name,
+          method: row.method,
+          path: row.path,
+          scenario: row.scenario,
+          request: row.request,
+          variables: normalizeCaseVariables(row.variables),
+          dataRequirements: normalizeDataRequirements(row.dataRequirements),
+        })),
+        endpoints: endpoints.slice(0, 50),
+        resources: resources.map((item) => ({
+          name: item.name,
+          description: item.description,
+          type: item.type,
+          sensitive: item.sensitive,
+        })),
+        existingFixtures: existingFixtures.map((item) => ({
+          id: item.id,
+          name: item.name,
+          status: item.status,
+          provides: item.provides ?? [],
+        })),
+        environment: environment ? { name: environment.name, baseUrl: environment.baseUrl } : null,
+        ...(prompt ? { prompt } : {}),
+        locale,
+      });
+      const response = await ai.gateway.completeJson<Record<string, unknown>>({
+        messages,
+        purpose: 'data_fixtures',
+        temperature: 0.2,
+      });
+      rawFixtures = Array.isArray(response.data?.fixtures) ? response.data.fixtures : [];
+      unresolved = Array.isArray(response.data?.unresolved)
+        ? (response.data.unresolved as Array<Record<string, unknown>>)
+        : [];
+      promptVersion = PROMPT_VERSIONS.dataFixtures;
+    }
+    if (await this.isCancelled(task.id)) return;
+
+    await this.patchTask(task.id, { stage: 'validating_data_fixtures', progress: 70 });
+    const endpointSet = new Set(
+      modelDetail.endpoints.map((endpoint) => `${endpoint.method.toUpperCase()} ${endpoint.path}`),
+    );
+    const savedIds: string[] = [];
+    const savedNames: string[] = [];
+    const rejected: Array<{ name: string; errors: string[] }> = [];
+    let index = 0;
+    for (const raw of rawFixtures.slice(0, 3)) {
+      index += 1;
+      const record = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+      const name =
+        typeof record.name === 'string' && record.name.trim()
+          ? record.name.trim().slice(0, 200)
+          : `AI 前置造数 ${index}`;
+      const { config, issues } = normalizeFixtureConfig({
+        setupSteps: record.setupSteps,
+        teardownSteps: record.teardownSteps,
+        variables: record.variables,
+      });
+      const errors = [...issues];
+      if (config.setupSteps.length === 0) errors.push('缺少 setupSteps');
+      for (const step of [...config.setupSteps, ...config.teardownSteps]) {
+        if (step.kind === 'db_seed') {
+          errors.push('AI 生成夹具不允许包含 DB Seed 步骤');
+          continue;
+        }
+        const key = `${step.method.toUpperCase()} ${step.path}`;
+        if (!endpointSet.has(key)) {
+          errors.push(`接口不存在于系统模型：${key}`);
+        }
+      }
+      if (errors.length > 0) {
+        rejected.push({ name, errors });
+        continue;
+      }
+      const created = await this.dataFixtures.create(
+        task.projectId,
+        { id: task.createdBy ?? null },
+        {
+          name,
+          description: typeof record.description === 'string' ? record.description : '',
+          config,
+          source: 'ai',
+          confidence:
+            typeof record.confidence === 'number'
+              ? Math.max(0, Math.min(1, record.confidence))
+              : 0.6,
+          rationale: typeof record.rationale === 'string' ? record.rationale : '',
+        },
+      );
+      savedIds.push(created.id);
+      savedNames.push(created.name);
+    }
+    if (await this.isCancelled(task.id)) return;
+    if (unresolved.length === 0 && rawFixtures.length === 0) {
+      unresolved.push({
+        variable: requirements[0]?.variable ?? 'data',
+        reason: 'AI 未返回可用的前置造数夹具',
+        suggestions: ['绑定数据资源或数据集', '手工创建数据夹具'],
+      });
+    }
+    await this.finishTask(task.id, {
+      status: 'succeeded',
+      stage: 'completed',
+      progress: 100,
+      provider: ai.provider,
+      model: ai.model,
+      promptVersion,
+      result: {
+        generatedCount: rawFixtures.length,
+        savedCount: savedIds.length,
+        fixtureIds: savedIds,
+        names: savedNames,
+        unresolved,
+        rejected,
+        provider: ai.provider,
+        model: ai.model,
+        promptVersion,
+      },
+      finishedAt: new Date(),
+    });
+  }
+
+  private async runDataBindingSuggestionsTask(task: TaskRow) {
+    await this.patchTask(task.id, { stage: 'matching_data_bindings', progress: 30 });
+    const caseIds = Array.isArray(task.input.caseIds)
+      ? task.input.caseIds.filter((item): item is string => typeof item === 'string')
+      : [];
+    const cases =
+      caseIds.length > 0
+        ? await this.db.db
+            .select({ id: testCases.id })
+            .from(testCases)
+            .where(and(eq(testCases.projectId, task.projectId), inArray(testCases.id, caseIds)))
+        : await this.db.db
+            .select({ id: testCases.id })
+            .from(testCases)
+            .where(and(eq(testCases.projectId, task.projectId), ne(testCases.status, 'archived')))
+            .orderBy(desc(testCases.updatedAt))
+            .limit(100);
+    if (cases.length === 0) {
+      throw new Error('没有可分析的测试用例');
+    }
+    const environmentId =
+      typeof task.input.environmentId === 'string' ? task.input.environmentId : undefined;
+    const preflight = await this.dataReadiness.preflight(task.projectId, {
+      caseIds: cases.map((item) => item.id),
+      ...(environmentId ? { environmentId } : {}),
+      ...(Array.isArray(task.input.fixtureIds)
+        ? { fixtureIds: task.input.fixtureIds as string[] }
+        : {}),
+    });
+    const allowedActions = new Set(['bind_env', 'bind_resource', 'bind_dataset', 'attach_fixture']);
+    const suggestions: Array<Record<string, unknown>> = [];
+    for (const caseView of preflight.cases) {
+      for (const requirement of caseView.requirements) {
+        if (
+          requirement.status === 'resolved_static' ||
+          requirement.status === 'resolvable_runtime'
+        ) {
+          continue;
+        }
+        for (const suggestion of requirement.suggestions) {
+          if (!allowedActions.has(suggestion.action)) continue;
+          suggestions.push({
+            caseId: caseView.caseId,
+            caseName: caseView.name,
+            variable: requirement.variable,
+            description: requirement.description,
+            action: suggestion.action,
+            label: suggestion.label,
+            ...(suggestion.key ? { key: suggestion.key } : {}),
+            ...(suggestion.resourceName ? { resourceName: suggestion.resourceName } : {}),
+            ...(suggestion.fixtureId ? { fixtureId: suggestion.fixtureId } : {}),
+            ...(suggestion.fixtureName ? { fixtureName: suggestion.fixtureName } : {}),
+            ...(suggestion.datasetId ? { datasetId: suggestion.datasetId } : {}),
+            ...(suggestion.datasetName ? { datasetName: suggestion.datasetName } : {}),
+          });
+        }
+      }
+    }
+    if (await this.isCancelled(task.id)) return;
+    await this.finishTask(task.id, {
+      status: 'succeeded',
+      stage: 'completed',
+      progress: 100,
+      provider: 'deterministic',
+      model: 'readiness-matcher',
+      promptVersion: 'deterministic-v1',
+      result: {
+        suggestions,
+        count: suggestions.length,
+        environmentId: preflight.environmentId,
+        provider: 'deterministic',
+        model: 'readiness-matcher',
+      },
+      finishedAt: new Date(),
+    });
+  }
+
+  private async runCaseDataRequirementsBackfillTask(task: TaskRow) {
+    const locale = await this.resolveTaskLocale(task);
+    await this.patchTask(task.id, { stage: 'analyzing_existing_cases', progress: 25 });
+    const caseIds = Array.isArray(task.input.caseIds)
+      ? task.input.caseIds.filter((item): item is string => typeof item === 'string')
+      : [];
+    const rows =
+      caseIds.length > 0
+        ? await this.db.db
+            .select()
+            .from(testCases)
+            .where(and(eq(testCases.projectId, task.projectId), inArray(testCases.id, caseIds)))
+            .limit(100)
+        : await this.db.db
+            .select()
+            .from(testCases)
+            .where(and(eq(testCases.projectId, task.projectId), ne(testCases.status, 'archived')))
+            .orderBy(desc(testCases.updatedAt))
+            .limit(80);
+    if (rows.length === 0) throw new Error('没有可补全数据需求的用例');
+    const ai = await this.ai.createGateway(task.projectId, task.id);
+    const fallbackSuggestion = (row: CaseRow) => {
+      const scenario = row.scenario;
+      if (!['positive', 'boundary', 'idempotency'].includes(scenario)) {
+        return {
+          caseId: row.id,
+          upToDate: true,
+          dataRequirements: [],
+          variables: [],
+          rationale: '',
+        };
+      }
+      const dataRequirements = normalizeDataRequirements(row.dataRequirements);
+      const variables = normalizeCaseVariables(row.variables);
+      const requirementVars = new Set(
+        dataRequirements.filter((item) => item.required !== false).map((item) => item.variable),
+      );
+      let changed = false;
+      const request = (row.request ?? {}) as Record<string, unknown>;
+      const sources: Array<[Record<string, unknown> | undefined, string]> = [
+        [request.pathParams as Record<string, unknown> | undefined, 'path'],
+        [request.query as Record<string, unknown> | undefined, 'query'],
+      ];
+      for (const [source, location] of sources) {
+        for (const [key, value] of Object.entries(source ?? {})) {
+          if (!isValidVariableName(key)) continue;
+          if (typeof value !== 'string' || !value.trim() || value.includes('{{')) continue;
+          if (dataRequirements.some((item) => item.variable === key)) continue;
+          if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+          if (location === 'query' && !/(^id$|Id$|_id$|uuid)$/i.test(key)) continue;
+          dataRequirements.push({
+            variable: key,
+            description: `${key} 对应的有效测试数据（${location} 参数）`,
+            kind: 'entity',
+            required: true,
+          });
+          requirementVars.add(key);
+          changed = true;
+        }
+      }
+      for (const requirement of dataRequirements) {
+        if (requirement.required === false) continue;
+        const existing = variables.find((item) => item.name === requirement.variable);
+        if (!existing) {
+          variables.push({
+            name: requirement.variable,
+            source: 'data_requirement',
+            example: '',
+          });
+          changed = true;
+        } else if (existing.example && existing.example.trim() !== '') {
+          existing.example = '';
+          changed = true;
+        }
+      }
+      if (!changed) {
+        return { caseId: row.id, upToDate: true, dataRequirements, variables, rationale: '' };
+      }
+      return {
+        caseId: row.id,
+        upToDate: false,
+        dataRequirements,
+        variables,
+        rationale:
+          locale === 'en-US'
+            ? 'Detected literal data in data-dependent scenario and suggested variableized data requirements'
+            : '检测到数据依赖场景中的写死数据，建议变量化并声明数据需求',
+      };
+    };
+    let suggestions: Array<Record<string, unknown>> = [];
+    let promptVersion = 'deterministic-v1';
+    let provider = 'deterministic';
+    let model = 'backfill-heuristic';
+    if (!ai.isFixture && ai.gateway) {
+      const messages = buildCaseDataRequirementsBackfillMessages({
+        cases: rows.slice(0, 60).map((row) => ({
+          caseId: row.id,
+          name: row.name,
+          method: row.method,
+          path: row.path,
+          scenario: row.scenario,
+          request: row.request,
+          variables: normalizeCaseVariables(row.variables),
+          dataRequirements: normalizeDataRequirements(row.dataRequirements),
+        })),
+        locale,
+      });
+      try {
+        const response = await ai.gateway.completeJson<{ suggestions?: unknown[] }>({
+          messages,
+          purpose: 'case_data_requirements_backfill',
+          temperature: 0.1,
+        });
+        const caseIdSet = new Set(rows.map((row) => row.id));
+        const parsed = Array.isArray(response.data?.suggestions) ? response.data.suggestions : [];
+        for (const item of parsed) {
+          if (!item || typeof item !== 'object') continue;
+          const record = item as Record<string, unknown>;
+          const caseId = typeof record.caseId === 'string' ? record.caseId : '';
+          if (!caseIdSet.has(caseId)) continue;
+          suggestions.push({
+            caseId,
+            upToDate: record.upToDate === true,
+            dataRequirements: normalizeDataRequirements(record.dataRequirements),
+            variables: normalizeCaseVariables(record.variables),
+            rationale: typeof record.rationale === 'string' ? record.rationale : '',
+          });
+        }
+        promptVersion = PROMPT_VERSIONS.caseDataRequirementsBackfill;
+        provider = ai.provider;
+        model = ai.model;
+      } catch (error) {
+        logger.warn(
+          { err: error, taskId: task.id },
+          'AI backfill failed, using heuristic fallback',
+        );
+        suggestions = [];
+      }
+    }
+    if (suggestions.length === 0) {
+      suggestions = rows.map(fallbackSuggestion);
+    }
+    if (await this.isCancelled(task.id)) return;
+    await this.finishTask(task.id, {
+      status: 'succeeded',
+      stage: 'completed',
+      progress: 100,
+      provider,
+      model,
+      promptVersion,
+      result: {
+        suggestions,
+        count: suggestions.filter((item) => item.upToDate === false).length,
+        analyzedCount: rows.length,
+        provider,
+        model,
+        promptVersion,
+      },
+      finishedAt: new Date(),
+    });
   }
 
   private async runTestPlanTask(task: TaskRow, modelDetail: SystemModelDetail) {
@@ -825,6 +1431,10 @@ export class GenerationService {
       riskLevel: endpoint.riskLevel as 'high' | 'medium' | 'low',
     })) as unknown as NormalizedEndpoint[];
     const schemas = modelDetail.schemas ?? {};
+    const dataContext = await this.buildCaseDataContext(
+      task.projectId,
+      typeof task.input.environmentId === 'string' ? task.input.environmentId : undefined,
+    );
 
     const projectCases = await this.db.db
       .select({
@@ -957,6 +1567,7 @@ export class GenerationService {
             targetCells: chunk as ApiCaseTargetCell[],
             endpointRefs: chunkRefs,
             ...(prompt ? { prompt } : {}),
+            ...(dataContext ? { dataContext } : {}),
             locale,
           });
           const response = await ai.gateway.completeJson<{ cases?: unknown[] }>({
@@ -990,6 +1601,7 @@ export class GenerationService {
             existingSignatures: [],
             endpointRefs: chunkRefs,
             ...(prompt ? { prompt } : {}),
+            ...(dataContext ? { dataContext } : {}),
             locale,
           });
           const response = await ai.gateway.completeJson<{ cases?: unknown[] }>({
@@ -1064,6 +1676,7 @@ export class GenerationService {
             targetCells: chunk as ApiCaseTargetCell[],
             endpointRefs: chunkRefs,
             prompt: retryPrompt ? `${retryPrompt}\n${retryHint}` : retryHint,
+            ...(dataContext ? { dataContext } : {}),
             locale,
           });
           const response = await ai.gateway.completeJson<{ cases?: unknown[] }>({
@@ -1187,6 +1800,7 @@ export class GenerationService {
               request: testCase.request as unknown as Record<string, unknown>,
               assertions: testCase.assertions as unknown[],
               variables: (testCase.variables ?? []) as unknown[],
+              dataRequirements: (testCase.dataRequirements ?? []) as unknown[],
               source: 'ai',
               confidence: Math.max(0, Math.min(1, testCase.confidence ?? 0.75)),
               assertionStrength: validation.assertionStrength,
@@ -1203,6 +1817,9 @@ export class GenerationService {
                 },
                 reviewStatus: needsReview ? 'needs_review' : 'ok',
                 coverage: { cellKey: signature },
+                ...(validation.dataReadinessHints.length > 0
+                  ? { dataReadinessHints: validation.dataReadinessHints }
+                  : {}),
                 provider: ai.provider,
                 model: ai.model,
                 promptVersion,
@@ -2011,6 +2628,7 @@ export class GenerationService {
           scenario: item.scenario,
           request: item.request,
           variables: item.variables,
+          dataRequirements: item.dataRequirements,
         })),
         ...(prompt ? { prompt } : {}),
         locale,
@@ -2171,9 +2789,26 @@ export class GenerationService {
       scope?: { endpoints: string[]; excluded: string[] };
       strategy?: { approach: string; scenarios: string[]; notes?: string[] };
       passCriteria?: { minPassRate: number; minCoverage: number; maxHighRiskFailures: number };
+      fixtureIds?: string[];
+      defaultDataSetId?: string | null;
     },
   ) {
     const modelDetail = await this.systemModel.getLatest(projectId);
+    const fixtureIds = input.fixtureIds
+      ? await this.dataFixtures.validateFixtureRefs(projectId, input.fixtureIds, {
+          allowUnapproved: true,
+        })
+      : [];
+    if (input.defaultDataSetId) {
+      const [dataSet] = await this.db.db
+        .select({ id: testDataSets.id })
+        .from(testDataSets)
+        .where(
+          and(eq(testDataSets.id, input.defaultDataSetId), eq(testDataSets.projectId, projectId)),
+        )
+        .limit(1);
+      if (!dataSet) throw validationError(undefined, '默认测试数据集不存在');
+    }
     const [created] = await this.db.db
       .insert(testPlans)
       .values({
@@ -2190,6 +2825,8 @@ export class GenerationService {
         },
         passCriteria: input.passCriteria ?? defaultPlanPassCriteria(),
         summary: input.summary ?? '',
+        fixtureIds,
+        defaultDataSetId: input.defaultDataSetId ?? null,
         status: 'draft',
         createdBy: userId,
       })
@@ -2264,9 +2901,27 @@ export class GenerationService {
       strategy: { approach: string; scenarios: string[]; notes?: string[] };
       passCriteria: { minPassRate: number; minCoverage: number; maxHighRiskFailures: number };
       summary: string;
+      fixtureIds: string[];
+      defaultDataSetId: string | null;
     }>,
   ) {
     await this.getPlan(projectId, planId);
+    const fixtureIds =
+      input.fixtureIds !== undefined
+        ? await this.dataFixtures.validateFixtureRefs(projectId, input.fixtureIds, {
+            allowUnapproved: true,
+          })
+        : undefined;
+    if (input.defaultDataSetId) {
+      const [dataSet] = await this.db.db
+        .select({ id: testDataSets.id })
+        .from(testDataSets)
+        .where(
+          and(eq(testDataSets.id, input.defaultDataSetId), eq(testDataSets.projectId, projectId)),
+        )
+        .limit(1);
+      if (!dataSet) throw validationError(undefined, '默认测试数据集不存在');
+    }
     const [updated] = await this.db.db
       .update(testPlans)
       .set({
@@ -2276,6 +2931,10 @@ export class GenerationService {
         ...(input.strategy !== undefined ? { strategy: input.strategy } : {}),
         ...(input.passCriteria !== undefined ? { passCriteria: input.passCriteria } : {}),
         ...(input.summary !== undefined ? { summary: input.summary } : {}),
+        ...(fixtureIds !== undefined ? { fixtureIds } : {}),
+        ...(input.defaultDataSetId !== undefined
+          ? { defaultDataSetId: input.defaultDataSetId }
+          : {}),
         updatedAt: new Date(),
       })
       .where(eq(testPlans.id, planId))
@@ -2477,6 +3136,12 @@ export class GenerationService {
     const strength = input.assertions
       ? assertionStrength(input.assertions as unknown as ApiAssertion[])
       : undefined;
+    const fixtureIds =
+      input.fixtureIds !== undefined
+        ? await this.dataFixtures.validateFixtureRefs(projectId, input.fixtureIds, {
+            allowUnapproved: true,
+          })
+        : undefined;
     const next = {
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.description !== undefined ? { description: input.description } : {}),
@@ -2484,7 +3149,13 @@ export class GenerationService {
       ...(input.path !== undefined ? { path: input.path } : {}),
       ...(input.request !== undefined ? { request: input.request } : {}),
       ...(input.assertions !== undefined ? { assertions: input.assertions as unknown[] } : {}),
-      ...(input.variables !== undefined ? { variables: input.variables } : {}),
+      ...(input.variables !== undefined
+        ? { variables: normalizeCaseVariables(input.variables) as unknown[] }
+        : {}),
+      ...(input.dataRequirements !== undefined
+        ? { dataRequirements: normalizeDataRequirements(input.dataRequirements) as unknown[] }
+        : {}),
+      ...(fixtureIds !== undefined ? { fixtureIds } : {}),
       ...(input.scenario !== undefined ? { scenario: input.scenario } : {}),
       ...(input.confidence !== undefined ? { confidence: input.confidence } : {}),
       ...(input.tags !== undefined ? { tags: input.tags } : {}),
@@ -2595,6 +3266,8 @@ export class GenerationService {
       request?: Record<string, unknown>;
       assertions?: Array<Record<string, unknown>>;
       variables?: Array<Record<string, unknown>>;
+      dataRequirements?: unknown[];
+      fixtureIds?: string[];
       tags?: string[];
       scripts?: { pre?: string; post?: string };
       extractions?: Array<Record<string, unknown>>;
@@ -2606,6 +3279,12 @@ export class GenerationService {
       projectId,
       input.planIds ?? (input.planId ? [input.planId] : []),
     );
+    const fixtureIds = input.fixtureIds
+      ? await this.dataFixtures.validateFixtureRefs(projectId, input.fixtureIds, {
+          allowUnapproved: true,
+        })
+      : [];
+    const dataRequirements = normalizeDataRequirements(input.dataRequirements);
     const assertions = input.assertions ?? [{ type: 'status', expected: 200 }];
     const strength = assertionStrength(assertions as unknown as ApiAssertion[]);
     const contentLocale = await this.getProjectContentLocale(projectId);
@@ -2628,7 +3307,9 @@ export class GenerationService {
           scenario: input.scenario?.trim() || 'positive',
           request: input.request ?? { pathParams: {}, query: {}, headers: {}, auth: true },
           assertions,
-          variables: input.variables ?? [],
+          variables: normalizeCaseVariables(input.variables) as unknown[],
+          dataRequirements: dataRequirements as unknown[],
+          fixtureIds,
           source: 'human',
           confidence: 1,
           assertionStrength: strength,
@@ -2680,6 +3361,8 @@ export class GenerationService {
       request: Record<string, unknown>;
       assertions: Array<Record<string, unknown>>;
       variables?: unknown[];
+      dataRequirements?: unknown[];
+      fixtureIds?: string[];
       tags?: string[];
       scripts?: { pre?: string; post?: string };
       extractions?: Array<Record<string, unknown>>;
@@ -2689,6 +3372,12 @@ export class GenerationService {
     },
   ) {
     const strength = assertionStrength(input.assertions as unknown as ApiAssertion[]);
+    const fixtureIds = input.fixtureIds
+      ? await this.dataFixtures.validateFixtureRefs(projectId, input.fixtureIds, {
+          allowUnapproved: true,
+        })
+      : [];
+    const dataRequirements = normalizeDataRequirements(input.dataRequirements);
     const id = uuidv7();
     const contentLocale = await this.getProjectContentLocale(projectId);
     return this.db.db.transaction(async (tx) => {
@@ -2706,7 +3395,9 @@ export class GenerationService {
           scenario: input.scenario,
           request: input.request,
           assertions: input.assertions,
-          variables: input.variables ?? [],
+          variables: normalizeCaseVariables(input.variables) as unknown[],
+          dataRequirements: dataRequirements as unknown[],
+          fixtureIds,
           source: input.source ?? 'ai',
           confidence: Math.max(0, Math.min(1, input.confidence ?? 0.75)),
           assertionStrength: strength,

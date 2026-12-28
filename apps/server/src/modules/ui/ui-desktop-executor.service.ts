@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { PROMPT_VERSIONS } from '@testmind/ai';
+import { collectTemplateVariables } from '@testmind/core';
 import { type DesktopPlatform, executeDesktopCase } from '@testmind/runner-ui-desktop';
 import {
   describeLocator,
@@ -30,6 +31,9 @@ export interface UiDesktopExecutionInput {
   caseRow: CaseRow;
   environment: EnvironmentRow;
   userId?: string | null;
+  extraVariables?: Record<string, string>;
+  explicitVariables?: Record<string, string>;
+  builtins?: Record<string, string>;
 }
 
 @Injectable()
@@ -83,6 +87,9 @@ export class UiDesktopExecutorService {
       ...((environment.variables ?? {}) as Record<string, string>),
       ...secretValues,
       ...caseVariables,
+      ...(input.explicitVariables ?? {}),
+      ...(input.extraVariables ?? {}),
+      ...(input.builtins ?? {}),
     };
     const steps = Array.isArray(caseRow.steps) ? (caseRow.steps as UiStep[]) : [];
     const definition: UiCaseDefinition = {
@@ -116,6 +123,28 @@ export class UiDesktopExecutorService {
         response: { platform, error: '桌面 UI 用例没有步骤' },
         assertions: [],
         error: '桌面 UI 用例没有步骤',
+        healed: false,
+        healRecords: [],
+        artifacts: {},
+      };
+    }
+    const missingVariables = collectTemplateVariables(steps).filter(
+      (name) => variables[name] === undefined && secretValues[name] === undefined,
+    );
+    if (missingVariables.length > 0) {
+      const variable = missingVariables[0];
+      return {
+        status: 'blocked',
+        durationMs: 0,
+        request: requestSnapshot,
+        response: { platform, error: `未解析变量：${variable}` },
+        assertions: [],
+        error: `Unresolved variable: ${variable}`,
+        blockedReason: {
+          code: 'unresolved_variable',
+          variable,
+          message: `桌面 UI 步骤引用的变量未解析：${variable}`,
+        },
         healed: false,
         healRecords: [],
         artifacts: {},

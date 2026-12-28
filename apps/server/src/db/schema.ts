@@ -137,6 +137,10 @@ export const environments = pgTable(
     name: text('name').notNull(),
     baseUrl: text('base_url').notNull().default(''),
     variables: jsonb('variables').$type<Record<string, string>>().notNull().default({}),
+    dataPolicy: jsonb('data_policy')
+      .$type<{ provisioningMode?: string; allowSeedScripts?: boolean }>()
+      .notNull()
+      .default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -280,6 +284,10 @@ export const testPlans = pgTable(
       .notNull(),
     summary: text('summary').notNull().default(''),
     status: text('status').notNull().default('draft'),
+    fixtureIds: jsonb('fixture_ids').$type<string[]>().notNull().default([]),
+    defaultDataSetId: uuid('default_data_set_id').references(() => testDataSets.id, {
+      onDelete: 'set null',
+    }),
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -330,6 +338,9 @@ export const testCases = pgTable(
     passCount: integer('pass_count').notNull().default(0),
     avgDurationMs: real('avg_duration_ms').notNull().default(0),
     stabilityScore: real('stability_score').notNull().default(0),
+    dataRequirements: jsonb('data_requirements').$type<unknown[]>().notNull().default([]),
+    fixtureIds: jsonb('fixture_ids').$type<string[]>().notNull().default([]),
+    blockedCount: integer('blocked_count').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -391,6 +402,10 @@ export const testSuites = pgTable(
     description: text('description').notNull().default(''),
     type: text('type').notNull().default('custom'),
     caseIds: jsonb('case_ids').$type<string[]>().notNull().default([]),
+    fixtureIds: jsonb('fixture_ids').$type<string[]>().notNull().default([]),
+    defaultDataSetId: uuid('default_data_set_id').references(() => testDataSets.id, {
+      onDelete: 'set null',
+    }),
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -428,6 +443,8 @@ export const testRuns = pgTable(
       onDelete: 'set null',
     }),
     dataSetId: uuid('data_set_id').references(() => testDataSets.id, { onDelete: 'set null' }),
+    fixtureIds: jsonb('fixture_ids').$type<string[]>().notNull().default([]),
+    dataPlan: jsonb('data_plan').$type<Record<string, unknown>>().notNull().default({}),
     caseIds: jsonb('case_ids').$type<string[]>().notNull().default([]),
     name: text('name').notNull(),
     type: text('type').notNull().default('suite'),
@@ -474,6 +491,8 @@ export const testResults = pgTable(
       .default({}),
     assertionResults: jsonb('assertion_results').$type<unknown[]>().notNull().default([]),
     error: text('error'),
+    blockedReason: jsonb('blocked_reason').$type<Record<string, unknown> | null>(),
+    dataTrace: jsonb('data_trace').$type<Record<string, unknown>>().notNull().default({}),
     artifacts: jsonb('artifacts').$type<Record<string, unknown>>().notNull().default({}),
     healed: boolean('healed').notNull().default(false),
     healRecords: jsonb('heal_records').$type<unknown[]>().notNull().default([]),
@@ -913,4 +932,256 @@ export const aiCallLogs = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index('ai_call_logs_project_id_idx').on(table.projectId)],
+);
+
+export const dataSources = pgTable(
+  'data_sources',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    type: text('type').notNull().default('postgres'),
+    configEncrypted: text('config_encrypted').notNull(),
+    status: text('status').notNull().default('unknown'),
+    lastTestedAt: timestamp('last_tested_at', { withTimezone: true }),
+    lastError: text('last_error').notNull().default(''),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('data_sources_project_name_idx').on(table.projectId, table.name),
+    index('data_sources_project_id_idx').on(table.projectId),
+  ],
+);
+
+export const dataResourceTemplates = pgTable(
+  'data_resource_templates',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    description: text('description').notNull().default(''),
+    type: text('type').notNull().default('static'),
+    validation: jsonb('validation').$type<Record<string, unknown>>().notNull().default({}),
+    sensitive: boolean('sensitive').notNull().default(false),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('data_resource_templates_project_key_idx').on(table.projectId, table.key),
+    index('data_resource_templates_project_id_idx').on(table.projectId),
+  ],
+);
+
+export const dataResources = pgTable(
+  'data_resources',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    environmentId: uuid('environment_id')
+      .notNull()
+      .references(() => environments.id, { onDelete: 'cascade' }),
+    sourceId: uuid('source_id').references(() => dataSources.id, { onDelete: 'set null' }),
+    templateId: uuid('template_id').references(() => dataResourceTemplates.id, {
+      onDelete: 'set null',
+    }),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    type: text('type').notNull(),
+    config: jsonb('config').$type<Record<string, unknown>>().notNull().default({}),
+    valueEncrypted: text('value_encrypted'),
+    validation: jsonb('validation').$type<Record<string, unknown>>().notNull().default({}),
+    sensitive: boolean('sensitive').notNull().default(false),
+    cacheTtlSeconds: integer('cache_ttl_seconds').notNull().default(0),
+    enabled: boolean('enabled').notNull().default(true),
+    lastStatus: text('last_status').notNull().default('unknown'),
+    lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+    lastError: text('last_error').notNull().default(''),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('data_resources_environment_name_idx').on(table.environmentId, table.name),
+    index('data_resources_project_id_idx').on(table.projectId),
+    index('data_resources_environment_id_idx').on(table.environmentId),
+    index('data_resources_source_id_idx').on(table.sourceId),
+  ],
+);
+
+export const dataFixtures = pgTable(
+  'data_fixtures',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    type: text('type').notNull().default('api'),
+    source: text('source').notNull().default('human'),
+    status: text('status').notNull().default('draft'),
+    version: integer('version').notNull().default(1),
+    config: jsonb('config').$type<Record<string, unknown>>().notNull().default({}),
+    provides: jsonb('provides').$type<string[]>().notNull().default([]),
+    confidence: real('confidence').notNull().default(0),
+    rationale: text('rationale').notNull().default(''),
+    validationReport: jsonb('validation_report')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    reviewedBy: uuid('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('data_fixtures_project_id_idx').on(table.projectId),
+    index('data_fixtures_project_status_idx').on(table.projectId, table.status),
+  ],
+);
+
+export const dataFixtureVersions = pgTable(
+  'data_fixture_versions',
+  {
+    id: uuid('id').primaryKey(),
+    fixtureId: uuid('fixture_id')
+      .notNull()
+      .references(() => dataFixtures.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    snapshot: jsonb('snapshot').$type<Record<string, unknown>>().notNull().default({}),
+    changeSummary: text('change_summary').notNull().default(''),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('data_fixture_versions_fixture_version_idx').on(table.fixtureId, table.version),
+    index('data_fixture_versions_fixture_id_idx').on(table.fixtureId),
+  ],
+);
+
+export const fixtureRuns = pgTable(
+  'fixture_runs',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    environmentId: uuid('environment_id').references(() => environments.id, {
+      onDelete: 'set null',
+    }),
+    runId: uuid('run_id').references(() => testRuns.id, { onDelete: 'cascade' }),
+    // No FK on result_id: fixture evidence is persisted before the result row within a case execution.
+    resultId: uuid('result_id'),
+    fixtureId: uuid('fixture_id').references(() => dataFixtures.id, { onDelete: 'set null' }),
+    fixtureSnapshot: jsonb('fixture_snapshot')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    scope: text('scope').notNull().default('run'),
+    phase: text('phase').notNull(),
+    status: text('status').notNull(),
+    steps: jsonb('steps').$type<unknown[]>().notNull().default([]),
+    durationMs: integer('duration_ms').notNull().default(0),
+    error: text('error'),
+    executedAt: timestamp('executed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('fixture_runs_run_id_idx').on(table.runId),
+    index('fixture_runs_project_executed_idx').on(table.projectId, table.executedAt),
+    index('fixture_runs_fixture_id_idx').on(table.fixtureId),
+  ],
+);
+
+export const dataSeedScripts = pgTable(
+  'data_seed_scripts',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    environmentId: uuid('environment_id').references(() => environments.id, {
+      onDelete: 'set null',
+    }),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    config: jsonb('config').$type<Record<string, unknown>>().notNull().default({}),
+    status: text('status').notNull().default('draft'),
+    version: integer('version').notNull().default(1),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    reviewedBy: uuid('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('data_seed_scripts_project_id_idx').on(table.projectId),
+    index('data_seed_scripts_project_status_idx').on(table.projectId, table.status),
+  ],
+);
+
+export const seedRuns = pgTable(
+  'seed_runs',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    environmentId: uuid('environment_id').references(() => environments.id, {
+      onDelete: 'set null',
+    }),
+    seedScriptId: uuid('seed_script_id').references(() => dataSeedScripts.id, {
+      onDelete: 'set null',
+    }),
+    runId: uuid('run_id').references(() => testRuns.id, { onDelete: 'set null' }),
+    status: text('status').notNull(),
+    affectedRows: integer('affected_rows').notNull().default(0),
+    summary: jsonb('summary').$type<Record<string, unknown>>().notNull().default({}),
+    error: text('error'),
+    executedBy: uuid('executed_by').references(() => users.id, { onDelete: 'set null' }),
+    executedAt: timestamp('executed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('seed_runs_project_script_idx').on(table.projectId, table.seedScriptId),
+    index('seed_runs_run_id_idx').on(table.runId),
+  ],
+);
+
+export const dataCleanupJobs = pgTable(
+  'data_cleanup_jobs',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    environmentId: uuid('environment_id').references(() => environments.id, {
+      onDelete: 'set null',
+    }),
+    runId: uuid('run_id').references(() => testRuns.id, { onDelete: 'set null' }),
+    fixtureId: uuid('fixture_id').references(() => dataFixtures.id, { onDelete: 'set null' }),
+    status: text('status').notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    maxAttempts: integer('max_attempts').notNull().default(3),
+    scheduledAt: timestamp('scheduled_at', { withTimezone: true }).notNull().defaultNow(),
+    lastError: text('last_error').notNull().default(''),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('data_cleanup_jobs_status_scheduled_idx').on(table.status, table.scheduledAt),
+    index('data_cleanup_jobs_project_id_idx').on(table.projectId),
+  ],
 );

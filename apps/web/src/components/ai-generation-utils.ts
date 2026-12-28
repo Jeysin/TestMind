@@ -11,6 +11,9 @@ export const GENERATION_TASK_TYPE_LABELS: Record<GenerationTaskType, string> = {
   test_data_sets: '生成测试数据',
   business_flows: '生成业务流',
   endpoint_schemas: 'AI 补全接口模型',
+  data_fixtures: '生成前置造数夹具',
+  data_binding_suggestions: '分析数据绑定建议',
+  case_data_requirements_backfill: '补齐用例数据需求',
 };
 
 export const GENERATION_STATUS_META: Record<
@@ -31,6 +34,9 @@ const GENERATION_STEP_KEYS: Record<GenerationTaskType, string[]> = {
   test_data_sets: ['读取接口与测试用例', '生成测试数据', '保存测试数据'],
   business_flows: ['读取项目上下文', '分析并生成业务流', '保存业务流'],
   endpoint_schemas: ['读取源码上下文', '补全接口模型', '保存模型版本'],
+  data_fixtures: ['读取数据需求', '生成前置造数夹具', '校验与保存夹具'],
+  data_binding_suggestions: ['加载测试用例', '匹配数据来源', '生成绑定建议'],
+  case_data_requirements_backfill: ['加载测试用例', '分析数据依赖', '生成数据需求'],
 };
 
 export function isActiveGenerationTask(task: GenerationTask): boolean {
@@ -153,6 +159,11 @@ export function resolveGenerationStage(task: GenerationTask, t: Translate): Gene
     saving_test_suites: { label: t('正在保存测试套件'), stepIndex: lastIndex },
     generating_test_data_sets: { label: t('正在生成测试数据'), stepIndex: 1 },
     saving_test_data_sets: { label: t('正在保存测试数据'), stepIndex: lastIndex },
+    loading_data_requirements: { label: t('正在读取数据需求'), stepIndex: 0 },
+    generating_data_fixtures: { label: t('正在生成前置造数夹具'), stepIndex: 1 },
+    validating_data_fixtures: { label: t('正在校验前置造数夹具'), stepIndex: 2 },
+    matching_data_bindings: { label: t('正在匹配数据来源'), stepIndex: 1 },
+    analyzing_existing_cases: { label: t('正在分析用例数据依赖'), stepIndex: 1 },
     completed: { label: t('已完成'), stepIndex: steps.length },
   };
   const found = mapped[stage];
@@ -250,6 +261,24 @@ export function taskResultSummary(record: GenerationTask, t: Translate): string 
     return t('分析并生成 {count} 条业务流（模型 v{version}）', {
       count: result.savedCount ?? 0,
       version: result.modelVersion ?? '-',
+    });
+  }
+  if (record.type === 'data_fixtures') {
+    const unresolved = Array.isArray(result.unresolved) ? result.unresolved.length : 0;
+    return unresolved > 0
+      ? t('生成并保存 {count} 个夹具，另有 {unresolved} 项未自动解决', {
+          count: result.savedCount ?? 0,
+          unresolved,
+        })
+      : t('生成并保存 {count} 个夹具', { count: result.savedCount ?? 0 });
+  }
+  if (record.type === 'data_binding_suggestions') {
+    return t('发现 {count} 条数据绑定建议', { count: result.count ?? 0 });
+  }
+  if (record.type === 'case_data_requirements_backfill') {
+    return t('分析 {analyzed} 条用例，{count} 条需要补全数据需求', {
+      analyzed: result.analyzedCount ?? 0,
+      count: result.count ?? 0,
     });
   }
   if (record.type === 'endpoint_schemas') {

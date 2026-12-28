@@ -327,3 +327,154 @@ export function generateFixtureApiCases(
 
   return cases;
 }
+
+export interface DataFixtureFallbackInput {
+  schemas?: Record<string, unknown>;
+  endpoints: Array<{
+    method: string;
+    path: string;
+    summary?: string | null;
+    successCode?: number;
+    requestSchema?: unknown;
+    responseSchema?: unknown;
+  }>;
+  requirement?: { variable?: string; entity?: string; description?: string };
+  caseId?: string;
+}
+
+function suffixUniqueField(key: string, value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  if (key.toLowerCase().includes('email')) return 'qa+{{__run_suffix}}@example.com';
+  if (/(phone|mobile)$/i.test(key)) return '1{{__run_suffix}}';
+  if (/(name|username|nickname)$/i.test(key)) return `test-{{__run_suffix}}`;
+  if (/(code|no|number)$/i.test(key)) return `code-{{__run_suffix}}`;
+  return value;
+}
+
+function applyUniqueSuffixes(body: unknown): unknown {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
+    result[key] = suffixUniqueField(key, value);
+  }
+  return result;
+}
+
+function guessExtractionPath(schemas: Record<string, unknown>, responseSchema: unknown): string {
+  const resolved = resolveSchema(schemas, responseSchema) as
+    | { properties?: Record<string, unknown> }
+    | undefined;
+  const properties = resolved?.properties ?? {};
+  if (Object.hasOwn(properties, 'id')) return '$.id';
+  const dataSchema = resolveSchema(schemas, properties.data) as
+    | { properties?: Record<string, unknown> }
+    | undefined;
+  if (dataSchema?.properties && Object.hasOwn(dataSchema.properties, 'id')) {
+    return '$.data.id';
+  }
+  return '$.id';
+}
+
+function deriveVariableName(path: string, requirement?: { variable?: string; entity?: string }) {
+  if (requirement?.variable && /^[A-Za-z_][A-Za-z0-9_]*$/.test(requirement.variable)) {
+    return requirement.variable;
+  }
+  const entity = requirement?.entity?.trim();
+  if (entity && /^[A-Za-z_][A-Za-z0-9_]*$/.test(entity)) {
+    return `${entity.replace(/Id$/, '')}Id`;
+  }
+  const segment = path
+    .split('/')
+    .filter((part) => part && !part.startsWith('{') && !part.startsWith(':'))
+    .pop();
+  if (segment) {
+    const singular = segment.replace(/ies$/, 'y').replace(/s$/, '');
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(singular)) return `${singular}Id`;
+  }
+  return 'createdId';
+}
+
+export function generateFixtureDataFixtures(input: DataFixtureFallbackInput): {
+  fixtures: Array<Record<string, unknown>>;
+  unresolved: Array<Record<string, unknown>>;
+} {
+  const schemas = input.schemas ?? {};
+  const requirement = input.requirement ?? {};
+  const variable = requirement.variable?.trim() || '';
+  const postEndpoints = input.endpoints.filter(
+    (endpoint) => endpoint.method.toUpperCase() === 'POST',
+  );
+  if (postEndpoints.length === 0) {
+    return {
+      fixtures: [],
+      unresolved: [
+        {
+          ...(input.caseId ? { caseId: input.caseId } : {}),
+          variable: variable || 'data',
+          reason: '系统模型中没有可用的 POST 创建接口，无法自动生成前置造数步骤',
+          suggestions: ['绑定数据资源或数据集', '手工创建数据夹具'],
+        },
+      ],
+    };
+  }
+  const entityHint = (requirement.entity ?? variable).toLowerCase();
+  const selected =
+    postEndpoints.find(
+      (endpoint) =>
+        (entityHint && endpoint.path.toLowerCase().includes(entityHint.replace(/id$/, ''))) ||
+        (requirement.entity &&
+          endpoint.path.toLowerCase().includes(requirement.entity.toLowerCase())),
+    ) ?? postEndpoints[0];
+  const varName = deriveVariableName(selected.path, requirement);
+  const sample = sampleBody(schemas, selected.requestSchema, 'positive');
+  const body = applyUniqueSuffixes(sample);
+  const extractionPath = guessExtractionPath(schemas, selected.responseSchema);
+  const setupStep = {
+    name: `创建测试数据（${selected.method.toUpperCase()} ${selected.path}）`,
+    method: 'POST',
+    path: selected.path,
+    request: {
+      ...(body !== undefined ? { body } : {}),
+      auth: true,
+    },
+    assertions: [{ type: 'status', expected: selected.successCode ?? 201 }],
+    extractions: [{ name: varName, path: extractionPath, source: 'body' }],
+  };
+  const teardownSteps: Array<Record<string, unknown>> = [];
+  const deleteEndpoint = input.endpoints.find((endpoint) => {
+    if (endpoint.method.toUpperCase() !== 'DELETE') return false;
+    const deleteParts = endpoint.path.split('/');
+    const createParts = selected.path.split('/');
+    if (deleteParts.length !== createParts.length + 1) return false;
+    return createParts.every((part, index) => deleteParts[index] === part);
+  });
+  if (deleteEndpoint) {
+    const paramMatch = /\{([^}]+)\}/.exec(deleteEndpoint.path.split('/').pop() ?? '');
+    const paramName = paramMatch?.[1] ?? 'id';
+    teardownSteps.push({
+      name: `清理测试数据（DELETE ${deleteEndpoint.path}）`,
+      method: 'DELETE',
+      path: deleteEndpoint.path,
+      request: { pathParams: { [paramName]: `{{${varName}}}` }, auth: true },
+      assertions: [{ type: 'status', expected: deleteEndpoint.successCode ?? 200 }],
+    });
+  }
+  return {
+    fixtures: [
+      {
+        name: `创建测试数据（${selected.path}）`,
+        description: `为变量 ${variable || varName} 自动生成的确定性命中夹具`,
+        setupSteps: [setupStep],
+        teardownSteps,
+        provides: [varName],
+        covers: [
+          { ...(input.caseId ? { caseId: input.caseId } : {}), variable: variable || varName },
+        ],
+        confidence: 0.6,
+        rationale: '确定性 fixture 生成器基于系统模型中的创建接口生成基础造数步骤',
+        warnings: ['fixture 模式生成，建议人工审阅请求体字段与断言'],
+      },
+    ],
+    unresolved: [],
+  };
+}

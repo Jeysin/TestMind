@@ -947,4 +947,237 @@ sync
     },
   );
 
+run
+  .command('retry-blocked <runId>')
+  .description('Retry only blocked test cases from a previous run')
+  .requiredOption('--project <projectId>', 'Project ID')
+  .option('--json', 'Print raw JSON result')
+  .action(async (runId: string, options: { project: string; json?: boolean }) => {
+    try {
+      const result = await apiFetch<{ id: string; name: string; status: string }>(
+        loadConfig(),
+        `/api/projects/${options.project}/runs/${runId}/retry-blocked`,
+        { method: 'POST' },
+      );
+      if (options.json) {
+        printJson(result);
+        return;
+      }
+      console.log(`Created blocked-case retry run ${result.id} (${result.name})`);
+    } catch (error) {
+      console.error((error as Error).message);
+      process.exitCode = 1;
+    }
+  });
+
+const data = program
+  .command('data')
+  .description('Test data resources, fixtures and readiness commands');
+
+data
+  .command('preflight')
+  .description('Check test data readiness before running cases')
+  .requiredOption('--project <projectId>', 'Project ID')
+  .option('--env <environmentId>', 'Environment ID')
+  .option('--suite <suiteId>', 'Test suite ID')
+  .option('--plan <planId>', 'Test plan ID')
+  .option('--cases <caseIds>', 'Comma separated test case IDs')
+  .option('--dataset <dataSetId>', 'Test data set ID')
+  .option('--fixtures <fixtureIds>', 'Comma separated fixture IDs')
+  .option('--json', 'Print raw JSON result')
+  .action(
+    async (options: {
+      project: string;
+      env?: string;
+      suite?: string;
+      plan?: string;
+      cases?: string;
+      dataset?: string;
+      fixtures?: string;
+      json?: boolean;
+    }) => {
+      try {
+        const body = {
+          ...(options.env ? { environmentId: options.env } : {}),
+          ...(options.suite ? { suiteId: options.suite } : {}),
+          ...(options.plan ? { planId: options.plan } : {}),
+          ...(options.cases
+            ? {
+                caseIds: options.cases
+                  .split(',')
+                  .map((id) => id.trim())
+                  .filter(Boolean),
+              }
+            : {}),
+          ...(options.dataset ? { dataSetId: options.dataset } : {}),
+          ...(options.fixtures
+            ? {
+                fixtureIds: options.fixtures
+                  .split(',')
+                  .map((id) => id.trim())
+                  .filter(Boolean),
+              }
+            : {}),
+        };
+        const result = await apiFetch<{
+          summary: { total: number; ready: number; needsBinding: number; blocked: number };
+          environmentPolicy: string;
+          cases: Array<{
+            caseId: string;
+            name: string;
+            readiness: string;
+            requirements: Array<{
+              variable: string;
+              message?: string;
+              suggestions?: Array<{ label: string }>;
+            }>;
+          }>;
+        }>(loadConfig(), `/api/projects/${options.project}/runs/preflight`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        });
+        if (options.json) {
+          printJson(result);
+          return;
+        }
+        console.log(
+          `Readiness: ${result.summary.ready} ready, ${result.summary.needsBinding} need binding, ${result.summary.blocked} blocked (policy: ${result.environmentPolicy})`,
+        );
+        for (const item of result.cases) {
+          if (item.readiness === 'ready') continue;
+          console.log(`- [${item.readiness}] ${item.name} (${item.caseId})`);
+          for (const requirement of item.requirements) {
+            if (requirement.suggestions === undefined) continue;
+            const label =
+              requirement.suggestions[0]?.label ?? requirement.message ?? requirement.variable;
+            console.log(`    ${requirement.variable}: ${label}`);
+          }
+        }
+      } catch (error) {
+        console.error((error as Error).message);
+        process.exitCode = 1;
+      }
+    },
+  );
+
+data
+  .command('resources')
+  .description('List environment data resources')
+  .requiredOption('--project <projectId>', 'Project ID')
+  .requiredOption('--env <environmentId>', 'Environment ID')
+  .option('--json', 'Print raw JSON result')
+  .action(async (options: { project: string; env: string; json?: boolean }) => {
+    try {
+      const result = await apiFetch<{
+        items: Array<{
+          id: string;
+          name: string;
+          type: string;
+          enabled: boolean;
+          lastStatus: string;
+        }>;
+      }>(
+        loadConfig(),
+        `/api/projects/${options.project}/environments/${options.env}/data-resources`,
+      );
+      if (options.json) {
+        printJson(result);
+        return;
+      }
+      for (const item of result.items) {
+        console.log(
+          `${item.name} (${item.type}, ${item.enabled ? 'enabled' : 'disabled'}, status: ${item.lastStatus}) — ${item.id}`,
+        );
+      }
+      if (result.items.length === 0) console.log('No data resources');
+    } catch (error) {
+      console.error((error as Error).message);
+      process.exitCode = 1;
+    }
+  });
+
+data
+  .command('fixtures')
+  .description('List data fixtures')
+  .requiredOption('--project <projectId>', 'Project ID')
+  .option('--status <status>', 'draft | approved | archived')
+  .option('--json', 'Print raw JSON result')
+  .action(async (options: { project: string; status?: string; json?: boolean }) => {
+    try {
+      const query = options.status ? `?status=${encodeURIComponent(options.status)}` : '';
+      const result = await apiFetch<{
+        items: Array<{
+          id: string;
+          name: string;
+          status: string;
+          source: string;
+          provides: string[];
+          referenceCount: number;
+        }>;
+      }>(loadConfig(), `/api/projects/${options.project}/data-fixtures${query}`);
+      if (options.json) {
+        printJson(result);
+        return;
+      }
+      for (const item of result.items) {
+        console.log(
+          `${item.name} (${item.status}, ${item.source}, refs: ${item.referenceCount}, provides: ${item.provides.join(',') || '-'}) — ${item.id}`,
+        );
+      }
+      if (result.items.length === 0) console.log('No data fixtures');
+    } catch (error) {
+      console.error((error as Error).message);
+      process.exitCode = 1;
+    }
+  });
+
+data
+  .command('generate-fixtures')
+  .description('Trigger AI/hybrid generation of data fixture drafts')
+  .requiredOption('--project <projectId>', 'Project ID')
+  .option('--env <environmentId>', 'Environment ID')
+  .option('--cases <caseIds>', 'Comma separated test case IDs')
+  .option('--prompt <prompt>', 'Optional generation guidance')
+  .option('--json', 'Print raw JSON result')
+  .action(
+    async (options: {
+      project: string;
+      env?: string;
+      cases?: string;
+      prompt?: string;
+      json?: boolean;
+    }) => {
+      try {
+        const result = await apiFetch<{ id: string; status: string; type: string }>(
+          loadConfig(),
+          `/api/projects/${options.project}/generation-tasks`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              type: 'data_fixtures',
+              ...(options.env ? { environmentId: options.env } : {}),
+              ...(options.cases
+                ? {
+                    caseIds: options.cases
+                      .split(',')
+                      .map((id) => id.trim())
+                      .filter(Boolean),
+                  }
+                : {}),
+              ...(options.prompt ? { prompt: options.prompt } : {}),
+            }),
+          },
+        );
+        if (options.json) {
+          printJson(result);
+          return;
+        }
+        console.log(`Started fixture generation task ${result.id} (${result.status})`);
+      } catch (error) {
+        console.error((error as Error).message);
+        process.exitCode = 1;
+      }
+    },
+  );
+
 void program.parseAsync(process.argv);

@@ -1,23 +1,39 @@
 import { randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  type BlockedReason,
+  createIterationBuiltins,
+  createRunBuiltins,
+  type DataTrace,
+  normalizeDataPolicy,
+} from '@testmind/core';
+import {
   type ExecutionResult,
   executeApiCase,
   type RunnerAssertion,
   type RunnerCase,
   type RunnerExtraction,
   type RunnerVariable,
+  renderBuiltinsOnly,
   snapshotForArtifact,
 } from '@testmind/runner-api';
-import { QUEUE_NAMES, type QueueName, uuidv7 } from '@testmind/shared';
+import {
+  BLOCKED_REASON_CODES,
+  ERROR_CODES,
+  QUEUE_NAMES,
+  type QueueName,
+  uuidv7,
+} from '@testmind/shared';
 import { and, asc, count, desc, eq, getTableColumns, inArray, isNull, ne, or } from 'drizzle-orm';
-import { conflict, notFound, validationError } from '../../common/errors';
+import { AppError, conflict, notFound, validationError } from '../../common/errors';
 import { loadConfig } from '../../config';
 import { DbService } from '../../db/db.service';
 import {
+  dataFixtures,
   defectLinks,
   defects,
   environments,
+  fixtureRuns,
   secrets,
   testCases,
   testDataSets,
@@ -33,6 +49,11 @@ import { OBJECT_STORAGE, type ObjectStorage } from '../../infra/storage/object-s
 import { logger } from '../../logger';
 import { buildCaseSnapshot } from '../generation/case-versions';
 import { SystemModelService } from '../system-model/system-model.service';
+import { DataFixturesService } from '../test-data/data-fixtures.service';
+import { DataLifecycleService } from '../test-data/data-lifecycle.service';
+import { DataReadinessService } from '../test-data/data-readiness.service';
+import { DataResolverService } from '../test-data/data-resolver.service';
+import { type DataFixtureRow, FixtureExecutorService } from '../test-data/fixture-executor.service';
 import { UiDesktopExecutorService } from '../ui/ui-desktop-executor.service';
 import { type UiExecutionOutcome, UiWebExecutorService } from '../ui/ui-web-executor.service';
 import {
@@ -44,6 +65,7 @@ import {
 import { compactResultSnapshot } from './result-snapshot';
 import {
   type AssertionLike,
+  buildBlockedReasonSummary,
   buildFailureReasons,
   computePassRate,
   type EndpointRef,
@@ -60,6 +82,8 @@ export interface SuiteInput {
   description?: string;
   type?: 'smoke' | 'regression' | 'custom';
   caseIds?: string[];
+  fixtureIds?: string[];
+  defaultDataSetId?: string | null;
 }
 
 export interface DataSetInput {
@@ -75,6 +99,7 @@ export interface CreateRunInput {
   caseIds?: string[];
   environmentId?: string;
   dataSetId?: string;
+  fixtureIds?: string[];
   name?: string;
   timeoutMs?: number;
   retries?: number;
@@ -91,6 +116,7 @@ export interface RunFilters {
 export interface CreatePlanRunInput {
   environmentId?: string;
   dataSetId?: string;
+  fixtureIds?: string[];
   name?: string;
   timeoutMs?: number;
   retries?: number;
@@ -123,6 +149,11 @@ export class RunsService {
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly uiWeb: UiWebExecutorService,
     private readonly uiDesktop: UiDesktopExecutorService,
+    private readonly dataFixtures: DataFixturesService,
+    private readonly dataReadiness: DataReadinessService,
+    private readonly resolver: DataResolverService,
+    private readonly fixtureExecutor: FixtureExecutorService,
+    private readonly lifecycle: DataLifecycleService,
   ) {}
 
   // ---------- Suites ----------
@@ -164,6 +195,12 @@ export class RunsService {
 
   async createSuite(projectId: string, userId: string, input: SuiteInput): Promise<SuiteRow> {
     const caseIds = input.caseIds ? await this.validateCaseIds(projectId, input.caseIds) : [];
+    const fixtureIds = input.fixtureIds
+      ? await this.dataFixtures.validateFixtureRefs(projectId, input.fixtureIds, {
+          allowUnapproved: true,
+        })
+      : [];
+    if (input.defaultDataSetId) await this.getDataSet(projectId, input.defaultDataSetId);
     const [created] = await this.db.db
       .insert(testSuites)
       .values({
@@ -173,6 +210,8 @@ export class RunsService {
         description: input.description ?? '',
         type: input.type ?? 'custom',
         caseIds,
+        fixtureIds,
+        defaultDataSetId: input.defaultDataSetId ?? null,
         createdBy: userId,
       })
       .returning();
@@ -185,6 +224,13 @@ export class RunsService {
       input.caseIds !== undefined
         ? await this.validateCaseIds(projectId, input.caseIds)
         : undefined;
+    const fixtureIds =
+      input.fixtureIds !== undefined
+        ? await this.dataFixtures.validateFixtureRefs(projectId, input.fixtureIds, {
+            allowUnapproved: true,
+          })
+        : undefined;
+    if (input.defaultDataSetId) await this.getDataSet(projectId, input.defaultDataSetId);
     const [updated] = await this.db.db
       .update(testSuites)
       .set({
@@ -192,6 +238,10 @@ export class RunsService {
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.type !== undefined ? { type: input.type } : {}),
         ...(caseIds !== undefined ? { caseIds } : {}),
+        ...(fixtureIds !== undefined ? { fixtureIds } : {}),
+        ...(input.defaultDataSetId !== undefined
+          ? { defaultDataSetId: input.defaultDataSetId }
+          : {}),
         updatedAt: new Date(),
       })
       .where(eq(testSuites.id, suiteId))
@@ -208,7 +258,12 @@ export class RunsService {
     projectId: string,
     userId: string,
     suiteId: string,
-    options: { environmentId?: string; dataSetId?: string; name?: string } = {},
+    options: {
+      environmentId?: string;
+      dataSetId?: string;
+      fixtureIds?: string[];
+      name?: string;
+    } = {},
   ) {
     await this.getSuite(projectId, suiteId);
     return this.createRun(projectId, userId, { ...options, suiteId });
@@ -254,6 +309,9 @@ export class RunsService {
         '该测试计划下暂无可执行的已确认用例，请先确认用例或通过 AI 生成后采纳',
       );
     }
+    const fixtureIds =
+      options.fixtureIds !== undefined ? options.fixtureIds : (plan.fixtureIds ?? []);
+    const dataSetId = options.dataSetId ?? plan.defaultDataSetId ?? undefined;
     return this.createRun(projectId, userId, {
       caseIds,
       planId: plan.id,
@@ -264,8 +322,9 @@ export class RunsService {
         scope: plan.scope,
         passCriteria: plan.passCriteria,
       },
+      fixtureIds,
       ...(options.environmentId ? { environmentId: options.environmentId } : {}),
-      ...(options.dataSetId ? { dataSetId: options.dataSetId } : {}),
+      ...(dataSetId ? { dataSetId } : {}),
       ...(options.name ? { name: options.name } : {}),
       ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
       ...(options.retries !== undefined ? { retries: options.retries } : {}),
@@ -407,13 +466,72 @@ export class RunsService {
       );
     }
 
+    const requestedFixtureIds =
+      input.fixtureIds !== undefined ? input.fixtureIds : (suite?.fixtureIds ?? []);
+    const fixtureIds = await this.dataFixtures.validateFixtureRefs(projectId, requestedFixtureIds);
+    const policy = normalizeDataPolicy(environment.dataPolicy);
+    if (
+      policy.provisioningMode === 'read_only' &&
+      (fixtureIds.length > 0 ||
+        orderedIds.some((id) => (runnable.get(id)?.fixtureIds?.length ?? 0) > 0))
+    ) {
+      throw new AppError(
+        ERROR_CODES.DATA_READINESS_BLOCKED_ENV_READ_ONLY,
+        '当前环境为只读模式，禁止使用前置造数夹具运行',
+        400,
+      );
+    }
+
     let dataSet: DataSetRow | null = null;
-    if (input.dataSetId) {
-      dataSet = await this.getDataSet(projectId, input.dataSetId);
+    const requestedDataSetId =
+      input.dataSetId ?? (suite?.defaultDataSetId ? suite.defaultDataSetId : undefined);
+    if (requestedDataSetId) {
+      dataSet = await this.getDataSet(projectId, requestedDataSetId);
     }
     const iterations = dataSet && dataSet.rows.length > 0 ? dataSet.rows.length : 1;
     const timeoutMs = input.timeoutMs ?? this.config.runnerTimeoutMs;
     const retries = input.retries ?? 0;
+
+    let readinessSummary = {
+      total: orderedIds.length,
+      ready: 0,
+      needsBinding: 0,
+      blocked: 0,
+    };
+    let resourceKeys: string[] = [];
+    try {
+      const preflight = await this.dataReadiness.preflight(projectId, {
+        caseIds: orderedIds,
+        environmentId: environment.id,
+        ...(dataSet ? { dataSetId: dataSet.id } : {}),
+        fixtureIds,
+      });
+      readinessSummary = preflight.summary;
+      resourceKeys = [
+        ...new Set(
+          preflight.cases.flatMap((item) =>
+            item.requirements
+              .map((requirement) => requirement.provider)
+              .filter(
+                (provider): provider is { type: string; key?: string } =>
+                  Boolean(provider) && provider?.type === 'data_resource' && Boolean(provider?.key),
+              )
+              .map((provider) => provider.key as string),
+          ),
+        ),
+      ];
+    } catch {
+      // Preflight is advisory for the run snapshot; never block run creation because of it.
+    }
+    const dataPlan = {
+      version: 1,
+      environmentId: environment.id,
+      dataSetId: dataSet?.id ?? null,
+      fixtureIds,
+      readinessSummary,
+      resourceKeys,
+      allowedPolicy: policy.provisioningMode,
+    };
 
     const runId = uuidv7();
     const runType = input.planId ? 'plan' : suite ? 'suite' : allUiCases ? 'ui' : 'adhoc';
@@ -432,6 +550,8 @@ export class RunsService {
         planSnapshot,
         environmentId: environment.id,
         dataSetId: dataSet?.id ?? null,
+        fixtureIds,
+        dataPlan,
         caseIds: orderedIds,
         name:
           input.name?.trim() ||
@@ -445,6 +565,7 @@ export class RunsService {
           passed: 0,
           failed: 0,
           errors: 0,
+          blocked: 0,
           passRate: 0,
           progress: 0,
           durationMs: 0,
@@ -544,6 +665,21 @@ export class RunsService {
     result: ExecutionResult,
     healed = false,
   ): Promise<void> {
+    if (result.status === 'blocked') {
+      const now = new Date();
+      const blockedCount = (row.blockedCount ?? 0) + 1;
+      await this.db.db
+        .update(testCases)
+        .set({
+          blockedCount,
+          lastRunStatus: 'blocked',
+          updatedAt: now,
+        })
+        .where(eq(testCases.id, row.id));
+      row.blockedCount = blockedCount;
+      row.lastRunStatus = 'blocked';
+      return;
+    }
     const runCount = row.runCount + 1;
     const passCount = row.passCount + (result.status === 'passed' ? 1 : 0);
     const avgDurationMs = (row.avgDurationMs * row.runCount + result.durationMs) / runCount;
@@ -618,6 +754,19 @@ export class RunsService {
     }
 
     let latestStats: Record<string, unknown> = (run.stats ?? {}) as Record<string, unknown>;
+    const runFixtureRows: DataFixtureRow[] = [];
+    const attemptedRunFixtures: DataFixtureRow[] = [];
+    const runFixtureOutputs: Record<string, Record<string, string>> = {};
+    const runFixtureOutputsFlat: Record<string, string> = {};
+    const runFixtureRunIds: Record<string, string> = {};
+    const runBuiltins = createRunBuiltins(runId);
+    const fixtureWarnings: Array<{
+      fixtureId?: string;
+      fixtureName?: string;
+      phase: string;
+      scope: string;
+      error: string;
+    }> = [];
     try {
       const [environment] = await this.db.db
         .select()
@@ -677,19 +826,135 @@ export class RunsService {
       const timeoutMs = options.timeoutMs ?? this.config.runnerTimeoutMs;
       const retries = options.retries ?? 0;
       const total = orderedCases.length * iterationRows.length;
+      const policy = normalizeDataPolicy(environment.dataPolicy);
+      const rawCleanupDelay = Number(
+        (environment.dataPolicy as Record<string, unknown> | null)?.cleanupDelaySeconds,
+      );
+      const cleanupDelaySeconds =
+        Number.isFinite(rawCleanupDelay) && rawCleanupDelay >= 0 ? rawCleanupDelay : 30;
 
       let completed = 0;
       let passed = 0;
       let failed = 0;
       let errors = 0;
+      let blocked = 0;
       let totalDuration = 0;
       let cancelled = false;
       let highRiskFailures = 0;
       const executedEndpoints: EndpointRef[] = [];
       const failureEntries: Array<{ assertionResults?: AssertionLike[]; error?: string | null }> =
         [];
+      const blockedCaseMap = new Map<string, { caseId: string; name: string; reason: string }>();
+      const blockedReasonEntries: Array<{ code?: string; message?: string }> = [];
+      const resourceCache = new Map<
+        string,
+        Promise<{
+          value: string;
+          maskedValue: string;
+          durationMs: number;
+          sensitive: boolean;
+        }>
+      >();
+      const allFixtures = await this.db.db
+        .select()
+        .from(dataFixtures)
+        .where(eq(dataFixtures.projectId, run.projectId));
+      const fixtureById = new Map(allFixtures.map((row) => [row.id, row]));
+      const runFixtureIds = [...new Set(run.fixtureIds ?? [])];
+      for (const fixtureId of runFixtureIds) {
+        const found = fixtureById.get(fixtureId);
+        if (found) runFixtureRows.push(found);
+      }
+      const missingRunFixtureIds = runFixtureIds.filter((id) => !fixtureById.has(id));
+      let runFixtureFailureReason: BlockedReason | null = null;
+      if (missingRunFixtureIds.length > 0) {
+        runFixtureFailureReason = {
+          code: BLOCKED_REASON_CODES.SETUP_FAILED,
+          message: `运行级前置夹具不存在或已删除：${missingRunFixtureIds.join(', ')}`,
+          suggestion: '检查运行绑定的前置造数夹具配置',
+        };
+      }
+      if (
+        !runFixtureFailureReason &&
+        policy.provisioningMode === 'read_only' &&
+        runFixtureRows.length > 0
+      ) {
+        runFixtureFailureReason = {
+          code: BLOCKED_REASON_CODES.READ_ONLY_ENVIRONMENT,
+          message: '当前环境为只读模式，禁止执行前置造数夹具',
+          suggestion: '切换环境或移除运行级前置夹具',
+        };
+      }
+      if (!runFixtureFailureReason) {
+        for (const fixture of runFixtureRows) {
+          if (fixture.status !== 'approved') {
+            runFixtureFailureReason = {
+              code:
+                fixture.status === 'archived'
+                  ? BLOCKED_REASON_CODES.FIXTURE_ARCHIVED
+                  : BLOCKED_REASON_CODES.FIXTURE_NOT_APPROVED,
+              message: `运行级前置夹具「${fixture.name}」${fixture.status === 'archived' ? '已归档' : '尚未批准'}`,
+              fixtureId: fixture.id,
+              suggestion: '请批准或更换前置夹具后重试',
+            };
+            break;
+          }
+          attemptedRunFixtures.push(fixture);
+          const outcome = await this.fixtureExecutor.execute({
+            fixture,
+            phase: 'setup',
+            scope: 'run',
+            context: {
+              projectId: run.projectId,
+              environment,
+              secrets: secretValues,
+              variables: { ...(environment.variables ?? {}), ...runFixtureOutputsFlat },
+              builtins: runBuiltins,
+              timeoutMs,
+              retries,
+              allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
+              actorId: run.createdBy,
+              shouldCancel: () => this.isRunCancelled(runId),
+            },
+            runId,
+          });
+          if (outcome.status !== 'passed') {
+            runFixtureFailureReason = {
+              code: BLOCKED_REASON_CODES.SETUP_FAILED,
+              message: `运行级前置夹具「${fixture.name}」执行失败：${outcome.error ?? '未知错误'}`,
+              fixtureId: fixture.id,
+              suggestion: '查看前置造数执行证据并修复夹具步骤',
+            };
+            break;
+          }
+          runFixtureOutputs[fixture.id] = outcome.extracted;
+          Object.assign(runFixtureOutputsFlat, outcome.extracted);
+          if (outcome.fixtureRunId) runFixtureRunIds[fixture.id] = outcome.fixtureRunId;
+        }
+      }
+
+      const makeBlockedResult = (reason: BlockedReason): ExecutionResult => ({
+        status: 'blocked',
+        durationMs: 0,
+        request: {},
+        response: null,
+        assertions: [],
+        error: reason.message,
+        blockedReason: {
+          code: String(reason.code),
+          message: reason.message,
+          ...(reason.variable ? { variable: reason.variable } : {}),
+        },
+        extractedVariables: {},
+      });
 
       for (let iteration = 0; iteration < iterationRows.length; iteration += 1) {
+        const iterationBuiltins = createIterationBuiltins(runId, iteration);
+        const rawRow = iterationRows[iteration];
+        const datasetRow =
+          rawRow === undefined
+            ? undefined
+            : (renderBuiltinsOnly(rawRow, iterationBuiltins) as Record<string, unknown>);
         const sharedVariables: Record<string, string> = {};
         for (const testCase of orderedCases) {
           if (await this.isRunCancelled(runId)) {
@@ -697,68 +962,294 @@ export class RunsService {
             break;
           }
           const resultId = uuidv7();
-          let result: ExecutionResult;
+          let caseBlockedReason: BlockedReason | null = runFixtureFailureReason;
+          let dataTrace: DataTrace = { requirements: [], unresolved: [] };
+          let result: ExecutionResult | null = null;
           let uiOutcome: UiExecutionOutcome | null = null;
-          if (testCase.type === 'ui_web' || testCase.type === 'ui_desktop') {
-            uiOutcome =
-              testCase.type === 'ui_desktop'
-                ? await this.uiDesktop.executeCase({
-                    projectId: run.projectId,
-                    runId,
-                    resultId,
-                    caseRow: testCase,
-                    environment,
-                    userId: run.createdBy,
-                  })
-                : await this.uiWeb.executeCase({
-                    projectId: run.projectId,
-                    runId,
-                    resultId,
-                    caseRow: testCase,
-                    environment,
-                    userId: run.createdBy,
-                  });
-            result = {
-              status: uiOutcome.status,
-              durationMs: uiOutcome.durationMs,
-              request: uiOutcome.request,
-              response: uiOutcome.response as unknown as ExecutionResult['response'],
-              assertions: uiOutcome.assertions as unknown as ExecutionResult['assertions'],
-              ...(uiOutcome.error ? { error: uiOutcome.error } : {}),
-              extractedVariables: {},
+          const attemptedCaseFixtures: Array<{
+            fixture: DataFixtureRow;
+            output: Record<string, string>;
+          }> = [];
+          const caseFixtureOutputs: Record<string, Record<string, string>> = {};
+          const caseFixtureOutputsFlat: Record<string, string> = {};
+          const caseFixtureRunIds: Record<string, string> = {};
+          const fixtureScopes: Record<string, string> = {};
+          for (const fixture of runFixtureRows) {
+            fixtureScopes[fixture.id] = 'run';
+          }
+          const fixtureOutputsAll: Record<string, Record<string, string>> = {
+            ...runFixtureOutputs,
+          };
+          const fixtureRunIdsAll: Record<string, string> = { ...runFixtureRunIds };
+
+          if (!caseBlockedReason && (testCase.fixtureIds ?? []).length > 0) {
+            const baseVariables = {
+              ...(environment.variables ?? {}),
+              ...runFixtureOutputsFlat,
+              ...sharedVariables,
             };
-          } else {
-            result = await executeApiCase({
-              case: toRunnerCase(testCase),
-              environment: {
-                baseUrl: environment.baseUrl,
-                variables: environment.variables ?? {},
+            for (const fixtureId of testCase.fixtureIds ?? []) {
+              const fixture = fixtureById.get(fixtureId);
+              if (!fixture) {
+                caseBlockedReason = {
+                  code: BLOCKED_REASON_CODES.SETUP_FAILED,
+                  message: `用例级前置夹具不存在或已删除：${fixtureId}`,
+                  fixtureId,
+                  suggestion: '检查并更新用例绑定的前置夹具',
+                };
+                break;
+              }
+              if (fixture.status !== 'approved') {
+                caseBlockedReason = {
+                  code:
+                    fixture.status === 'archived'
+                      ? BLOCKED_REASON_CODES.FIXTURE_ARCHIVED
+                      : BLOCKED_REASON_CODES.FIXTURE_NOT_APPROVED,
+                  message: `用例级前置夹具「${fixture.name}」${fixture.status === 'archived' ? '已归档' : '尚未批准'}`,
+                  fixtureId: fixture.id,
+                  suggestion: '请批准或更换前置夹具后重试',
+                };
+                break;
+              }
+              const outcome = await this.fixtureExecutor.execute({
+                fixture,
+                phase: 'setup',
+                scope: 'case',
+                context: {
+                  projectId: run.projectId,
+                  environment,
+                  secrets: secretValues,
+                  variables: { ...baseVariables, ...caseFixtureOutputsFlat },
+                  datasetRow,
+                  builtins: iterationBuiltins,
+                  timeoutMs,
+                  retries,
+                  allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
+                  actorId: run.createdBy,
+                  shouldCancel: () => this.isRunCancelled(runId),
+                },
+                runId,
+                resultId,
+              });
+              attemptedCaseFixtures.push({ fixture, output: outcome.extracted });
+              caseFixtureOutputs[fixture.id] = outcome.extracted;
+              fixtureOutputsAll[fixture.id] = outcome.extracted;
+              Object.assign(caseFixtureOutputsFlat, outcome.extracted);
+              if (outcome.fixtureRunId) {
+                caseFixtureRunIds[fixture.id] = outcome.fixtureRunId;
+                fixtureRunIdsAll[fixture.id] = outcome.fixtureRunId;
+              }
+              fixtureScopes[fixture.id] = 'case';
+              if (outcome.status !== 'passed') {
+                caseBlockedReason = {
+                  code: BLOCKED_REASON_CODES.SETUP_FAILED,
+                  message: `用例级前置夹具「${fixture.name}」执行失败：${outcome.error ?? '未知错误'}`,
+                  fixtureId: fixture.id,
+                  suggestion: '查看前置造数执行证据并修复夹具步骤',
+                };
+                break;
+              }
+            }
+          }
+
+          if (!caseBlockedReason) {
+            const isUiCase = testCase.type === 'ui_web' || testCase.type === 'ui_desktop';
+            const uiRequestMeta = (testCase.request ?? {}) as Record<string, unknown>;
+            const uiCaseVariables =
+              isUiCase &&
+              uiRequestMeta.variables &&
+              typeof uiRequestMeta.variables === 'object' &&
+              !Array.isArray(uiRequestMeta.variables)
+                ? Object.entries(uiRequestMeta.variables as Record<string, unknown>).map(
+                    ([name, value]) => ({
+                      name,
+                      example: String(value ?? ''),
+                    }),
+                  )
+                : null;
+            const uiBindings =
+              isUiCase &&
+              uiRequestMeta.variableBindings &&
+              typeof uiRequestMeta.variableBindings === 'object' &&
+              !Array.isArray(uiRequestMeta.variableBindings)
+                ? (uiRequestMeta.variableBindings as Record<string, unknown>)
+                : {};
+            const resolverVariables = uiCaseVariables
+              ? uiCaseVariables.map((item) => ({
+                  ...item,
+                  ...(uiBindings[item.name] ? { binding: uiBindings[item.name] } : {}),
+                }))
+              : testCase.variables;
+            const resolved = await this.resolver.resolveCaseData({
+              projectId: run.projectId,
+              environment,
+              caseRow: {
+                ...testCase,
+                variables: resolverVariables,
+                dataRequirements: testCase.dataRequirements,
+                fixtureIds: testCase.fixtureIds ?? [],
               },
+              extraVariables: {
+                ...sharedVariables,
+                ...runFixtureOutputsFlat,
+                ...caseFixtureOutputsFlat,
+              },
+              fixtureOutputs: fixtureOutputsAll,
+              fixtureScopes,
+              fixtureRunIds: fixtureRunIdsAll,
+              datasetRow,
+              builtins: iterationBuiltins,
               secrets: secretValues,
-              datasetRow: iterationRows[iteration],
-              extraVariables: sharedVariables,
-              timeoutMs,
-              retries,
               allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
+              resourceCache,
+            });
+            dataTrace = resolved.trace;
+            if (resolved.blockedReason) {
+              caseBlockedReason = resolved.blockedReason;
+            } else if (testCase.type === 'ui_web' || testCase.type === 'ui_desktop') {
+              const uiExtraVariables = {
+                ...sharedVariables,
+                ...runFixtureOutputsFlat,
+                ...caseFixtureOutputsFlat,
+              };
+              uiOutcome =
+                testCase.type === 'ui_desktop'
+                  ? await this.uiDesktop.executeCase({
+                      projectId: run.projectId,
+                      runId,
+                      resultId,
+                      caseRow: testCase,
+                      environment,
+                      userId: run.createdBy,
+                      extraVariables: uiExtraVariables,
+                      explicitVariables: resolved.explicitVariables,
+                      builtins: iterationBuiltins,
+                    })
+                  : await this.uiWeb.executeCase({
+                      projectId: run.projectId,
+                      runId,
+                      resultId,
+                      caseRow: testCase,
+                      environment,
+                      userId: run.createdBy,
+                      extraVariables: uiExtraVariables,
+                      explicitVariables: resolved.explicitVariables,
+                      builtins: iterationBuiltins,
+                    });
+              if (uiOutcome.status === 'blocked') {
+                caseBlockedReason = {
+                  code: uiOutcome.blockedReason?.code ?? BLOCKED_REASON_CODES.UNRESOLVED_VARIABLE,
+                  message:
+                    uiOutcome.blockedReason?.message ?? uiOutcome.error ?? 'UI 用例测试数据未解析',
+                  ...(uiOutcome.blockedReason?.variable
+                    ? { variable: uiOutcome.blockedReason.variable }
+                    : {}),
+                };
+              } else {
+                result = {
+                  status: uiOutcome.status,
+                  durationMs: uiOutcome.durationMs,
+                  request: uiOutcome.request,
+                  response: uiOutcome.response as unknown as ExecutionResult['response'],
+                  assertions: uiOutcome.assertions as unknown as ExecutionResult['assertions'],
+                  ...(uiOutcome.error ? { error: uiOutcome.error } : {}),
+                  extractedVariables: {},
+                };
+              }
+            } else {
+              const rendered = await executeApiCase({
+                case: toRunnerCase(testCase),
+                environment: {
+                  baseUrl: environment.baseUrl,
+                  variables: environment.variables ?? {},
+                },
+                secrets: secretValues,
+                datasetRow,
+                extraVariables: {
+                  ...sharedVariables,
+                  ...runFixtureOutputsFlat,
+                  ...caseFixtureOutputsFlat,
+                },
+                explicitVariables: resolved.explicitVariables,
+                builtins: iterationBuiltins,
+                timeoutMs,
+                retries,
+                allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
+              });
+              if (rendered.status === 'blocked') {
+                caseBlockedReason = {
+                  code: rendered.blockedReason?.code ?? BLOCKED_REASON_CODES.UNRESOLVED_VARIABLE,
+                  message: rendered.blockedReason?.message ?? rendered.error ?? '测试数据未解析',
+                  ...(rendered.blockedReason?.variable
+                    ? { variable: rendered.blockedReason.variable }
+                    : {}),
+                  suggestion: '检查模板引用的变量是否已声明并绑定数据来源',
+                };
+                if (
+                  rendered.blockedReason?.variable &&
+                  !dataTrace.unresolved.includes(rendered.blockedReason.variable)
+                ) {
+                  dataTrace.unresolved.push(rendered.blockedReason.variable);
+                }
+              } else {
+                result = rendered;
+              }
+            }
+          }
+
+          if (caseBlockedReason) {
+            result = makeBlockedResult(caseBlockedReason);
+            blockedCaseMap.set(testCase.id, {
+              caseId: testCase.id,
+              name: testCase.name,
+              reason: caseBlockedReason.message,
+            });
+            blockedReasonEntries.push({
+              code: String(caseBlockedReason.code),
+              message: caseBlockedReason.message,
             });
           }
+          if (!result) {
+            result = {
+              status: 'error',
+              durationMs: 0,
+              request: {},
+              response: null,
+              assertions: [],
+              error: '执行器未返回结果',
+              extractedVariables: {},
+            };
+          }
+
           completed += 1;
           totalDuration += result.durationMs;
           if (result.status === 'passed') passed += 1;
           else if (result.status === 'failed') failed += 1;
+          else if (result.status === 'blocked') blocked += 1;
           else errors += 1;
-          executedEndpoints.push({ method: testCase.method, path: testCase.path });
-          failureEntries.push({
-            assertionResults: result.assertions as AssertionLike[],
-            error: result.error ?? null,
-          });
-          if (
-            result.status !== 'passed' &&
-            highRiskEndpointKeys.has(endpointKey(testCase.method, testCase.path))
-          ) {
-            highRiskFailures += 1;
+          if (result.status !== 'blocked') {
+            executedEndpoints.push({ method: testCase.method, path: testCase.path });
           }
-          Object.assign(sharedVariables, result.extractedVariables);
+          if (result.status === 'failed' || result.status === 'error') {
+            failureEntries.push({
+              assertionResults: result.assertions as AssertionLike[],
+              error: result.error ?? null,
+            });
+            if (highRiskEndpointKeys.has(endpointKey(testCase.method, testCase.path))) {
+              highRiskFailures += 1;
+            }
+          }
+          Object.assign(sharedVariables, result.extractedVariables ?? {});
+          const storedBlockedReason =
+            result.status === 'blocked'
+              ? (caseBlockedReason ?? {
+                  code: result.blockedReason?.code ?? BLOCKED_REASON_CODES.UNRESOLVED_VARIABLE,
+                  message: result.error ?? '测试数据未就绪',
+                  ...(result.blockedReason?.variable
+                    ? { variable: result.blockedReason.variable }
+                    : {}),
+                })
+              : null;
 
           const artifacts: Record<string, unknown> = { ...(uiOutcome?.artifacts ?? {}) };
           try {
@@ -790,12 +1281,77 @@ export class RunsService {
             responseSnapshot: compactResultSnapshot(result.response ?? {}, artifactKey),
             assertionResults: result.assertions as unknown[],
             error: result.error ?? null,
+            blockedReason: storedBlockedReason
+              ? (storedBlockedReason as unknown as Record<string, unknown>)
+              : null,
+            dataTrace: dataTrace as unknown as Record<string, unknown>,
             artifacts,
             healed: uiOutcome?.healed ?? false,
             healRecords: (uiOutcome?.healRecords ?? []) as unknown[],
           });
 
           await this.updateCaseStats(testCase, result, uiOutcome?.healed ?? false);
+
+          // case-level teardown (best effort; failures schedule cleanup jobs and warnings)
+          for (const attempted of [...attemptedCaseFixtures].reverse()) {
+            const teardownOutcome = await this.fixtureExecutor.execute({
+              fixture: attempted.fixture,
+              phase: 'teardown',
+              scope: 'case',
+              context: {
+                projectId: run.projectId,
+                environment,
+                secrets: secretValues,
+                variables: {
+                  ...(environment.variables ?? {}),
+                  ...runFixtureOutputsFlat,
+                  ...sharedVariables,
+                  ...caseFixtureOutputsFlat,
+                  ...attempted.output,
+                },
+                datasetRow,
+                builtins: iterationBuiltins,
+                timeoutMs,
+                retries,
+                allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
+                actorId: run.createdBy,
+              },
+              runId,
+              resultId,
+            });
+            if (teardownOutcome.status !== 'passed') {
+              fixtureWarnings.push({
+                fixtureId: attempted.fixture.id,
+                fixtureName: attempted.fixture.name,
+                phase: 'teardown',
+                scope: 'case',
+                error: teardownOutcome.error ?? '清理失败',
+              });
+              try {
+                await this.lifecycle.scheduleCleanup({
+                  projectId: run.projectId,
+                  environmentId: environment.id,
+                  runId,
+                  fixtureId: attempted.fixture.id,
+                  resultId,
+                  scope: 'case',
+                  variables: {
+                    ...runFixtureOutputsFlat,
+                    ...sharedVariables,
+                    ...caseFixtureOutputsFlat,
+                    ...attempted.output,
+                  },
+                  builtins: iterationBuiltins,
+                  delaySeconds: cleanupDelaySeconds,
+                });
+              } catch (error) {
+                logger.warn(
+                  { err: error, runId, fixtureId: attempted.fixture.id },
+                  'failed to schedule cleanup',
+                );
+              }
+            }
+          }
 
           latestStats = {
             ...latestStats,
@@ -804,7 +1360,9 @@ export class RunsService {
             passed,
             failed,
             errors,
-            passRate: computePassRate(passed, completed),
+            blocked,
+            blockedReasons: buildBlockedReasonSummary(blockedReasonEntries),
+            passRate: computePassRate(passed, completed, blocked),
             progress: total > 0 ? Math.round((completed / total) * 100) : 100,
             durationMs: totalDuration,
             iterations: iterationRows.length,
@@ -819,9 +1377,71 @@ export class RunsService {
         if (cancelled) break;
       }
 
+      // run-level teardown (always attempted, even after failures/cancel)
+      for (const fixture of [...attemptedRunFixtures].reverse()) {
+        try {
+          const teardownOutcome = await this.fixtureExecutor.execute({
+            fixture,
+            phase: 'teardown',
+            scope: 'run',
+            context: {
+              projectId: run.projectId,
+              environment,
+              secrets: secretValues,
+              variables: {
+                ...(environment.variables ?? {}),
+                ...runFixtureOutputsFlat,
+              },
+              builtins: runBuiltins,
+              timeoutMs,
+              retries,
+              allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
+              actorId: run.createdBy,
+            },
+            runId,
+          });
+          if (teardownOutcome.status !== 'passed') {
+            fixtureWarnings.push({
+              fixtureId: fixture.id,
+              fixtureName: fixture.name,
+              phase: 'teardown',
+              scope: 'run',
+              error: teardownOutcome.error ?? '清理失败',
+            });
+            await this.lifecycle
+              .scheduleCleanup({
+                projectId: run.projectId,
+                environmentId: environment.id,
+                runId,
+                fixtureId: fixture.id,
+                scope: 'run',
+                variables: runFixtureOutputsFlat,
+                builtins: runBuiltins,
+                delaySeconds: cleanupDelaySeconds,
+              })
+              .catch((error) => {
+                logger.warn(
+                  { err: error, runId, fixtureId: fixture.id },
+                  'failed to schedule cleanup',
+                );
+              });
+          }
+        } catch (error) {
+          logger.warn({ err: error, runId, fixtureId: fixture.id }, 'run-level teardown failed');
+          fixtureWarnings.push({
+            fixtureId: fixture.id,
+            fixtureName: fixture.name,
+            phase: 'teardown',
+            scope: 'run',
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+
       const coverage = computePlanCoverage(executedEndpoints, planSnapshot.scope, endpointRefs);
       const failureReasons = buildFailureReasons(failureEntries);
-      let finalStatus: 'succeeded' | 'failed' | 'cancelled';
+      const blockedCases = [...blockedCaseMap.values()];
+      let finalStatus: 'succeeded' | 'failed' | 'cancelled' | 'blocked';
       let runError: string | null = null;
       if (cancelled) {
         finalStatus = 'cancelled';
@@ -831,10 +1451,12 @@ export class RunsService {
         runError = 'No cases were executed';
       } else if (failed > 0 || errors > 0) {
         finalStatus = 'failed';
+      } else if (passed === 0 && blocked > 0) {
+        finalStatus = 'blocked';
       } else {
         finalStatus = 'succeeded';
       }
-      const finalPassRate = computePassRate(passed, completed);
+      const finalPassRate = computePassRate(passed, completed, blocked);
       const planEvaluation: PlanEvaluation | null = planSnapshot.passCriteria
         ? evaluatePlanCriteria({
             criteria: planSnapshot.passCriteria,
@@ -843,6 +1465,8 @@ export class RunsService {
             coverage,
             highRiskFailures,
             cancelled,
+            blocked,
+            blockedCases,
           })
         : null;
       const finalStats = {
@@ -852,6 +1476,9 @@ export class RunsService {
         passed,
         failed,
         errors,
+        blocked,
+        blockedReasons: buildBlockedReasonSummary(blockedReasonEntries),
+        blockedCases,
         passRate: finalPassRate,
         progress: cancelled ? (total > 0 ? Math.round((completed / total) * 100) : 0) : 100,
         durationMs: totalDuration,
@@ -859,6 +1486,7 @@ export class RunsService {
         cases: orderedCases.length,
         endpointCoverage: coverage,
         failureReasons,
+        ...(fixtureWarnings.length > 0 ? { fixtureWarnings } : {}),
         ...(planEvaluation ? { planEvaluation } : {}),
         finishedAt: new Date().toISOString(),
       };
@@ -885,6 +1513,44 @@ export class RunsService {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       logger.warn({ err: error, runId }, 'api run failed');
+      // Best-effort run-level teardown on unexpected errors.
+      if (attemptedRunFixtures.length > 0 && run.environmentId) {
+        const [envRow] = await this.db.db
+          .select()
+          .from(environments)
+          .where(eq(environments.id, run.environmentId))
+          .limit(1);
+        if (envRow) {
+          const secretsForCleanup = await this.loadSecrets(run.projectId, envRow.id).catch(
+            () => ({}),
+          );
+          for (const fixture of [...attemptedRunFixtures].reverse()) {
+            await this.fixtureExecutor
+              .execute({
+                fixture,
+                phase: 'teardown',
+                scope: 'run',
+                context: {
+                  projectId: run.projectId,
+                  environment: envRow,
+                  secrets: secretsForCleanup,
+                  variables: { ...(envRow.variables ?? {}), ...runFixtureOutputsFlat },
+                  builtins: runBuiltins,
+                  timeoutMs: Number(
+                    (latestStats.options as { timeoutMs?: number } | undefined)?.timeoutMs ??
+                      this.config.runnerTimeoutMs,
+                  ),
+                  retries: 0,
+                  allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
+                },
+                runId,
+              })
+              .catch((teardownError) => {
+                logger.warn({ err: teardownError, runId }, 'best-effort teardown failed');
+              });
+          }
+        }
+      }
       const snapshot = (run.planSnapshot ?? {}) as { passCriteria?: PlanPassCriteria };
       const planEvaluation = snapshot.passCriteria
         ? evaluatePlanCriteria({
@@ -893,6 +1559,14 @@ export class RunsService {
             passRate: Number(latestStats.passRate ?? 0),
             coverage: { covered: 0, total: 0, ratio: 0 },
             highRiskFailures: 0,
+            blocked: Number(latestStats.blocked ?? 0),
+            blockedCases: Array.isArray(latestStats.blockedCases)
+              ? (latestStats.blockedCases as Array<{
+                  caseId: string;
+                  name: string;
+                  reason: string;
+                }>)
+              : [],
           })
         : undefined;
       await this.db.db
@@ -983,7 +1657,7 @@ export class RunsService {
 
   async cancelRun(projectId: string, runId: string) {
     const run = await this.getRun(projectId, runId);
-    if (['succeeded', 'failed', 'cancelled'].includes(run.status)) {
+    if (['succeeded', 'failed', 'cancelled', 'blocked'].includes(run.status)) {
       return run;
     }
     const [updated] = await this.db.db
@@ -1015,15 +1689,68 @@ export class RunsService {
           passCriteria: latestPlan.passCriteria,
         }
       : run.planSnapshot;
+    const options = (
+      (run.stats ?? {}) as {
+        options?: { timeoutMs?: number; retries?: number };
+      }
+    ).options;
     return this.createRun(projectId, userId, {
       ...(run.suiteId ? { suiteId: run.suiteId } : {}),
       ...(run.planId ? { planId: run.planId } : {}),
       ...(run.planId && Object.keys(planSnapshot ?? {}).length > 0 ? { planSnapshot } : {}),
       caseIds: run.caseIds,
+      fixtureIds: run.fixtureIds ?? [],
       ...(run.environmentId ? { environmentId: run.environmentId } : {}),
       ...(run.dataSetId ? { dataSetId: run.dataSetId } : {}),
+      ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+      ...(options?.retries !== undefined ? { retries: options.retries } : {}),
       name: `${run.name} (重试)`,
       trigger: 'retry',
+    });
+  }
+
+  async retryBlockedRun(projectId: string, userId: string, runId: string) {
+    const run = await this.getRun(projectId, runId);
+    if (['queued', 'running'].includes(run.status)) {
+      throw conflict('Run is still in progress');
+    }
+    const blockedRows = await this.db.db
+      .selectDistinct({ caseId: testResults.caseId })
+      .from(testResults)
+      .where(and(eq(testResults.runId, runId), eq(testResults.status, 'blocked')));
+    const caseIds = blockedRows.map((row) => row.caseId).filter((id): id is string => Boolean(id));
+    if (caseIds.length === 0) {
+      throw new AppError(ERROR_CODES.NO_BLOCKED_RESULTS, '该运行没有阻塞用例可重跑', 400);
+    }
+    const latestPlan = run.planId
+      ? await this.getPlan(projectId, run.planId).catch(() => null)
+      : null;
+    const planSnapshot = latestPlan
+      ? {
+          id: latestPlan.id,
+          name: latestPlan.name,
+          riskLevel: latestPlan.riskLevel,
+          scope: latestPlan.scope,
+          passCriteria: latestPlan.passCriteria,
+        }
+      : run.planSnapshot;
+    const options = (
+      (run.stats ?? {}) as {
+        options?: { timeoutMs?: number; retries?: number };
+      }
+    ).options;
+    return this.createRun(projectId, userId, {
+      ...(run.suiteId ? { suiteId: run.suiteId } : {}),
+      ...(run.planId ? { planId: run.planId } : {}),
+      ...(run.planId && Object.keys(planSnapshot ?? {}).length > 0 ? { planSnapshot } : {}),
+      caseIds,
+      fixtureIds: run.fixtureIds ?? [],
+      ...(run.environmentId ? { environmentId: run.environmentId } : {}),
+      ...(run.dataSetId ? { dataSetId: run.dataSetId } : {}),
+      ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+      ...(options?.retries !== undefined ? { retries: options.retries } : {}),
+      name: `${run.name} (重跑阻塞)`,
+      trigger: 'retry_blocked',
     });
   }
 
@@ -1061,6 +1788,8 @@ export class RunsService {
         responseSnapshot: testResults.responseSnapshot,
         assertionResults: testResults.assertionResults,
         error: testResults.error,
+        blockedReason: testResults.blockedReason,
+        dataTrace: testResults.dataTrace,
         artifacts: testResults.artifacts,
         healed: testResults.healed,
         healRecords: testResults.healRecords,
@@ -1083,9 +1812,34 @@ export class RunsService {
     return this.loadResultRows(runId);
   }
 
+  async listFixtureRuns(projectId: string, runId: string, resultId?: string) {
+    await this.getRun(projectId, runId);
+    const conditions = [eq(fixtureRuns.projectId, projectId), eq(fixtureRuns.runId, runId)];
+    if (resultId) conditions.push(eq(fixtureRuns.resultId, resultId));
+    return this.db.db
+      .select()
+      .from(fixtureRuns)
+      .where(and(...conditions))
+      .orderBy(asc(fixtureRuns.executedAt))
+      .limit(500);
+  }
+
   async getReport(projectId: string, runId: string) {
     const run = await this.getRunDetail(projectId, runId);
     const resultRows = await this.loadResultRows(runId);
+    const fixtureRunRows = await this.db.db
+      .select()
+      .from(fixtureRuns)
+      .where(and(eq(fixtureRuns.projectId, projectId), eq(fixtureRuns.runId, runId)))
+      .orderBy(asc(fixtureRuns.executedAt))
+      .limit(1000);
+    const fixtureRunsByResult = new Map<string, Array<Record<string, unknown>>>();
+    for (const fixtureRun of fixtureRunRows) {
+      if (!fixtureRun.resultId) continue;
+      const list = fixtureRunsByResult.get(fixtureRun.resultId) ?? [];
+      list.push(fixtureRun as unknown as Record<string, unknown>);
+      fixtureRunsByResult.set(fixtureRun.resultId, list);
+    }
     const stats = (run.stats ?? {}) as Record<string, unknown>;
     const results = resultRows.map((row) => {
       const assertions = (row.assertionResults ?? []) as AssertionLike[];
@@ -1112,6 +1866,9 @@ export class RunsService {
         status: row.status,
         durationMs: row.durationMs,
         error: row.error,
+        blockedReason: row.blockedReason ?? null,
+        dataTrace: row.dataTrace ?? {},
+        fixtureRuns: fixtureRunsByResult.get(row.id) ?? [],
         assertions,
         failedAssertions: assertions.filter((item) => item.passed === false),
         healed: row.healed,
@@ -1205,6 +1962,8 @@ export class RunsService {
         environmentBaseUrl: run.environmentBaseUrl,
         dataSetId: run.dataSetId,
         dataSetName: run.dataSetName,
+        fixtureIds: run.fixtureIds ?? [],
+        dataPlan: run.dataPlan ?? {},
         caseIds: run.caseIds,
         stats: run.stats,
         shareToken: run.shareToken,
@@ -1221,6 +1980,38 @@ export class RunsService {
         passed: Number(stats.passed ?? 0),
         failed: Number(stats.failed ?? 0),
         errors: Number(stats.errors ?? 0),
+        blocked: Number(
+          stats.blocked ?? results.filter((item) => item.status === 'blocked').length,
+        ),
+        blockedReasons:
+          stats.blockedReasons ??
+          buildBlockedReasonSummary(
+            results
+              .filter((item) => item.status === 'blocked')
+              .map((item) => {
+                const reason = (item.blockedReason ?? {}) as Record<string, unknown>;
+                return {
+                  code: typeof reason.code === 'string' ? reason.code : 'unknown',
+                  message: typeof reason.message === 'string' ? reason.message : undefined,
+                };
+              }),
+          ),
+        blockedCases:
+          stats.blockedCases ??
+          results
+            .filter((item) => item.status === 'blocked')
+            .map((item) => {
+              const reason = (item.blockedReason ?? {}) as Record<string, unknown>;
+              return {
+                caseId: item.caseId ?? '',
+                name: item.caseName,
+                reason:
+                  typeof reason.message === 'string'
+                    ? reason.message
+                    : (item.error ?? '测试数据未就绪'),
+              };
+            }),
+        fixtureWarnings: stats.fixtureWarnings ?? [],
         durationMs: Number(
           stats.durationMs ?? results.reduce((sum, item) => sum + item.durationMs, 0),
         ),
@@ -1248,6 +2039,7 @@ export class RunsService {
         },
       },
       defects: defectSummary,
+      fixtureRuns: fixtureRunRows,
       results,
     };
   }

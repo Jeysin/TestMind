@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { uuidv7 } from '@testmind/shared';
+import { ERROR_CODES, uuidv7 } from '@testmind/shared';
 import {
   and,
   asc,
@@ -15,7 +15,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import { conflict, notFound, validationError } from '../../common/errors';
+import { AppError, conflict, notFound, validationError } from '../../common/errors';
 import { DbService } from '../../db/db.service';
 import {
   defectActivities,
@@ -238,6 +238,16 @@ export class DefectsService {
     return row;
   }
 
+  private assertResultNotBlocked(result: { status: string }) {
+    if (result.status === 'blocked') {
+      throw new AppError(
+        ERROR_CODES.DEFECT_FROM_BLOCKED_RESULT,
+        '测试数据未就绪（blocked）不是产品缺陷，请先处理阻塞原因后再创建缺陷',
+        400,
+      );
+    }
+  }
+
   private async buildEvidenceFromResult(projectId: string, resultId: string) {
     const result = await this.assertResultRow(projectId, resultId);
     const [run] = await this.db.db
@@ -410,6 +420,7 @@ export class DefectsService {
 
     if (resultId) {
       const built = await this.buildEvidenceFromResult(projectId, resultId);
+      this.assertResultNotBlocked(built.result);
       evidence = built.evidence;
       caseId = caseId ?? built.result.caseId;
       runId = runId ?? built.result.runId;
@@ -454,6 +465,7 @@ export class DefectsService {
     await this.assertAssignee(projectId, input.assigneeId);
     const built = await this.buildEvidenceFromResult(projectId, input.resultId);
     const { result, run, caseRow, failedAssertions, evidence } = built;
+    this.assertResultNotBlocked(result);
 
     const [openDefect] = await this.db.db
       .select({ id: defects.id, code: defects.code })
@@ -1043,7 +1055,7 @@ export class DefectsService {
         .from(testRuns)
         .where(eq(testRuns.id, row.regressionRunId))
         .limit(1);
-      if (regRun && ['succeeded', 'failed', 'cancelled'].includes(regRun.status)) {
+      if (regRun && ['succeeded', 'failed', 'cancelled', 'blocked'].includes(regRun.status)) {
         await this.evaluateRegression(projectId, defectId, row.regressionRunId, null);
         row = await this.getDefectRow(projectId, defectId);
       }
@@ -1311,7 +1323,7 @@ export class DefectsService {
     let finishedRun = run;
     for (;;) {
       const current = await this.runs.getRun(projectId, run.id);
-      if (['succeeded', 'failed', 'cancelled'].includes(current.status)) {
+      if (['succeeded', 'failed', 'cancelled', 'blocked'].includes(current.status)) {
         finishedRun = current;
         break;
       }
@@ -1323,7 +1335,7 @@ export class DefectsService {
     }
 
     let outcome: RegressionOutcome | 'pending' = 'pending';
-    if (['succeeded', 'failed', 'cancelled'].includes(finishedRun.status)) {
+    if (['succeeded', 'failed', 'cancelled', 'blocked'].includes(finishedRun.status)) {
       const evaluated = await this.evaluateRegression(projectId, defectId, run.id, actorId);
       outcome = evaluated.outcome;
     }
@@ -1406,7 +1418,7 @@ export class DefectsService {
     }
     const outcome = evaluateRegressionOutcome(run.status, results);
     const failedResultIds = results
-      .filter((item) => item.status !== 'passed')
+      .filter((item) => item.status === 'failed' || item.status === 'error')
       .map((item) => item.id);
     const firstResultId = failedResultIds[0] ?? results[0]?.id ?? null;
     const now = new Date();

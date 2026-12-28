@@ -22,12 +22,13 @@ type CaseRow = typeof testCases.$inferSelect;
 type ProposalRow = typeof uiHealProposals.$inferSelect;
 
 export interface UiExecutionOutcome {
-  status: 'passed' | 'failed' | 'error';
+  status: 'passed' | 'failed' | 'error' | 'blocked';
   durationMs: number;
   request: Record<string, unknown>;
   response: Record<string, unknown>;
   assertions: Array<Record<string, unknown>>;
   error: string | null;
+  blockedReason?: { code: string; message: string; variable?: string };
   healed: boolean;
   healRecords: UiHealEventRecord[];
   artifacts: Record<string, unknown>;

@@ -57,6 +57,10 @@ export interface ExecuteCaseInput {
   secrets?: Record<string, string>;
   datasetRow?: Record<string, unknown>;
   extraVariables?: Record<string, string>;
+  /** Explicit variable bindings resolved by the server; override implicit layers (except builtins). */
+  explicitVariables?: Record<string, string>;
+  /** Reserved built-in variables (e.g. __run_id / __run_suffix) injected last and never overridden. */
+  builtins?: Record<string, string>;
   timeoutMs?: number;
   retries?: number;
   allowPrivateNetwork?: boolean;
@@ -78,12 +82,19 @@ export interface ResponseSnapshot {
   truncated?: boolean;
 }
 
+export interface BlockedReason {
+  code: string;
+  message: string;
+  variable?: string;
+}
+
 export interface ExecutionResult {
-  status: 'passed' | 'failed' | 'error';
+  status: 'passed' | 'failed' | 'error' | 'blocked';
   durationMs: number;
   request: Record<string, unknown>;
   response: ResponseSnapshot | null;
   assertions: AssertionResult[];
   error?: string;
+  blockedReason?: BlockedReason;
   extractedVariables: Record<string, string>;
 }

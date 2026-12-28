@@ -30,6 +30,7 @@
     "drizzle-orm": "^0.45.4",
     "ioredis": "^6.2.0",
     "jsonwebtoken": "^9.0.3",
+    "mysql2": "^3.27.0",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "reflect-metadata": "^0.2.2",

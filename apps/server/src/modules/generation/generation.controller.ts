@@ -30,9 +30,16 @@ const createTaskSchema = z.object({
     'test_data_sets',
     'business_flows',
     'endpoint_schemas',
+    'data_fixtures',
+    'data_binding_suggestions',
+    'case_data_requirements_backfill',
   ]),
   planId: z.string().uuid().optional(),
   modelId: z.string().uuid().optional(),
+  environmentId: z.string().uuid().optional(),
+  caseIds: z.array(z.string().uuid()).max(200).optional(),
+  fixtureIds: z.array(z.string().uuid()).max(50).optional(),
+  requirement: z.record(z.string(), z.unknown()).optional(),
   prompt: z.string().max(2000).optional(),
   locale: z.enum(SUPPORTED_LOCALES).optional(),
   mode: z.enum(['full', 'fill_gaps']).optional(),
@@ -59,6 +66,8 @@ const createPlanSchema = z.object({
       maxHighRiskFailures: z.number(),
     })
     .optional(),
+  fixtureIds: z.array(z.string().uuid()).max(50).optional(),
+  defaultDataSetId: z.string().uuid().nullable().optional(),
 });
 
 const createCaseSchema = z.object({
@@ -70,6 +79,8 @@ const createCaseSchema = z.object({
   request: z.record(z.string(), z.unknown()).optional(),
   assertions: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
   variables: z.array(z.record(z.string(), z.unknown())).max(100).optional(),
+  dataRequirements: z.array(z.record(z.string(), z.unknown())).max(100).optional(),
+  fixtureIds: z.array(z.string().uuid()).max(50).optional(),
   tags: z.array(z.string().min(1).max(60)).max(30).optional(),
   scripts: z
     .object({
@@ -101,6 +112,8 @@ const updatePlanSchema = z.object({
     })
     .optional(),
   summary: z.string().max(2000).optional(),
+  fixtureIds: z.array(z.string().uuid()).max(50).optional(),
+  defaultDataSetId: z.string().uuid().nullable().optional(),
 });
 
 const updateCaseSchema = z.object({
@@ -111,6 +124,8 @@ const updateCaseSchema = z.object({
   request: z.record(z.string(), z.unknown()).optional(),
   assertions: z.array(z.record(z.string(), z.unknown())).optional(),
   variables: z.array(z.record(z.string(), z.unknown())).optional(),
+  dataRequirements: z.array(z.record(z.string(), z.unknown())).optional(),
+  fixtureIds: z.array(z.string().uuid()).max(50).optional(),
   scenario: z.string().min(1).max(40).optional(),
   confidence: z.number().min(0).max(1).optional(),
   tags: z.array(z.string().min(1).max(60)).max(30).optional(),

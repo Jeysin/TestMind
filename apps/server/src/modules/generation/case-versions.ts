@@ -7,6 +7,8 @@ export const CASE_SNAPSHOT_FIELDS = [
   'request',
   'assertions',
   'variables',
+  'dataRequirements',
+  'fixtureIds',
   'tags',
   'scripts',
   'extractions',

@@ -28,6 +28,8 @@ const createSuiteSchema = z.object({
   description: z.string().max(2000).optional(),
   type: suiteTypeSchema.optional(),
   caseIds: z.array(z.string().uuid()).max(500).optional(),
+  fixtureIds: z.array(z.string().uuid()).max(50).optional(),
+  defaultDataSetId: z.string().uuid().nullable().optional(),
 });
 
 const updateSuiteSchema = z.object({
@@ -35,17 +37,21 @@ const updateSuiteSchema = z.object({
   description: z.string().max(2000).optional(),
   type: suiteTypeSchema.optional(),
   caseIds: z.array(z.string().uuid()).max(500).optional(),
+  fixtureIds: z.array(z.string().uuid()).max(50).optional(),
+  defaultDataSetId: z.string().uuid().nullable().optional(),
 });
 
 const runSuiteSchema = z.object({
   environmentId: z.string().uuid().optional(),
   dataSetId: z.string().uuid().optional(),
+  fixtureIds: z.array(z.string().uuid()).max(50).optional(),
   name: z.string().min(1).max(200).optional(),
 });
 
 const runPlanSchema = z.object({
   environmentId: z.string().uuid().optional(),
   dataSetId: z.string().uuid().optional(),
+  fixtureIds: z.array(z.string().uuid()).max(50).optional(),
   name: z.string().min(1).max(200).optional(),
   timeoutMs: z.number().int().min(100).max(120000).optional(),
   retries: z.number().int().min(0).max(3).optional(),
@@ -68,6 +74,7 @@ const createRunSchema = z.object({
   caseIds: z.array(z.string().uuid()).max(500).optional(),
   environmentId: z.string().uuid().optional(),
   dataSetId: z.string().uuid().optional(),
+  fixtureIds: z.array(z.string().uuid()).max(50).optional(),
   name: z.string().min(1).max(200).optional(),
   timeoutMs: z.number().int().min(100).max(120000).optional(),
   retries: z.number().int().min(0).max(3).optional(),
@@ -224,6 +231,16 @@ export class RunsController {
     return { items: await this.runs.listResults(projectId, runId) };
   }
 
+  @Get(':runId/fixture-runs')
+  @RequireRole('viewer')
+  async fixtureRuns(
+    @Param('projectId') projectId: string,
+    @Param('runId') runId: string,
+    @Query('resultId') resultId?: string,
+  ) {
+    return { items: await this.runs.listFixtureRuns(projectId, runId, resultId) };
+  }
+
   @Get(':runId/results/:resultId/artifact')
   @RequireRole('viewer')
   async artifact(
@@ -248,6 +265,16 @@ export class RunsController {
     @CurrentUser() user: UserSummary,
   ) {
     return this.runs.retryRun(projectId, user.id, runId);
+  }
+
+  @Post(':runId/retry-blocked')
+  @RequireRole('member')
+  async retryBlocked(
+    @Param('projectId') projectId: string,
+    @Param('runId') runId: string,
+    @CurrentUser() user: UserSummary,
+  ) {
+    return this.runs.retryBlockedRun(projectId, user.id, runId);
   }
 
   @Post(':runId/share')
@@ -286,7 +313,7 @@ export class RunsController {
               finishedAt: run.finishedAt,
             }),
           } as MessageEvent);
-          if (['succeeded', 'failed', 'cancelled'].includes(run.status)) {
+          if (['succeeded', 'failed', 'cancelled', 'blocked'].includes(run.status)) {
             stopped = true;
             subscriber.complete();
             return;

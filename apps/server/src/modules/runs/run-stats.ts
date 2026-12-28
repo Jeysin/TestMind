@@ -75,9 +75,26 @@ export function buildFailureReasons(
     .slice(0, limit);
 }
 
-export function computePassRate(passed: number, completed: number): number {
-  if (completed <= 0) return 0;
-  return Number((passed / completed).toFixed(4));
+export function computePassRate(passed: number, completed: number, blocked = 0): number {
+  const executed = Math.max(0, completed - blocked);
+  if (executed <= 0) return 0;
+  return Number((passed / executed).toFixed(4));
+}
+
+export function buildBlockedReasonSummary(
+  entries: Array<{ code?: string; message?: string }>,
+): Array<{ code: string; message: string; count: number }> {
+  const map = new Map<string, { code: string; message: string; count: number }>();
+  for (const entry of entries) {
+    const code = entry.code ?? 'unknown';
+    const existing = map.get(code);
+    if (existing) {
+      existing.count += 1;
+      continue;
+    }
+    map.set(code, { code, message: entry.message ?? code, count: 1 });
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count);
 }
 
 export function summarizeAssertions(assertionResults: AssertionLike[] | undefined): {

@@ -18,6 +18,7 @@ import { EllipsisText } from '@/components/EllipsisText';
 import { useI18n } from '@/i18n';
 import { enumLabel, enumOptions, enumTagMeta } from '@/i18n/enums';
 import {
+  dataFixturesApi,
   dataSetsApi,
   environmentsApi,
   listAllTestCases,
@@ -25,6 +26,7 @@ import {
   type TestSuite,
 } from '@/services/api';
 import { AiGenerateButton } from './AiGenerateButton';
+import { PreflightResultView, usePreflightQuery } from './RunPreflight';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
 interface SuiteFormValues {
@@ -32,11 +34,14 @@ interface SuiteFormValues {
   description?: string;
   type: string;
   caseIds?: string[];
+  fixtureIds?: string[];
+  defaultDataSetId?: string;
 }
 
 interface RunFormValues {
   environmentId?: string;
   dataSetId?: string;
+  fixtureIds?: string[];
   name?: string;
 }
 
@@ -66,6 +71,23 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
     queryKey: ['project', projectId, 'data-sets'],
     queryFn: () => dataSetsApi.list(projectId),
   });
+  const fixturesQuery = useQuery({
+    queryKey: ['project', projectId, 'data-fixtures', 'approved'],
+    queryFn: () => dataFixturesApi.list(projectId, { status: 'approved' }),
+  });
+  const runEnvId = Form.useWatch('environmentId', runForm);
+  const runDataSetId = Form.useWatch('dataSetId', runForm);
+  const runFixtureIds = Form.useWatch('fixtureIds', runForm);
+  const preflightQuery = usePreflightQuery(
+    projectId,
+    {
+      ...(runningSuite ? { suiteId: runningSuite.id } : {}),
+      ...(runEnvId ? { environmentId: runEnvId } : {}),
+      ...(runDataSetId ? { dataSetId: runDataSetId } : {}),
+      ...(runFixtureIds ? { fixtureIds: runFixtureIds } : {}),
+    },
+    Boolean(runningSuite && runEnvId && (runningSuite.caseIds?.length ?? 0) > 0),
+  );
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'suites'] });
@@ -84,6 +106,8 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
         description: values.description ?? '',
         type: values.type,
         caseIds: values.caseIds ?? [],
+        fixtureIds: values.fixtureIds ?? [],
+        defaultDataSetId: values.defaultDataSetId ?? null,
       };
       return editing
         ? suitesApi.update(projectId, editing.id, body)
@@ -112,6 +136,7 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
       suitesApi.run(projectId, suiteId, {
         ...(values.environmentId ? { environmentId: values.environmentId } : {}),
         ...(values.dataSetId ? { dataSetId: values.dataSetId } : {}),
+        ...(values.fixtureIds ? { fixtureIds: values.fixtureIds } : {}),
         ...(values.name ? { name: values.name } : {}),
       }),
     onSuccess: (run) => {
@@ -128,10 +153,19 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
   const caseMap = new Map(cases.map((item) => [item.id, item]));
   const environments = environmentsQuery.data?.items ?? [];
   const dataSets = dataSetsQuery.data?.items ?? [];
+  const approvedFixtures = fixturesQuery.data?.items ?? [];
+  const dataSetNameById = new Map(dataSets.map((item) => [item.id, item.name]));
 
   const openCreate = () => {
     setEditing(null);
-    form.setFieldsValue({ name: '', description: '', type: 'custom', caseIds: [] });
+    form.setFieldsValue({
+      name: '',
+      description: '',
+      type: 'custom',
+      caseIds: [],
+      fixtureIds: [],
+      defaultDataSetId: undefined,
+    });
     setModalOpen(true);
   };
 
@@ -142,6 +176,8 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
       description: suite.description,
       type: suite.type,
       caseIds: suite.caseIds,
+      fixtureIds: suite.fixtureIds ?? [],
+      defaultDataSetId: suite.defaultDataSetId ?? undefined,
     });
     setModalOpen(true);
   };
@@ -150,7 +186,8 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
     setRunningSuite(suite);
     runForm.setFieldsValue({
       environmentId: environments[0]?.id,
-      dataSetId: undefined,
+      dataSetId: suite.defaultDataSetId ?? undefined,
+      fixtureIds: suite.fixtureIds ?? [],
       name: '',
     });
   };
@@ -209,6 +246,29 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
             title: t('用例数'),
             width: 90,
             render: (_, record) => record.caseIds?.length ?? 0,
+          },
+          {
+            title: t('数据配置'),
+            width: 190,
+            render: (_, record) => {
+              const fixtures = record.fixtureIds ?? [];
+              const dataSetName = record.defaultDataSetId
+                ? dataSetNameById.get(record.defaultDataSetId)
+                : undefined;
+              if (fixtures.length === 0 && !dataSetName) {
+                return <span style={{ color: 'var(--tm-text-tertiary)' }}>-</span>;
+              }
+              return (
+                <Space wrap size={4}>
+                  {dataSetName && (
+                    <Tag color="geekblue">{t('默认数据集：{name}', { name: dataSetName })}</Tag>
+                  )}
+                  {fixtures.length > 0 && (
+                    <Tag color="purple">{t('夹具 {count}', { count: fixtures.length })}</Tag>
+                  )}
+                </Space>
+              );
+            },
           },
           {
             title: t('用例预览'),
@@ -347,6 +407,50 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
                   </Form.Item>
                 ),
               },
+              {
+                key: 'data',
+                label: t('数据配置'),
+                forceRender: true,
+                children: (
+                  <div>
+                    <Form.Item label={t('前置造数夹具（可选，仅已批准夹具）')} name="fixtureIds">
+                      <Select
+                        mode="multiple"
+                        allowClear
+                        showSearch
+                        optionFilterProp="label"
+                        style={{ width: '100%' }}
+                        placeholder={t('选择套件运行时自动执行 Setup / Teardown 的夹具')}
+                        loading={fixturesQuery.isLoading}
+                        options={approvedFixtures.map((fixture) => ({
+                          value: fixture.id,
+                          label:
+                            (fixture.provides ?? []).length > 0
+                              ? `${fixture.name}（${t('提供')}：${fixture.provides.join(', ')}）`
+                              : fixture.name,
+                        }))}
+                      />
+                    </Form.Item>
+                    <Form.Item label={t('默认数据集（可选）')} name="defaultDataSetId">
+                      <Select
+                        allowClear
+                        style={{ width: '100%' }}
+                        placeholder={t('套件运行时默认使用的数据集')}
+                        options={dataSets.map((item) => ({
+                          value: item.id,
+                          label: t('{name}（{count} 行）', {
+                            name: item.name,
+                            count: item.rows.length,
+                          }),
+                        }))}
+                      />
+                    </Form.Item>
+                    <div style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
+                      {t('运行套件时仍可覆盖默认数据集与夹具；未就绪用例会被标记为阻塞。')}
+                    </div>
+                  </div>
+                ),
+              },
             ]}
           />
         </Form>
@@ -407,6 +511,28 @@ export function SuitesTab({ projectId, role }: { projectId: string; role: string
               }))}
             />
           </Form.Item>
+          <Form.Item label={t('前置造数夹具（可选，仅已批准夹具）')} name="fixtureIds">
+            <Select
+              mode="multiple"
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder={t('追加本次运行执行的夹具（默认继承套件配置）')}
+              loading={fixturesQuery.isLoading}
+              options={approvedFixtures.map((fixture) => ({
+                value: fixture.id,
+                label:
+                  (fixture.provides ?? []).length > 0
+                    ? `${fixture.name}（${t('提供')}：${fixture.provides.join(', ')}）`
+                    : fixture.name,
+              }))}
+            />
+          </Form.Item>
+          <PreflightResultView
+            result={preflightQuery.data}
+            loading={preflightQuery.isLoading}
+            error={preflightQuery.error as Error | null}
+          />
         </Form>
       </Drawer>
     </div>

@@ -7,9 +7,9 @@ export const PROMPT_SAFETY_GUARD =
 
 export const PROMPT_VERSIONS = {
   testPlan: 'v6',
-  apiCases: 'v4',
+  apiCases: 'v5',
   testSuites: 'v1',
-  testDataSets: 'v1',
+  testDataSets: 'v2',
   businessFlows: 'v1',
   endpointSchemas: 'v5',
   updateProposal: 'v2',
@@ -19,6 +19,9 @@ export const PROMPT_VERSIONS = {
   uiHeal: 'v1',
   desktopUiCases: 'v1',
   desktopUiHeal: 'v1',
+  dataFixtures: 'v1',
+  dataBindingSuggestions: 'v1',
+  caseDataRequirementsBackfill: 'v1',
 } as const;
 
 const USER_PROMPT_RULE =
@@ -132,6 +135,17 @@ export interface ApiCaseTargetCell {
   requiresAuth?: boolean;
 }
 
+export interface ApiCaseDataContext {
+  envVariables?: string[];
+  resources?: Array<{
+    name: string;
+    description?: string;
+    type?: string;
+    sensitive?: boolean;
+  }>;
+  fixtures?: Array<{ id: string; name: string; provides: string[] }>;
+}
+
 export function buildApiCasesMessages(
   context: SystemContext,
   options: {
@@ -141,6 +155,7 @@ export function buildApiCasesMessages(
     targetCells?: ApiCaseTargetCell[];
     prompt?: string;
     locale?: OutputLocale;
+    dataContext?: ApiCaseDataContext;
   } = {},
 ): ChatMessage[] {
   const system = `You are a senior API test designer. Generate executable API test cases for the given endpoints.
@@ -169,6 +184,17 @@ Return JSON only with this shape:
         {"type":"responseTime","expected":number}
       ],
       "variables": [{"name":string,"source":string,"example":string}],
+      "dataRequirements": [
+        {
+          "variable": string,
+          "description": string,
+          "kind": "entity|state|scalar|boundary",
+          "entity": string,
+          "condition": string,
+          "required": boolean,
+          "suggestedProviders": ["env"|"dataset"|"data_resource"|"fixture"|"extractor"|"literal"]
+        }
+      ],
       "confidence": number,
       "rationale": string
     }
@@ -184,11 +210,16 @@ Rules:
 - Use scenario "not_found" with a non-existent id (for example "999999") and expect 404 for endpoints with path params.
 - Use scenario "negative" with missing required fields and expect 400.
 - Use scenario "exception" with invalid field types and expect 400.
-- Use scenario "boundary" with valid boundary values (enum extremes / min-max values).
+- Use scenario "boundary" with valid boundary values (enum extremes / min-max values) ONLY for pure parameter boundaries; if the boundary depends on an existing business state, declare a dataRequirement instead of inventing a fake identity.
 - Use scenario "idempotency" for write operations; set an Idempotency-Key header variable and expect the success status.
 - For positive, boundary and idempotency scenarios, use the endpoint successCode from targetCells/context when provided (for example 200 or 201) instead of guessing a different 2xx status.
 - Provide every path parameter in request.pathParams for each "{name}" placeholder in the endpoint path; use a non-existent value such as "999999" for not_found scenarios.
-- Variables referenced as {{name}} MUST be declared in variables with a safe example value. Prefer literal sample values when a variable is not needed.
+- DATA RULES (critical):
+  - For positive / boundary(stateful) / idempotency cases, entity identifiers and stateful fields (such as memberId, orderId, status, amount) MUST use {{variable}} placeholders instead of hardcoded fake values. Declare these variables in variables with an empty example ("") and add a matching dataRequirements entry describing what the data must be. Do not invent a fake ID in the request.
+  - If dataContext.resources contains a resource whose name matches the variable, reuse that exact name so it can be bound automatically. You may also suggest "fixture" or "dataset" providers.
+  - For unique fields such as phone/email/name, you may use the built-in placeholder {{__run_suffix}} or {{__uuid}}. Built-in placeholders start with "__" and must NOT be declared in variables.
+  - For not_found / negative / exception / auth scenarios, keep non-existent or invalid literal values and do NOT declare required dataRequirements (dataRequirements may be []).
+  - Variables referenced as {{name}} (not starting with "__") MUST be declared in variables. For data-dependent variables use example "" (do not provide a real-looking fake ID).
 - Do not generate duplicate cases with the same method + path + scenario.
 - ${languageRule(options.locale)}
 - ${USER_PROMPT_RULE}
@@ -202,6 +233,7 @@ Rules:
       existingSignatures: options.existingSignatures ?? [],
       endpointRefs: options.endpointRefs ?? null,
       targetCells: options.targetCells ?? null,
+      ...(options.dataContext ? { dataContext: options.dataContext } : {}),
       ...(options.prompt ? { userPrompt: options.prompt } : {}),
     },
     null,
@@ -337,7 +369,8 @@ Rules:
 - rows must be a non-empty array of JSON objects; each row should use the same field names.
 - Keep values realistic, safe fake data (e.g. example.com, demo values); never include real credentials, tokens or personal data.
 - Prefer 1-3 focused datasets (e.g. valid inputs, boundary values, invalid inputs).
-- Field names should match variables or request fields from the provided cases and endpoints.
+- Field names MUST align with the variables / dataRequirements from the provided cases and endpoints so fields can be bound automatically.
+- Rows may reference the built-in placeholders {{__run_suffix}}, {{__uuid}}, {{__iteration}} in string values to keep data unique per run; do not invent other placeholders.
 - ${languageRule(input.locale)}
 - ${USER_PROMPT_RULE}
 - ${PROMPT_SAFETY_GUARD}
@@ -629,6 +662,156 @@ Rules:
 - Do not claim degradation when baselineComparison.available is false; state that no baseline exists instead.
 - Suspected bottlenecks are hypotheses, never assert root causes without evidence; confidence must be between 0 and 1 (<= 0.7 for hypotheses).
 - If thresholds failed, mention which threshold expressions failed.
+- ${languageRule(input.locale)}
+- ${PROMPT_SAFETY_GUARD}
+- Do not include markdown fences.`;
+  const user = JSON.stringify(input, null, 2);
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
+export interface DataFixturePromptInput {
+  requirement?: Record<string, unknown>;
+  cases?: Array<Record<string, unknown>>;
+  endpoints: Array<Record<string, unknown>>;
+  resources?: Array<Record<string, unknown>>;
+  existingFixtures?: Array<Record<string, unknown>>;
+  environment?: { name?: string; baseUrl?: string } | null;
+  prompt?: string;
+  locale?: OutputLocale;
+}
+
+export function buildDataFixturesMessages(input: DataFixturePromptInput): ChatMessage[] {
+  const system = `You are a senior test data engineer. Design an API fixture (setup steps + optional teardown steps) that prepares the missing test data for the given test cases.
+Return JSON only with this shape:
+{
+  "fixtures": [
+    {
+      "name": string,
+      "description": string,
+      "setupSteps": [
+        {
+          "name": string,
+          "method": "GET|POST|PUT|PATCH|DELETE",
+          "path": "/relative/path",
+          "request": { "pathParams": object, "query": object, "headers": object, "body": any, "auth": boolean },
+          "assertions": [{"type":"status","expected":number}],
+          "extractions": [{"name": string, "path": "$.id", "source": "body|header|status"}]
+        }
+      ],
+      "teardownSteps": [ /* same step shape; optional cleanup steps */ ],
+      "provides": [string],
+      "covers": [{"caseId"?: string, "variable": string}],
+      "confidence": number,
+      "rationale": string,
+      "warnings": [string]
+    }
+  ],
+  "unresolved": [
+    { "caseId"?: string, "variable": string, "reason": string, "suggestions": [string] }
+  ]
+}
+Rules:
+- Every setupStep/teardownStep method+path MUST exist in the provided endpoints list (path template placeholders allowed). Never invent endpoints or fields that are not supported by the provided request/response schemas.
+- Build valid request bodies using the provided requestSchema. Use {{__run_suffix}} for unique values (phone/email/name suffix) to avoid conflicts across runs. Built-in placeholders start with "__" and are not declared in variables.
+- Add a status assertion matching the endpoint successCode for every step; extract created identifiers into variables using extractions.
+- The "provides" array MUST list the extraction names that satisfy the requested variables.
+- Prefer adding teardownSteps that clean up created data (e.g. DELETE by extracted id). Mark destructive steps clearly in step names.
+- If no available endpoint combination can create the required data/state, do NOT fabricate endpoints: return fixtures: [] and put each unsatisfied variable in unresolved with a clear reason and suggestions (bind a data resource, use a dataset, or create a fixture manually).
+- Never include real credentials, tokens or personal data.
+- ${languageRule(input.locale)}
+- ${USER_PROMPT_RULE}
+- ${PROMPT_SAFETY_GUARD}
+- Do not include markdown fences.`;
+  const user = JSON.stringify(input, null, 2);
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
+export interface DataBindingSuggestionsPromptInput {
+  cases: Array<Record<string, unknown>>;
+  resources?: Array<Record<string, unknown>>;
+  fixtures?: Array<Record<string, unknown>>;
+  datasets?: Array<Record<string, unknown>>;
+  envVariables?: string[];
+  locale?: OutputLocale;
+}
+
+export function buildDataBindingSuggestionsMessages(
+  input: DataBindingSuggestionsPromptInput,
+): ChatMessage[] {
+  const system = `You are a senior test data engineer. Suggest data bindings for unresolved test case data requirements using ONLY the available data sources.
+Return JSON only with this shape:
+{
+  "suggestions": [
+    {
+      "caseId": string,
+      "variable": string,
+      "action": "bind_env" | "bind_dataset" | "bind_resource" | "attach_fixture",
+      "key": string,
+      "fixtureId": string,
+      "datasetId": string,
+      "rationale": string,
+      "confidence": number
+    }
+  ]
+}
+Rules:
+- Only suggest bindings that reference an existing env variable, resource name, dataset field or approved fixture from the input. Never invent names or ids.
+- Keep caseId and variable exactly as provided.
+- Prefer resource / existing fixture / dataset / env in that order when multiple choices exist.
+- If nothing fits, skip the requirement rather than inventing a source.
+- ${languageRule(input.locale)}
+- ${PROMPT_SAFETY_GUARD}
+- Do not include markdown fences.`;
+  const user = JSON.stringify(input, null, 2);
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ];
+}
+
+export interface CaseDataRequirementsBackfillPromptInput {
+  cases: Array<Record<string, unknown>>;
+  locale?: OutputLocale;
+}
+
+export function buildCaseDataRequirementsBackfillMessages(
+  input: CaseDataRequirementsBackfillPromptInput,
+): ChatMessage[] {
+  const system = `You are a senior API test engineer. Review existing test cases and suggest declarative data requirements plus variable bindings for hardcoded data without changing test intent.
+Return JSON only with this shape:
+{
+  "suggestions": [
+    {
+      "caseId": string,
+      "upToDate": boolean,
+      "dataRequirements": [
+        {
+          "variable": string,
+          "description": string,
+          "kind": "entity|state|scalar|boundary",
+          "entity": string,
+          "condition": string,
+          "required": boolean
+        }
+      ],
+      "variables": [
+        { "name": string, "source": string, "example": string }
+      ],
+      "rationale": string
+    }
+  ]
+}
+Rules:
+- Only suggest changes for scenarios that represent data-dependent positive/boundary/idempotency checks; leave not_found/negative/exception/auth cases as upToDate=true.
+- Never invent new endpoints; keep method/path untouched (this task only proposes dataRequirements and variables).
+- Variables must use the existing variable names from each case when possible, and data-dependent variables should have an empty example ("") so the platform can resolve real data at runtime.
+- Do not include secrets or personal data.
 - ${languageRule(input.locale)}
 - ${PROMPT_SAFETY_GUARD}
 - Do not include markdown fences.`;

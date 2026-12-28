@@ -20,7 +20,7 @@ import {
   Tag,
   Tooltip,
 } from 'antd';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AiGenerationProgress } from '@/components/AiGenerationProgress';
 import { EllipsisText } from '@/components/EllipsisText';
 import { formatDateTime, useI18n } from '@/i18n';
@@ -37,7 +37,10 @@ import {
   assetsApi,
   type CaseDiffEntry,
   type CaseRecentResult,
+  type CaseVariableDefinition,
   type CaseVersionSummary,
+  type DataRequirement,
+  environmentsApi,
   suitesApi,
   systemModelApi,
   type TestCase,
@@ -50,6 +53,8 @@ import {
   uiApi,
 } from '@/services/api';
 import { AiGenerateButton } from './AiGenerateButton';
+import { CaseDataPanel } from './CaseDataPanel';
+import { suggestionText } from './data-helpers';
 import { EndpointPicker } from './EndpointPicker';
 import { CaseEditorModal, type UiPlatformView } from './UiCaseEditorModal';
 import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
@@ -194,7 +199,42 @@ interface CaseFormValues {
   changeSummary?: string;
 }
 
-type CaseDrawerTab = 'basic' | 'request' | 'assertions' | 'scripts' | 'history' | 'runtime';
+type CaseDrawerTab =
+  'basic' | 'request' | 'assertions' | 'scripts' | 'data' | 'history' | 'runtime';
+
+interface BackfillSuggestion {
+  caseId: string;
+  upToDate: boolean;
+  dataRequirements: DataRequirement[];
+  variables: Array<Record<string, unknown>>;
+  rationale?: string;
+}
+
+interface BindingSuggestion {
+  caseId: string;
+  caseName?: string;
+  variable?: string;
+  description?: string;
+  action: string;
+  label: string;
+  key?: string;
+  resourceName?: string;
+  fixtureId?: string;
+  fixtureName?: string;
+  datasetId?: string;
+  datasetName?: string;
+}
+
+function bindingSuggestionKey(suggestion: BindingSuggestion): string {
+  return [
+    suggestion.caseId,
+    suggestion.variable ?? '',
+    suggestion.action,
+    suggestion.key ?? '',
+    suggestion.resourceName ?? '',
+    suggestion.fixtureId ?? '',
+  ].join('|');
+}
 
 const JSON_TEXT_STYLE = {
   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
@@ -234,6 +274,18 @@ export function TestCasesTab({
   const [exporting, setExporting] = useState<'json' | 'yaml' | null>(null);
   const [apiGenEndpointRefs, setApiGenEndpointRefs] = useState<string[]>([]);
   const [apiGenEndpointSearch, setApiGenEndpointSearch] = useState('');
+  const [caseDataRequirements, setCaseDataRequirements] = useState<DataRequirement[]>([]);
+  const [caseVariables, setCaseVariables] = useState<CaseVariableDefinition[]>([]);
+  const [caseFixtureIds, setCaseFixtureIds] = useState<string[]>([]);
+  const [backfillTaskId, setBackfillTaskId] = useState<string | null>(null);
+  const [backfillResult, setBackfillResult] = useState<BackfillSuggestion[]>([]);
+  const [backfillModalOpen, setBackfillModalOpen] = useState(false);
+  const [appliedBackfill, setAppliedBackfill] = useState<Set<string>>(new Set());
+  const [bindingTaskId, setBindingTaskId] = useState<string | null>(null);
+  const [bindingSuggestions, setBindingSuggestions] = useState<BindingSuggestion[]>([]);
+  const [bindingModalOpen, setBindingModalOpen] = useState(false);
+  const [bindingEnvId, setBindingEnvId] = useState<string | undefined>();
+  const [appliedBinding, setAppliedBinding] = useState<Set<string>>(new Set());
   const [form] = Form.useForm<CaseFormValues>();
 
   const casesQuery = useQuery({
@@ -270,11 +322,56 @@ export function TestCasesTab({
     queryFn: () => suitesApi.list(projectId),
     enabled: Boolean(suiteCase),
   });
+  const environmentsQuery = useQuery({
+    queryKey: ['project', projectId, 'environments'],
+    queryFn: () => environmentsApi.list(projectId),
+  });
+  const refresh = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'test-cases'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'test-plans'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'endpoint-coverage'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
+    queryClient.invalidateQueries({ queryKey: ['ui-cases', projectId] });
+    queryClient.invalidateQueries({ queryKey: ['ui-metrics', projectId] });
+  }, [projectId, queryClient]);
   const { tasks, hasActiveTask } = useGenerationTasks(projectId, () => {
     refresh();
   });
   const createTask = useCreateGenerationTask(projectId);
   const hasModel = Boolean(modelQuery.data?.model);
+  const environments = environmentsQuery.data?.items ?? [];
+
+  useEffect(() => {
+    if (!backfillTaskId) return;
+    const task = tasks.find((item) => item.id === backfillTaskId);
+    if (!task) return;
+    if (task.status === 'succeeded') {
+      const result = (task.result ?? {}) as { suggestions?: BackfillSuggestion[] };
+      setBackfillResult(Array.isArray(result.suggestions) ? result.suggestions : []);
+      setAppliedBackfill(new Set());
+      setBackfillModalOpen(true);
+      setBackfillTaskId(null);
+      refresh();
+    } else if (task.status === 'failed' || task.status === 'cancelled') {
+      setBackfillTaskId(null);
+    }
+  }, [tasks, backfillTaskId, refresh]);
+
+  useEffect(() => {
+    if (!bindingTaskId) return;
+    const task = tasks.find((item) => item.id === bindingTaskId);
+    if (!task) return;
+    if (task.status === 'succeeded') {
+      const result = (task.result ?? {}) as { suggestions?: BindingSuggestion[] };
+      setBindingSuggestions(Array.isArray(result.suggestions) ? result.suggestions : []);
+      setAppliedBinding(new Set());
+      setBindingModalOpen(true);
+      setBindingTaskId(null);
+      refresh();
+    } else if (task.status === 'failed' || task.status === 'cancelled') {
+      setBindingTaskId(null);
+    }
+  }, [tasks, bindingTaskId, refresh]);
 
   useEffect(() => {
     if (!suiteCase || !suitesQuery.data) return;
@@ -315,15 +412,6 @@ export function TestCasesTab({
     enabled: Boolean(drawerCase && isUiCase(drawerCase) && drawerTab === 'runtime'),
   });
 
-  function refresh() {
-    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'test-cases'] });
-    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'test-plans'] });
-    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'endpoint-coverage'] });
-    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
-    queryClient.invalidateQueries({ queryKey: ['ui-cases', projectId] });
-    queryClient.invalidateQueries({ queryKey: ['ui-metrics', projectId] });
-  }
-
   const saveMutation = useMutation({
     mutationFn: (values: CaseFormValues) => {
       let request: Record<string, unknown>;
@@ -338,6 +426,13 @@ export function TestCasesTab({
       } catch {
         throw new Error(t('请求、断言、变量与提取规则必须是合法 JSON'));
       }
+      if (drawerCase && isUiCase(drawerCase)) {
+        return testCasesApi.update(projectId, drawerCase.id, {
+          variables: caseVariables as unknown as Array<Record<string, unknown>>,
+          dataRequirements: caseDataRequirements,
+          fixtureIds: caseFixtureIds,
+        });
+      }
       const base = {
         name: values.name,
         description: values.description ?? '',
@@ -349,6 +444,8 @@ export function TestCasesTab({
         request,
         assertions,
         variables,
+        dataRequirements: caseDataRequirements,
+        fixtureIds: caseFixtureIds,
         scripts: {
           ...(values.scriptsPre ? { pre: values.scriptsPre } : {}),
           ...(values.scriptsPost ? { post: values.scriptsPost } : {}),
@@ -424,6 +521,66 @@ export function TestCasesTab({
     onError: (error: Error) => message.error(error.message),
   });
 
+  const applyBackfillMutation = useMutation({
+    mutationFn: (suggestion: BackfillSuggestion) =>
+      testCasesApi.update(projectId, suggestion.caseId, {
+        dataRequirements: suggestion.dataRequirements,
+        variables: suggestion.variables,
+      }),
+    onSuccess: (_data, suggestion) => {
+      message.success(t('已应用数据需求建议'));
+      setAppliedBackfill((previous) => new Set(previous).add(suggestion.caseId));
+      refresh();
+    },
+    onError: (error: Error) => message.error(error.message),
+  });
+
+  const applyBindingMutation = useMutation({
+    mutationFn: async (suggestion: BindingSuggestion) => {
+      const detail = await testCasesApi.get(projectId, suggestion.caseId);
+      const nextVariables = (detail.variables ?? []).map((item) => ({
+        ...item,
+      })) as CaseVariableDefinition[];
+      const name = suggestion.variable ?? suggestion.key ?? suggestion.resourceName ?? '';
+      if (!name) throw new Error(t('该建议缺少变量名，无法自动应用'));
+      let entry = nextVariables.find((item) => item.name === name);
+      if (!entry) {
+        entry = { name };
+        nextVariables.push(entry);
+      }
+      if (suggestion.action === 'bind_env') {
+        entry.binding = { type: 'env', key: suggestion.key ?? name };
+      } else if (suggestion.action === 'bind_dataset') {
+        entry.binding = { type: 'dataset', key: suggestion.key ?? name };
+      } else if (suggestion.action === 'bind_resource') {
+        entry.binding = { type: 'data_resource', key: suggestion.resourceName ?? name };
+      } else if (suggestion.action === 'attach_fixture') {
+        if (!suggestion.fixtureId) throw new Error(t('该建议缺少夹具 ID，无法自动应用'));
+        entry.binding = { type: 'fixture', fixtureId: suggestion.fixtureId, variable: name };
+      } else {
+        throw new Error(t('该建议类型暂不支持一键应用'));
+      }
+      let nextFixtureIds = detail.fixtureIds ?? [];
+      if (
+        suggestion.action === 'attach_fixture' &&
+        suggestion.fixtureId &&
+        !nextFixtureIds.includes(suggestion.fixtureId)
+      ) {
+        nextFixtureIds = [...nextFixtureIds, suggestion.fixtureId];
+      }
+      return testCasesApi.update(projectId, suggestion.caseId, {
+        variables: nextVariables as unknown as Array<Record<string, unknown>>,
+        fixtureIds: nextFixtureIds,
+      });
+    },
+    onSuccess: (_data, suggestion) => {
+      message.success(t('已应用数据绑定建议'));
+      setAppliedBinding((previous) => new Set(previous).add(bindingSuggestionKey(suggestion)));
+      refresh();
+    },
+    onError: (error: Error) => message.error(error.message),
+  });
+
   const rollbackMutation = useMutation({
     mutationFn: ({ caseId, version }: { caseId: string; version: number }) =>
       testCasesApi.rollback(projectId, caseId, version),
@@ -484,11 +641,19 @@ export function TestCasesTab({
     setDrawerCase(null);
   }
 
+  const handleCaseVariablesChange = (next: CaseVariableDefinition[]) => {
+    setCaseVariables(next);
+    form.setFieldValue('variablesText', JSON.stringify(next, null, 2));
+  };
+
   const openCreateCase = () => {
     setDrawerCase(null);
     setDrawerTab('basic');
     setDiffFrom(undefined);
     setDiffTo(undefined);
+    setCaseDataRequirements([]);
+    setCaseVariables([]);
+    setCaseFixtureIds([]);
     form.resetFields();
     form.setFieldsValue({
       name: '',
@@ -519,6 +684,9 @@ export function TestCasesTab({
     setDrawerTab(tab);
     setDiffFrom(undefined);
     setDiffTo(undefined);
+    setCaseDataRequirements(testCase.dataRequirements ?? []);
+    setCaseVariables((testCase.variables ?? []) as unknown as CaseVariableDefinition[]);
+    setCaseFixtureIds(testCase.fixtureIds ?? []);
     form.setFieldsValue({
       name: testCase.name,
       description: testCase.description,
@@ -578,6 +746,11 @@ export function TestCasesTab({
       label: t('加入套件'),
       disabled: !canEdit,
       onClick: () => openSuiteModal(record),
+    },
+    {
+      key: 'data',
+      label: t('测试数据'),
+      onClick: () => openCaseDrawer(record, 'data'),
     },
     {
       key: 'results',
@@ -1083,6 +1256,68 @@ export function TestCasesTab({
         >
           {t('一键采纳全部草稿')}
         </Button>
+        <AiGenerateButton
+          projectId={projectId}
+          label={t('AI 补齐数据需求')}
+          title={t('AI 补齐数据需求')}
+          description={t(
+            'AI 将分析现有用例的请求参数与场景，识别写死的数据依赖并补齐 dataRequirements 与变量定义；应用后会保存为新的用例版本。',
+          )}
+          disabled={!canEdit || hasActiveTask || cases.length === 0}
+          loading={createTask.isPending}
+          buttonType="default"
+          onGenerate={(_prompt, locale) => {
+            void createTask
+              .mutateAsync({
+                type: 'case_data_requirements_backfill',
+                ...(locale ? { locale } : {}),
+              })
+              .then((task) => setBackfillTaskId(task.id))
+              .catch(() => undefined);
+          }}
+        />
+        <AiGenerateButton
+          projectId={projectId}
+          label={t('数据绑定建议')}
+          title={t('数据绑定建议')}
+          description={t(
+            '系统将基于当前用例、所选环境的变量与数据资源、数据集字段以及已批准夹具，生成可一键应用的数据绑定建议。',
+          )}
+          disabled={!canEdit || hasActiveTask || cases.length === 0}
+          loading={createTask.isPending}
+          buttonType="default"
+          onOpenChange={(open) => {
+            if (open && !bindingEnvId && environments[0]) {
+              setBindingEnvId(environments[0].id);
+            }
+          }}
+          extra={
+            <div style={{ marginBottom: 12 }}>
+              <div style={{ marginBottom: 6, fontWeight: 600 }}>{t('分析环境')}</div>
+              <Select
+                allowClear
+                style={{ width: '100%' }}
+                value={bindingEnvId}
+                onChange={setBindingEnvId}
+                placeholder={t('选择环境（默认使用第一个环境）')}
+                options={environments.map((env) => ({
+                  value: env.id,
+                  label: `${env.name}${env.dataPolicy?.provisioningMode === 'read_only' ? t('（只读）') : ''}`,
+                }))}
+              />
+            </div>
+          }
+          onGenerate={(_prompt, locale) => {
+            void createTask
+              .mutateAsync({
+                type: 'data_binding_suggestions',
+                ...(bindingEnvId ? { environmentId: bindingEnvId } : {}),
+                ...(locale ? { locale } : {}),
+              })
+              .then((task) => setBindingTaskId(task.id))
+              .catch(() => undefined);
+          }}
+        />
         <Button loading={exporting === 'json'} onClick={() => void handleExport('json')}>
           {t('导出 JSON')}
         </Button>
@@ -1095,13 +1330,19 @@ export function TestCasesTab({
       </Space>
 
       <AiGenerationProgress projectId={projectId} tasks={tasks} type="api_cases" />
+      <AiGenerationProgress
+        projectId={projectId}
+        tasks={tasks}
+        type="case_data_requirements_backfill"
+      />
+      <AiGenerationProgress projectId={projectId} tasks={tasks} type="data_binding_suggestions" />
 
       <Table<TestCase>
         rowKey="id"
         loading={casesQuery.isLoading}
         dataSource={cases}
         pagination={{ pageSize: 20 }}
-        scroll={{ x: 1920 }}
+        scroll={{ x: 2100 }}
         columns={[
           {
             title: t('类型'),
@@ -1137,6 +1378,40 @@ export function TestCasesTab({
             render: (value: string) => (
               <Tag color={enumColor('scenario', value)}>{enumLabel('scenario', value, t)}</Tag>
             ),
+          },
+          {
+            title: t('数据依赖'),
+            width: 190,
+            render: (_, record) => {
+              const requirements = record.dataRequirements ?? [];
+              const bindings = (record.variables ?? []).filter(
+                (item) =>
+                  item && typeof item === 'object' && (item as { binding?: unknown }).binding,
+              );
+              const fixtures = record.fixtureIds ?? [];
+              if (requirements.length === 0 && bindings.length === 0 && fixtures.length === 0) {
+                return <span style={{ color: 'var(--tm-text-tertiary)' }}>-</span>;
+              }
+              return (
+                <Space wrap size={4}>
+                  {requirements.length > 0 && (
+                    <Tooltip title={requirements.map((item) => item.variable).join(', ')}>
+                      <Tag color="geekblue">
+                        {t('需求 {count}', { count: requirements.length })}
+                      </Tag>
+                    </Tooltip>
+                  )}
+                  {bindings.length > 0 && (
+                    <Tag color="cyan">{t('绑定 {count}', { count: bindings.length })}</Tag>
+                  )}
+                  {fixtures.length > 0 && (
+                    <Tooltip title={t('已绑定 {count} 个前置造数夹具', { count: fixtures.length })}>
+                      <Tag color="purple">{t('夹具 {count}', { count: fixtures.length })}</Tag>
+                    </Tooltip>
+                  )}
+                </Space>
+              );
+            },
           },
           {
             title: t('接口 / 流程'),
@@ -1463,7 +1738,7 @@ export function TestCasesTab({
         footer={
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button onClick={closeCaseDrawer}>{drawerCase ? t('关闭') : t('取消')}</Button>
-            {(!drawerCase || !isUiCase(drawerCase)) && (
+            {(!drawerCase || !isUiCase(drawerCase) || drawerTab === 'data') && (
               <Button
                 type="primary"
                 loading={saveMutation.isPending}
@@ -1668,6 +1943,24 @@ export function TestCasesTab({
                     },
                   ]
                 : []),
+              {
+                key: 'data',
+                label: t('测试数据'),
+                forceRender: true,
+                children: (
+                  <CaseDataPanel
+                    projectId={projectId}
+                    caseId={drawerCase?.id}
+                    canEdit={canEdit}
+                    requirements={caseDataRequirements}
+                    onRequirementsChange={setCaseDataRequirements}
+                    variables={caseVariables}
+                    onVariablesChange={handleCaseVariablesChange}
+                    fixtureIds={caseFixtureIds}
+                    onFixtureIdsChange={setCaseFixtureIds}
+                  />
+                ),
+              },
               ...(drawerCase
                 ? [
                     {
@@ -1770,6 +2063,219 @@ export function TestCasesTab({
             </div>
           </>
         )}
+      </Modal>
+
+      <Modal
+        title={t('AI 补齐数据需求建议')}
+        open={backfillModalOpen}
+        onCancel={() => setBackfillModalOpen(false)}
+        footer={<Button onClick={() => setBackfillModalOpen(false)}>{t('关闭')}</Button>}
+        width={980}
+        destroyOnHidden
+      >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={t('共分析出 {count} 条建议，仅未更新的用例支持应用', {
+            count: backfillResult.filter((item) => item.upToDate === false).length,
+          })}
+          description={t(
+            '应用后会通过用例 PATCH 保存 dataRequirements 与 variables，并生成新的用例版本。',
+          )}
+        />
+        <Table<BackfillSuggestion>
+          rowKey="caseId"
+          size="small"
+          pagination={{ pageSize: 10 }}
+          dataSource={backfillResult}
+          locale={{ emptyText: t('暂无建议') }}
+          scroll={{ x: 720 }}
+          columns={[
+            {
+              title: t('用例'),
+              width: 200,
+              render: (_, record) => (
+                <div>
+                  <div style={{ fontWeight: 500 }}>
+                    {cases.find((item) => item.id === record.caseId)?.name ??
+                      record.caseId.slice(0, 8)}
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
+                    {record.caseId.slice(0, 8)}
+                  </div>
+                </div>
+              ),
+            },
+            {
+              title: t('状态'),
+              width: 90,
+              render: (_, record) =>
+                record.upToDate ? (
+                  <Tag color="green">{t('无需更新')}</Tag>
+                ) : (
+                  <Tag color="orange">{t('建议更新')}</Tag>
+                ),
+            },
+            {
+              title: t('数据需求'),
+              render: (_, record) =>
+                (record.dataRequirements ?? []).length === 0 ? (
+                  '-'
+                ) : (
+                  <Space wrap size={4}>
+                    {(record.dataRequirements ?? []).map((item) => (
+                      <Tag key={item.variable} color="geekblue">
+                        {item.variable}
+                      </Tag>
+                    ))}
+                  </Space>
+                ),
+            },
+            {
+              title: t('变量数'),
+              width: 80,
+              render: (_, record) => (record.variables ?? []).length,
+            },
+            {
+              title: t('说明'),
+              width: 220,
+              render: (_, record) => (
+                <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
+                  {record.rationale || '-'}
+                </span>
+              ),
+            },
+            {
+              title: t('操作'),
+              width: 100,
+              fixed: 'right',
+              render: (_, record) =>
+                record.upToDate ? (
+                  <span style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
+                    {t('已是最新')}
+                  </span>
+                ) : appliedBackfill.has(record.caseId) ? (
+                  <Tag color="green">{t('已应用')}</Tag>
+                ) : (
+                  <Button
+                    type="link"
+                    size="small"
+                    disabled={!canEdit}
+                    loading={
+                      applyBackfillMutation.isPending &&
+                      applyBackfillMutation.variables?.caseId === record.caseId
+                    }
+                    onClick={() => applyBackfillMutation.mutate(record)}
+                  >
+                    {t('应用')}
+                  </Button>
+                ),
+            },
+          ]}
+        />
+      </Modal>
+
+      <Modal
+        title={t('数据绑定建议')}
+        open={bindingModalOpen}
+        onCancel={() => setBindingModalOpen(false)}
+        footer={<Button onClick={() => setBindingModalOpen(false)}>{t('关闭')}</Button>}
+        width={980}
+        destroyOnHidden
+      >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={t('共生成 {count} 条数据绑定建议', { count: bindingSuggestions.length })}
+          description={t(
+            '可一键应用环境变量、数据集字段、数据资源与数据夹具绑定；数据集本身需在运行或计划/套件默认数据集中选择。',
+          )}
+        />
+        <Table<BindingSuggestion>
+          rowKey={(record, index) => `${bindingSuggestionKey(record)}-${index ?? 0}`}
+          size="small"
+          pagination={{ pageSize: 10 }}
+          dataSource={bindingSuggestions}
+          locale={{ emptyText: t('暂无建议') }}
+          scroll={{ x: 760 }}
+          columns={[
+            {
+              title: t('用例'),
+              width: 200,
+              render: (_, record) => (
+                <div>
+                  <div style={{ fontWeight: 500 }}>
+                    {record.caseName ??
+                      cases.find((item) => item.id === record.caseId)?.name ??
+                      record.caseId.slice(0, 8)}
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
+                    {record.caseId.slice(0, 8)}
+                  </div>
+                </div>
+              ),
+            },
+            {
+              title: t('变量'),
+              width: 130,
+              render: (_, record) => <Tag color="geekblue">{record.variable ?? '-'}</Tag>,
+            },
+            {
+              title: t('建议'),
+              render: (_, record) => (
+                <Space direction="vertical" size={2}>
+                  <span>{suggestionText(record, t)}</span>
+                  {record.description && (
+                    <span style={{ fontSize: 12, color: 'var(--tm-text-secondary)' }}>
+                      {record.description}
+                    </span>
+                  )}
+                </Space>
+              ),
+            },
+            {
+              title: t('操作'),
+              width: 100,
+              fixed: 'right',
+              render: (_, record) => {
+                const applicable = [
+                  'bind_env',
+                  'bind_dataset',
+                  'bind_resource',
+                  'attach_fixture',
+                ].includes(record.action);
+                if (!applicable) {
+                  return (
+                    <span style={{ fontSize: 12, color: 'var(--tm-text-tertiary)' }}>
+                      {t('需手工处理')}
+                    </span>
+                  );
+                }
+                if (appliedBinding.has(bindingSuggestionKey(record))) {
+                  return <Tag color="green">{t('已应用')}</Tag>;
+                }
+                return (
+                  <Button
+                    type="link"
+                    size="small"
+                    disabled={!canEdit}
+                    loading={
+                      applyBindingMutation.isPending &&
+                      applyBindingMutation.variables !== undefined &&
+                      bindingSuggestionKey(applyBindingMutation.variables) ===
+                        bindingSuggestionKey(record)
+                    }
+                    onClick={() => applyBindingMutation.mutate(record)}
+                  >
+                    {t('应用')}
+                  </Button>
+                );
+              },
+            },
+          ]}
+        />
       </Modal>
     </div>
   );

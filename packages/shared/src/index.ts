@@ -84,9 +84,60 @@ export const ERROR_CODES = {
   CONFLICT: 'CONFLICT',
   SETUP_ALREADY_COMPLETED: 'SETUP_ALREADY_COMPLETED',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
+  DATA_READINESS_BLOCKED_ENV_READ_ONLY: 'DATA_READINESS_BLOCKED_ENV_READ_ONLY',
+  DATA_FIXTURE_NOT_APPROVED: 'DATA_FIXTURE_NOT_APPROVED',
+  DATA_FIXTURE_ARCHIVED: 'DATA_FIXTURE_ARCHIVED',
+  DATA_FIXTURE_IN_USE: 'DATA_FIXTURE_IN_USE',
+  DEFECT_FROM_BLOCKED_RESULT: 'DEFECT_FROM_BLOCKED_RESULT',
+  DATA_SOURCE_IN_USE: 'DATA_SOURCE_IN_USE',
+  DATA_QUERY_REJECTED: 'DATA_QUERY_REJECTED',
+  NO_BLOCKED_RESULTS: 'NO_BLOCKED_RESULTS',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
+
+export const RESULT_STATUSES = ['passed', 'failed', 'error', 'blocked'] as const;
+export type ResultStatus = (typeof RESULT_STATUSES)[number];
+
+export const RUN_STATUSES = [
+  'queued',
+  'running',
+  'succeeded',
+  'failed',
+  'cancelled',
+  'blocked',
+] as const;
+export type RunStatus = (typeof RUN_STATUSES)[number];
+
+export const BLOCKED_REASON_CODES = {
+  DATA_UNBOUND: 'data_unbound',
+  ENV_MISSING: 'env_missing',
+  DATASET_FIELD_MISSING: 'dataset_field_missing',
+  RESOURCE_MISSING: 'resource_missing',
+  RESOURCE_DISABLED: 'resource_disabled',
+  RESOURCE_EMPTY: 'resource_empty',
+  RESOURCE_INVALID: 'resource_invalid',
+  RESOURCE_ERROR: 'resource_error',
+  SETUP_FAILED: 'setup_failed',
+  SETUP_EXTRACT_MISSING: 'setup_extract_missing',
+  UNRESOLVED_VARIABLE: 'unresolved_variable',
+  FIXTURE_NOT_APPROVED: 'fixture_not_approved',
+  FIXTURE_ARCHIVED: 'fixture_archived',
+  FIXTURE_NOT_ATTACHED: 'fixture_not_attached',
+  READ_ONLY_ENVIRONMENT: 'read_only_environment',
+} as const;
+export type BlockedReasonCode = (typeof BLOCKED_REASON_CODES)[keyof typeof BLOCKED_REASON_CODES];
+
+export const DATA_PROVISIONING_MODES = ['allow', 'read_only'] as const;
+export type DataProvisioningMode = (typeof DATA_PROVISIONING_MODES)[number];
+
+export const DATA_LIMITS = {
+  maxFixtureSteps: 20,
+  maxFixturesPerRun: 20,
+  defaultResourceQueryTimeoutMs: 5000,
+  defaultResourceMaxRows: 100,
+  maxFixtureRunsQuery: 200,
+} as const;
 
 export interface Paginated<T> {
   items: T[];

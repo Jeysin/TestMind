@@ -1,8 +1,30 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Form, Input, Modal, message, Popconfirm, Select, Space, Table, Tag } from 'antd';
+import {
+  Button,
+  Checkbox,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  message,
+  Popconfirm,
+  Select,
+  Space,
+  Table,
+  Tag,
+} from 'antd';
 import { useState } from 'react';
 import { useI18n } from '@/i18n';
 import { type Environment, environmentsApi, type SecretItem, secretsApi } from '@/services/api';
+
+interface EnvFormValues {
+  name: string;
+  baseUrl?: string;
+  variablesText?: string;
+  provisioningMode?: 'allow' | 'read_only';
+  allowSeedScripts?: boolean;
+  cleanupDelaySeconds?: number;
+}
 
 export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; role: string }) {
   const { t } = useI18n();
@@ -12,7 +34,7 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
 
   const [envModalOpen, setEnvModalOpen] = useState(false);
   const [editingEnv, setEditingEnv] = useState<Environment | null>(null);
-  const [envForm] = Form.useForm<{ name: string; baseUrl?: string; variablesText?: string }>();
+  const [envForm] = Form.useForm<EnvFormValues>();
 
   const [secretModalOpen, setSecretModalOpen] = useState(false);
   const [editingSecret, setEditingSecret] = useState<SecretItem | null>(null);
@@ -39,7 +61,7 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
   };
 
   const envMutation = useMutation({
-    mutationFn: async (values: { name: string; baseUrl?: string; variablesText?: string }) => {
+    mutationFn: async (values: EnvFormValues) => {
       let variables: Record<string, string> = {};
       if (values.variablesText?.trim()) {
         try {
@@ -48,7 +70,18 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
           throw new Error(t('环境变量必须是合法 JSON 对象，例如 {"base":"value"}'));
         }
       }
-      const body = { name: values.name, baseUrl: values.baseUrl ?? '', variables };
+      const body = {
+        name: values.name,
+        baseUrl: values.baseUrl ?? '',
+        variables,
+        dataPolicy: {
+          provisioningMode: values.provisioningMode ?? 'allow',
+          allowSeedScripts: values.allowSeedScripts === true,
+          ...(values.cleanupDelaySeconds !== undefined && values.cleanupDelaySeconds !== null
+            ? { cleanupDelaySeconds: values.cleanupDelaySeconds }
+            : {}),
+        },
+      };
       return editingEnv
         ? environmentsApi.update(projectId, editingEnv.id, body)
         : environmentsApi.create(projectId, body);
@@ -125,6 +158,11 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
           onClick={() => {
             setEditingEnv(null);
             envForm.resetFields();
+            envForm.setFieldsValue({
+              provisioningMode: 'allow',
+              allowSeedScripts: false,
+              cleanupDelaySeconds: undefined,
+            });
             setEnvModalOpen(true);
           }}
         >
@@ -148,6 +186,25 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
             render: (value: Record<string, string>) => Object.keys(value ?? {}).length,
           },
           {
+            title: t('数据策略'),
+            width: 240,
+            render: (_, record) => {
+              const policy = record.dataPolicy;
+              const readOnly = policy?.provisioningMode === 'read_only';
+              return (
+                <Space wrap size={4}>
+                  <Tag color={readOnly ? 'orange' : 'green'}>
+                    {readOnly ? t('只读') : t('允许造数')}
+                  </Tag>
+                  {policy?.allowSeedScripts && <Tag color="blue">{t('允许 Seed 脚本')}</Tag>}
+                  {policy?.cleanupDelaySeconds !== undefined && (
+                    <Tag>{t('清理延迟 {seconds}s', { seconds: policy.cleanupDelaySeconds })}</Tag>
+                  )}
+                </Space>
+              );
+            },
+          },
+          {
             title: t('操作'),
             width: 180,
             render: (_, record) => (
@@ -162,6 +219,9 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
                       name: record.name,
                       baseUrl: record.baseUrl,
                       variablesText: JSON.stringify(record.variables ?? {}, null, 2),
+                      provisioningMode: record.dataPolicy?.provisioningMode ?? 'allow',
+                      allowSeedScripts: record.dataPolicy?.allowSeedScripts ?? false,
+                      cleanupDelaySeconds: record.dataPolicy?.cleanupDelaySeconds,
                     });
                     setEnvModalOpen(true);
                   }}
@@ -283,6 +343,29 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
             tooltip={t('例如：{"tenant":"demo"}')}
           >
             <Input.TextArea rows={4} placeholder='{"key":"value"}' />
+          </Form.Item>
+          <div style={{ fontWeight: 600, marginBottom: 8 }}>{t('数据策略')}</div>
+          <Form.Item
+            label={t('数据准备模式')}
+            name="provisioningMode"
+            extra={t('只读模式（read_only）下禁止执行前置造数夹具与数据准备脚本')}
+          >
+            <Select
+              options={[
+                { value: 'allow', label: t('允许造数（allow）') },
+                { value: 'read_only', label: t('只读（read_only）') },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="allowSeedScripts" valuePropName="checked">
+            <Checkbox>{t('允许执行数据准备脚本（Seed）')}</Checkbox>
+          </Form.Item>
+          <Form.Item
+            label={t('清理延迟（秒，可选）')}
+            name="cleanupDelaySeconds"
+            tooltip={t('用例/运行结束后延迟执行 Teardown 清理的时间')}
+          >
+            <InputNumber style={{ width: 180 }} min={0} max={86400} />
           </Form.Item>
         </Form>
       </Modal>
