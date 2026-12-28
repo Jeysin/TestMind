@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { SUPPORTED_LOCALES, type UserSummary } from '@testmind/shared';
 import { z } from 'zod';
@@ -62,5 +73,11 @@ export class ProjectsController {
   @RequireRole('admin')
   async update(@Param('projectId') projectId: string, @Body() body: unknown) {
     return this.projects.update(projectId, parseInput(updateProjectSchema, body));
+  }
+
+  @Delete(':projectId')
+  @RequireRole('owner')
+  async remove(@Param('projectId') projectId: string) {
+    return this.projects.remove(projectId);
   }
 }

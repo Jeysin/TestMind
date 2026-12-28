@@ -667,7 +667,7 @@ export class RunsService {
       .from(testRuns)
       .where(eq(testRuns.id, runId))
       .limit(1);
-    return row?.status === 'cancelled';
+    return !row || row.status === 'cancelled';
   }
 
   private async updateCaseStats(
@@ -1150,9 +1150,7 @@ export class RunsService {
               resourceCache,
               doubleExtractor: async (binding) => {
                 if (managedSessionId) {
-                  await this.managedEnv
-                    .flushSpool(managedSessionId)
-                    .catch(() => undefined);
+                  await this.managedEnv.flushSpool(managedSessionId).catch(() => undefined);
                 }
                 return this.doubles.extractValue({
                   projectId: run.projectId,
@@ -1278,6 +1276,12 @@ export class RunsService {
               error: '执行器未返回结果',
               extractedVariables: {},
             };
+          }
+          // The run or its project may have been deleted/cancelled while the case was executing;
+          // stop before uploading artifacts or writing result rows for a removed project.
+          if (await this.isRunCancelled(runId)) {
+            cancelled = true;
+            break;
           }
 
           completed += 1;

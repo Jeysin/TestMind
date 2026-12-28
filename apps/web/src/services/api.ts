@@ -329,6 +329,8 @@ export const projectsApi = {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
+  remove: (projectId: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}`, { method: 'DELETE' }),
 };
 
 export const usersApi = {
@@ -4050,6 +4052,7 @@ export interface IsolationOverview {
     template: DoubleTemplate;
     status: DoubleStatus;
     hosts: string[];
+    config: DoubleConfig;
     version: number;
     stubUrl: string;
     invocationCount: number;
@@ -4135,7 +4138,11 @@ export const doublesApi = {
     apiRequest<DoubleItem>(`/projects/${projectId}/doubles/${id}/restore`, { method: 'POST' }),
   remove: (projectId: string, id: string) =>
     apiRequest<{ ok: boolean }>(`/projects/${projectId}/doubles/${id}`, { method: 'DELETE' }),
-  invocations: (projectId: string, id: string, params?: { runId?: string; kind?: string; limit?: number }) => {
+  invocations: (
+    projectId: string,
+    id: string,
+    params?: { runId?: string; kind?: string; limit?: number },
+  ) => {
     const query = new URLSearchParams();
     if (params?.runId) query.set('runId', params.runId);
     if (params?.kind) query.set('kind', params.kind);
@@ -4145,7 +4152,11 @@ export const doublesApi = {
       `/projects/${projectId}/doubles/${id}/invocations${suffix}`,
     );
   },
-  inbox: (projectId: string, id: string, params?: { to?: string; runId?: string; limit?: number }) => {
+  inbox: (
+    projectId: string,
+    id: string,
+    params?: { to?: string; runId?: string; limit?: number },
+  ) => {
     const query = new URLSearchParams();
     if (params?.to) query.set('to', params.to);
     if (params?.runId) query.set('runId', params.runId);
@@ -4179,17 +4190,13 @@ export const isolationApi = {
       { method: 'POST' },
     ),
   stopSession: (projectId: string, sessionId: string) =>
-    apiRequest<EnvironmentSession>(
-      `/projects/${projectId}/isolation/sessions/${sessionId}/stop`,
-      { method: 'POST' },
-    ),
+    apiRequest<EnvironmentSession>(`/projects/${projectId}/isolation/sessions/${sessionId}/stop`, {
+      method: 'POST',
+    }),
   runExternal: (projectId: string, runId: string) =>
-    apiRequest<RunExternalDependencies>(
-      `/projects/${projectId}/isolation/runs/${runId}/external`,
-    ),
+    apiRequest<RunExternalDependencies>(`/projects/${projectId}/isolation/runs/${runId}/external`),
   resolveDrift: (projectId: string, driftId: string) =>
-    apiRequest<{ ok: boolean }>(
-      `/projects/${projectId}/isolation/drifts/${driftId}/resolve`,
-      { method: 'POST' },
-    ),
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/isolation/drifts/${driftId}/resolve`, {
+      method: 'POST',
+    }),
 };

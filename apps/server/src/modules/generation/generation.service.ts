@@ -617,7 +617,7 @@ export class GenerationService {
       .from(generationTasks)
       .where(eq(generationTasks.id, taskId))
       .limit(1);
-    return row?.status === 'cancelled';
+    return !row || row.status === 'cancelled';
   }
 
   /**

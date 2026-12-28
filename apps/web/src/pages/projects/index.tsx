@@ -1,6 +1,7 @@
 import {
   ArrowRightOutlined,
   BranchesOutlined,
+  DeleteOutlined,
   LinkOutlined,
   PlusOutlined,
   RocketOutlined,
@@ -9,12 +10,13 @@ import {
 import { PageContainer } from '@ant-design/pro-components';
 import { useQuery } from '@tanstack/react-query';
 import { history, useLocation } from '@umijs/max';
-import { Alert, Button, Empty, Input, Pagination, Segmented, Skeleton } from 'antd';
+import { Alert, Button, Empty, Input, Pagination, Segmented, Skeleton, Tooltip } from 'antd';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { CreateProjectModal } from '@/components/CreateProjectModal';
+import { DeleteProjectModal } from '@/components/DeleteProjectModal';
 import { ProjectSyncTag } from '@/components/ProjectSyncTag';
 import { formatDateTime, useI18n } from '@/i18n';
-import { projectsApi } from '@/services/api';
+import { type Project, projectsApi } from '@/services/api';
 import styles from './projects.module.css';
 
 type FilterKey = 'all' | 'synced' | 'pending' | 'unlinked';
@@ -74,6 +76,7 @@ export default function ProjectsPage() {
   const { t } = useI18n();
   const location = useLocation();
   const [createOpen, setCreateOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
   const [keyword, setKeyword] = useState('');
   const [filter, setFilter] = useState<FilterKey>(() => resolveInitialFilter(location.search));
   const [page, setPage] = useState(1);
@@ -292,58 +295,74 @@ export default function ProjectsPage() {
           <>
             <div className={styles.grid} ref={gridRef}>
               {paged.map((project, index) => (
-                <a
-                  key={project.id}
-                  href={`/projects/${project.id}`}
-                  className={styles.card}
-                  data-project-card
-                  style={{ animationDelay: `${Math.min(index, 11) * 25}ms` }}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    history.push(`/projects/${project.id}`);
-                  }}
-                >
-                  <div className={styles.cardTop}>
-                    <span className={`${styles.mark} ${markTone(project.id)}`} aria-hidden="true">
-                      {project.name.trim().slice(0, 1).toUpperCase() || 'P'}
-                    </span>
-                    <span className={styles.cardHeading}>
-                      <span className={styles.cardName} title={project.name}>
-                        {project.name}
+                <div key={project.id} className={styles.cardShell}>
+                  <a
+                    href={`/projects/${project.id}`}
+                    className={`${styles.card} ${
+                      project.role === 'owner' ? styles.cardWithAction : ''
+                    }`}
+                    data-project-card
+                    style={{ animationDelay: `${Math.min(index, 11) * 25}ms` }}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      history.push(`/projects/${project.id}`);
+                    }}
+                  >
+                    <div className={styles.cardTop}>
+                      <span className={`${styles.mark} ${markTone(project.id)}`} aria-hidden="true">
+                        {project.name.trim().slice(0, 1).toUpperCase() || 'P'}
                       </span>
-                      <span className={styles.cardMeta}>
-                        <span className={styles.roleChip}>
-                          {t(ROLE_LABELS[project.role ?? ''] ?? '成员')}
+                      <span className={styles.cardHeading}>
+                        <span className={styles.cardName} title={project.name}>
+                          {project.name}
                         </span>
-                        <span>
-                          {t('更新于 {time}', { time: formatDateTime(project.updatedAt) })}
+                        <span className={styles.cardMeta}>
+                          <span className={styles.roleChip}>
+                            {t(ROLE_LABELS[project.role ?? ''] ?? '成员')}
+                          </span>
+                          <span>
+                            {t('更新于 {time}', { time: formatDateTime(project.updatedAt) })}
+                          </span>
                         </span>
                       </span>
-                    </span>
-                    <ArrowRightOutlined className={styles.cardArrow} />
-                  </div>
+                      <ArrowRightOutlined className={styles.cardArrow} />
+                    </div>
 
-                  <p className={styles.cardDesc}>
-                    {project.description || t('暂无项目描述，进入项目可补充项目信息。')}
-                  </p>
+                    <p className={styles.cardDesc}>
+                      {project.description || t('暂无项目描述，进入项目可补充项目信息。')}
+                    </p>
 
-                  <div className={styles.cardFooter}>
-                    <span className={styles.repo} title={project.repoUrl || t('未配置仓库')}>
-                      {project.repoUrl ? (
-                        <>
-                          <BranchesOutlined className={styles.repoIcon} />
-                          <span>{shortRepoUrl(project.repoUrl)}</span>
-                        </>
-                      ) : (
-                        <>
-                          <LinkOutlined className={styles.repoIcon} />
-                          <span>{t('未配置 Git 仓库')}</span>
-                        </>
-                      )}
-                    </span>
-                    <ProjectSyncTag status={project.syncStatus} sync={project.sync} />
-                  </div>
-                </a>
+                    <div className={styles.cardFooter}>
+                      <span className={styles.repo} title={project.repoUrl || t('未配置仓库')}>
+                        {project.repoUrl ? (
+                          <>
+                            <BranchesOutlined className={styles.repoIcon} />
+                            <span>{shortRepoUrl(project.repoUrl)}</span>
+                          </>
+                        ) : (
+                          <>
+                            <LinkOutlined className={styles.repoIcon} />
+                            <span>{t('未配置 Git 仓库')}</span>
+                          </>
+                        )}
+                      </span>
+                      <ProjectSyncTag status={project.syncStatus} sync={project.sync} />
+                    </div>
+                  </a>
+                  {project.role === 'owner' && (
+                    <Tooltip title={t('删除项目')}>
+                      <Button
+                        type="text"
+                        size="small"
+                        danger
+                        className={styles.cardDelete}
+                        icon={<DeleteOutlined />}
+                        aria-label={t('删除项目')}
+                        onClick={() => setDeleteTarget(project)}
+                      />
+                    </Tooltip>
+                  )}
+                </div>
               ))}
             </div>
 
@@ -380,6 +399,11 @@ export default function ProjectsPage() {
         {renderContent()}
 
         <CreateProjectModal open={createOpen} onClose={() => setCreateOpen(false)} />
+        <DeleteProjectModal
+          open={Boolean(deleteTarget)}
+          project={deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+        />
       </div>
     </PageContainer>
   );

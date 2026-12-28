@@ -42,4 +42,24 @@ describe('AuditInterceptor', () => {
     );
     expect(record).not.toHaveBeenCalled();
   });
+
+  it('records project deletion as an instance-level audit entry', async () => {
+    const record = vi.fn(async () => undefined);
+    const interceptor = new AuditInterceptor({ record } as never);
+    const request = {
+      method: 'DELETE',
+      originalUrl: '/api/projects/111',
+      params: { projectId: '111' },
+      auth: { user: { id: 'u1', email: 'admin@example.com' } },
+      requestId: 'req-2',
+      ip: '127.0.0.1',
+    };
+    const next: CallHandler = { handle: () => of({ ok: true }) };
+    await lastValueFrom(interceptor.intercept(makeContext(request), next));
+    expect(record).toHaveBeenCalledTimes(1);
+    const entry = (record.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    expect(entry.action).toBe('DELETE /api/projects/111');
+    expect(entry.projectId).toBeNull();
+    expect((entry.detail as { deletedProjectId: string }).deletedProjectId).toBe('111');
+  });
 });

@@ -29,6 +29,13 @@ export const enProjects: Record<string, string> = {
   项目管理: 'Projects',
   '管理被测系统、代码同步状态与测试资产':
     'Manage systems under test, code sync status and test assets',
+  删除项目: 'Delete project',
+  永久删除: 'Delete permanently',
+  项目已删除: 'Project deleted',
+  此操作不可恢复: 'This action cannot be undone',
+  '将永久删除项目「{name}」及其全部数据（测试计划、用例、套件、报告、缺陷、环境、密钥、成员等）和对象存储产物。':
+    'This will permanently delete project "{name}" and all of its data (test plans, cases, suites, reports, defects, environments, secrets, members, etc.) as well as object storage artifacts.',
+  '请输入项目名称 {name} 以确认删除：': 'Enter the project name {name} to confirm deletion:',
 
   // project-detail/index.tsx
   项目不存在: 'Project not found',

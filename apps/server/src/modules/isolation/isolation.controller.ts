@@ -134,6 +134,7 @@ export class IsolationController {
         template: item.template,
         status: item.status,
         hosts: item.hosts,
+        config: item.config,
         version: item.version,
         stubUrl: `${baseUrl}${buildStubPath(projectId, item.slug)}`,
         invocationCount: item.invocationCount,

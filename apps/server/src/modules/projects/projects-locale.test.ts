@@ -3,7 +3,7 @@ import type { DbService } from '../../db/db.service';
 import { ProjectsService } from './projects.service';
 
 function createService() {
-  return new ProjectsService({} as DbService);
+  return new ProjectsService({} as DbService, {} as never, {} as never);
 }
 
 describe('project content locale resolution', () => {

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { normalizeLocale, type SupportedLocale, type UserSummary, uuidv7 } from '@testmind/shared';
 import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import { notFound, validationError } from '../../common/errors';
@@ -6,7 +6,9 @@ import { normalizeGitBranch, normalizeGitRepoUrl } from '../../common/git-url';
 import { loadConfig } from '../../config';
 import { DbService } from '../../db/db.service';
 import {
+  aiCallLogs,
   apiEndpoints,
+  auditLogs,
   businessFlows,
   changeEvents,
   defects,
@@ -25,6 +27,9 @@ import {
   testSuites,
   updateProposals,
 } from '../../db/schema';
+import { OBJECT_STORAGE, type ObjectStorage } from '../../infra/storage/object-storage';
+import { logger } from '../../logger';
+import { ManagedEnvironmentService } from '../isolation/managed-environment.service';
 
 export type ProjectSyncStatus =
   'unlinked' | 'unscanned' | 'syncing' | 'synced' | 'pending' | 'failed';
@@ -59,7 +64,11 @@ function emptySyncInfo(): ProjectSyncInfo {
 export class ProjectsService {
   private readonly defaultLocale = loadConfig().defaultLocale;
 
-  constructor(private readonly db: DbService) {}
+  constructor(
+    private readonly db: DbService,
+    @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly managedEnv: ManagedEnvironmentService,
+  ) {}
 
   /** Effective content language: project setting, otherwise instance default. */
   resolveContentLocale(projectContentLocale: string | null | undefined): SupportedLocale {
@@ -320,6 +329,35 @@ export class ProjectsService {
 
   async getDetail(projectId: string) {
     return this.withLocale(await this.getById(projectId));
+  }
+
+  /**
+   * Permanently deletes a project and all of its assets. Project-scoped tables cascade via
+   * foreign keys; tables without FKs and external artifacts (object storage, managed runtime
+   * sessions) are cleaned up explicitly.
+   */
+  async remove(projectId: string) {
+    const project = await this.getById(projectId);
+    await this.managedEnv.stopActiveSessionsForProject(projectId);
+    await this.db.db.transaction(async (tx) => {
+      await tx.delete(aiCallLogs).where(eq(aiCallLogs.projectId, projectId));
+      await tx.delete(auditLogs).where(eq(auditLogs.projectId, projectId));
+      const [deleted] = await tx
+        .delete(projects)
+        .where(eq(projects.id, projectId))
+        .returning({ id: projects.id });
+      if (!deleted) {
+        throw notFound('Project not found');
+      }
+    });
+    try {
+      const removed = await this.storage.deletePrefix(`projects/${projectId}/`);
+      logger.info({ projectId, removed }, 'deleted project object storage artifacts');
+    } catch (error) {
+      logger.warn({ err: error, projectId }, 'failed to delete project object storage artifacts');
+    }
+    logger.info({ projectId, name: project.name }, 'project deleted');
+    return { ok: true };
   }
 
   private async modelConfigView(modelConfigId: string | null) {

@@ -44,10 +44,19 @@ export class AuditInterceptor implements NestInterceptor {
     }
 
     const path = (request.originalUrl ?? request.url ?? '').split('?')[0];
-    const projectId =
-      (request.params?.projectId as string | undefined) ??
-      ((request.body as Record<string, unknown> | undefined)?.projectId as string | undefined);
-    const resourceId = (request.params?.id as string | undefined) ?? null;
+    const params = request.params ?? {};
+    const pathSegments = path.split('/').filter(Boolean);
+    const isProjectDeletion =
+      method === 'DELETE' &&
+      pathSegments.length === 3 &&
+      pathSegments[0] === 'api' &&
+      pathSegments[1] === 'projects' &&
+      Boolean(params.projectId);
+    const projectId = isProjectDeletion
+      ? null
+      : ((params.projectId as string | undefined) ??
+        ((request.body as Record<string, unknown> | undefined)?.projectId as string | undefined));
+    const resourceId = (params.id as string | undefined) ?? null;
 
     return next.handle().pipe(
       mergeMap(async (data) => {
@@ -56,9 +65,13 @@ export class AuditInterceptor implements NestInterceptor {
           actorId: request.auth?.user.id ?? null,
           actorEmail: request.auth?.user.email ?? null,
           action: `${method} ${path}`,
-          resourceType: path.split('/').filter(Boolean).slice(-2, -1)[0] ?? null,
+          resourceType: pathSegments.slice(-2, -1)[0] ?? null,
           resourceId,
-          detail: { body: sanitize(request.body), params: request.params },
+          detail: {
+            body: sanitize(request.body),
+            params,
+            ...(isProjectDeletion ? { deletedProjectId: params.projectId } : {}),
+          },
           requestId: request.requestId ?? null,
           ip: request.ip ?? null,
         });

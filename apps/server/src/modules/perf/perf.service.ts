@@ -706,7 +706,7 @@ export class PerfService {
           .where(eq(perfRuns.id, runId))
           .limit(1)
           .then((rows) => {
-            if (rows[0]?.status === 'cancelled') controller.abort();
+            if (!rows[0] || rows[0].status === 'cancelled') controller.abort();
           })
           .catch(() => undefined);
       }, 500);

@@ -244,7 +244,16 @@ export function normalizeVariableBinding(input: unknown): VariableBinding | unde
   const type = typeof record.type === 'string' ? record.type : '';
   if (!(VARIABLE_BINDING_TYPES as readonly string[]).includes(type)) return undefined;
   const binding: VariableBinding = { type: type as VariableBindingType };
-  for (const key of ['key', 'value', 'fixtureId', 'variable', 'generator', 'double', 'field', 'match'] as const) {
+  for (const key of [
+    'key',
+    'value',
+    'fixtureId',
+    'variable',
+    'generator',
+    'double',
+    'field',
+    'match',
+  ] as const) {
     if (typeof record[key] === 'string' && (record[key] as string).trim()) {
       binding[key] = (record[key] as string).trim().slice(0, 200);
     }

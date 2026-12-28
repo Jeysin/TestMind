@@ -1,6 +1,7 @@
 import {
   ApiOutlined,
   BugOutlined,
+  DeleteOutlined,
   ExperimentOutlined,
   FileDoneOutlined,
   RobotOutlined,
@@ -29,6 +30,7 @@ import {
   Typography,
 } from 'antd';
 import { useState } from 'react';
+import { DeleteProjectModal } from '@/components/DeleteProjectModal';
 import { EllipsisText } from '@/components/EllipsisText';
 import { detectRepoMode, GitRepoFields, type RepoAddressMode } from '@/components/GitRepoFields';
 import { ProjectOnboardingGuide } from '@/components/OnboardingGuide';
@@ -167,6 +169,7 @@ export function OverviewTab({
   const { t, instanceDefaultLocale } = useI18n();
   const canManage = role === 'owner' || role === 'admin';
   const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [editRepoMode, setEditRepoMode] = useState<RepoAddressMode>('https');
   const [form] = Form.useForm<{
     name: string;
@@ -347,22 +350,29 @@ export function OverviewTab({
           <Card
             title={t('项目信息')}
             extra={
-              <Button
-                type="primary"
-                disabled={!canManage}
-                onClick={() => {
-                  setEditRepoMode(detectRepoMode(project.repoUrl));
-                  form.setFieldsValue({
-                    name: project.name,
-                    description: project.description,
-                    repoUrl: project.repoUrl ?? '',
-                    repoBranch: project.repoBranch ?? '',
-                  });
-                  setEditOpen(true);
-                }}
-              >
-                {t('编辑项目')}
-              </Button>
+              <Space>
+                {role === 'owner' && (
+                  <Button danger icon={<DeleteOutlined />} onClick={() => setDeleteOpen(true)}>
+                    {t('删除项目')}
+                  </Button>
+                )}
+                <Button
+                  type="primary"
+                  disabled={!canManage}
+                  onClick={() => {
+                    setEditRepoMode(detectRepoMode(project.repoUrl));
+                    form.setFieldsValue({
+                      name: project.name,
+                      description: project.description,
+                      repoUrl: project.repoUrl ?? '',
+                      repoBranch: project.repoBranch ?? '',
+                    });
+                    setEditOpen(true);
+                  }}
+                >
+                  {t('编辑项目')}
+                </Button>
+              </Space>
             }
           >
             <Descriptions bordered column={2} size="small">
@@ -1000,6 +1010,13 @@ export function OverviewTab({
           </Form.Item>
         </Form>
       </Modal>
+
+      <DeleteProjectModal
+        open={deleteOpen}
+        project={{ id: projectId, name: project.name }}
+        onClose={() => setDeleteOpen(false)}
+        onDeleted={() => history.push('/projects')}
+      />
     </div>
   );
 }

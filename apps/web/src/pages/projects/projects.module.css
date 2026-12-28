@@ -113,6 +113,35 @@
   gap: 14px;
 }
 
+.cardShell {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.cardShell .card {
+  flex: 1;
+}
+
+.cardWithAction .cardTop {
+  padding-right: 26px;
+}
+
+.cardDelete {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  opacity: 0.75;
+  transition: opacity 0.2s ease;
+}
+
+.cardDelete:hover,
+.cardShell:hover .cardDelete,
+.cardDelete:focus-visible {
+  opacity: 1;
+}
+
 .card {
   position: relative;
   display: flex;

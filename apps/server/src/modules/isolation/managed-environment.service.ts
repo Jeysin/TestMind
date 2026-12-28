@@ -714,6 +714,27 @@ export class ManagedEnvironmentService implements OnModuleInit, OnModuleDestroy 
     return stopped ?? row;
   }
 
+  /** Stops all running/starting sessions of a project before the project is deleted. */
+  async stopActiveSessionsForProject(projectId: string): Promise<void> {
+    const rows = await this.db.db
+      .select({ id: environmentSessions.id })
+      .from(environmentSessions)
+      .where(
+        and(
+          eq(environmentSessions.projectId, projectId),
+          inArray(environmentSessions.status, ['starting', 'running']),
+        ),
+      );
+    for (const row of rows) {
+      await this.stopSession(projectId, row.id).catch((error) => {
+        logger.warn(
+          { err: error, sessionId: row.id, projectId },
+          'failed to stop managed environment session for project deletion',
+        );
+      });
+    }
+  }
+
   async sweepExpired(): Promise<void> {
     if (this.sweeperRunning) return;
     this.sweeperRunning = true;
