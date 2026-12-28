@@ -33,6 +33,7 @@ const createTaskSchema = z.object({
     'data_fixtures',
     'data_binding_suggestions',
     'case_data_requirements_backfill',
+    'managed_environment',
   ]),
   planId: z.string().uuid().optional(),
   modelId: z.string().uuid().optional(),

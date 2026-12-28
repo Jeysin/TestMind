@@ -39,6 +39,17 @@ export function isRouteSourceFile(filePath: string): boolean {
   return ROUTE_SOURCE_EXTENSIONS.has(extname(filePath).toLowerCase());
 }
 
+/**
+ * Project/deployment config files useful for environment planning (Docker, build manifests,
+ * application config and env examples). They do not define API routes but provide tech-stack hints.
+ */
+const ENVIRONMENT_CONFIG_FILE_RE =
+  /(^|\/)(dockerfile(?:\.[^/]+)?|docker-compose[^/]*\.ya?ml|compose[^/]*\.ya?ml|package\.json|pom\.xml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|gradle\.properties|go\.mod|requirements[^/]*\.txt|pyproject\.toml|pipfile|cargo\.toml|[^/]+\.csproj|[^/]+\.sln|application[^/]*\.(?:ya?ml|properties)|bootstrap[^/]*\.(?:ya?ml|properties)|\.env\.(?:example|sample|template)|readme\.md)$/i;
+
+export function isEnvironmentConfigFile(filePath: string): boolean {
+  return ENVIRONMENT_CONFIG_FILE_RE.test(filePath.replace(/\\/g, '/'));
+}
+
 const ROUTE_HINT_RE =
   /@(?:Get|Post|Put|Patch|Delete|Request)Mapping|@(?:app|router|bp|blueprint|api)\.|@Path\b|#\[(?:get|post|put|patch|delete|route|head|options)|\.(?:GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete)\(|\.HandleFunc\(|\.Handle\(|\.route\(|CROW_ROUTE|ADD_METHOD_TO|METHOD_ADD|Routes::|mg_set_request_handler|ulfius_add_endpoint_by_val|httpd_uri_t|evhttp_set_cb/i;
 
@@ -90,6 +101,8 @@ export function selectAnalysisContextFiles(
     selected.push({ path: file.path, content });
     total += content.length;
   };
+  const supportFiles = files.filter((file) => isEnvironmentConfigFile(file.path));
+  for (const file of supportFiles.slice(0, 8)) add(file);
   const routeFiles = files.filter((file) => ROUTE_HINT_RE.test(file.content));
   const schemaFiles = files.filter(
     (file) => !ROUTE_HINT_RE.test(file.content) && SCHEMA_HINT_RE.test(file.content),

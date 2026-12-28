@@ -1,7 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { buildFlowsFromEndpoints, parseRoutesFromFiles } from './git-parser';
+import {
+  buildFlowsFromEndpoints,
+  isEnvironmentConfigFile,
+  parseRoutesFromFiles,
+  selectAnalysisContextFiles,
+} from './git-parser';
 
 describe('git route parser', () => {
+  it('keeps environment/build config files in analysis context', () => {
+    const files = [
+      { path: 'Dockerfile', content: 'FROM node:22-alpine\nEXPOSE 3000' },
+      { path: 'docker-compose.yml', content: 'services:\n  db:\n    image: postgres:16' },
+      { path: 'package.json', content: '{"scripts":{"start":"node server.js"}}' },
+      ...Array.from({ length: 70 }, (_, index) => ({
+        path: `src/controller${index}.ts`,
+        content: `@Controller('x${index}')\nexport class C${index} {}`,
+      })),
+    ];
+    expect(isEnvironmentConfigFile('package.json')).toBe(true);
+    expect(isEnvironmentConfigFile('Dockerfile')).toBe(true);
+    expect(isEnvironmentConfigFile('src/app.ts')).toBe(false);
+    const selected = selectAnalysisContextFiles(files);
+    expect(selected.map((file) => file.path)).toEqual(
+      expect.arrayContaining(['Dockerfile', 'docker-compose.yml', 'package.json']),
+    );
+  });
+
   it('parses Express, NestJS, FastAPI and object-literal routes', () => {
     const files = [
       {

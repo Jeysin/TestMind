@@ -214,4 +214,24 @@ describe('AI generation progress helpers', () => {
       '已确认覆盖 8/10 接口 · 场景 18/30 · 草稿 6 · 建议复核 2 · 待补齐 4',
     );
   });
+
+  it('titles and summarizes managed environment tasks', () => {
+    const task = makeTask({
+      type: 'managed_environment',
+      status: 'running',
+      progress: 40,
+      stage: 'generating_managed_environment',
+    });
+    expect(generationTaskTitle(task, zh)).toBe('AI 生成托管环境');
+    const info = resolveGenerationStage(task, zh);
+    expect(info.steps).toEqual(['读取项目上下文', '生成托管环境配置', '校验与保存环境']);
+    expect(info.label).toBe('正在生成托管环境配置');
+    const done = makeTask({
+      type: 'managed_environment',
+      status: 'succeeded',
+      progress: 100,
+      result: { environmentName: 'Demo 托管环境' },
+    });
+    expect(taskResultSummary(done, zh)).toBe('已生成托管环境「Demo 托管环境」');
+  });
 });

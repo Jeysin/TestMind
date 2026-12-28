@@ -99,6 +99,11 @@ const ZH_TO_EN: Record<string, string> = {
     'This project has no endpoints yet; scan a Git repository, import an OpenAPI document or add endpoints manually first',
   '未在仓库中识别到接口路由。当前支持 Java Spring / JAX-RS、Python FastAPI/Flask/Django、Go Gin/Echo/Fiber/Chi、Rust Actix/Axum/Rocket、C/C++ 主流框架以及 JS/TS Express/Fastify/NestJS':
     'No API routes were detected in the repository. Supported frameworks: Java Spring / JAX-RS, Python FastAPI/Flask/Django, Go Gin/Echo/Fiber/Chi, Rust Actix/Axum/Rocket, mainstream C/C++ frameworks and JS/TS Express/Fastify/NestJS',
+  项目不存在: 'Project not found',
+  '未生成有效的被测系统镜像（sut.image），请补充提示词后重试':
+    'No valid SUT image (sut.image) was generated; refine the prompt and retry',
+  '未生成有效的服务端口（sut.port），请补充提示词后重试':
+    'No valid service port (sut.port) was generated; refine the prompt and retry',
 };
 
 /** Common English API messages -> Chinese translations (used when the UI language is Chinese). */

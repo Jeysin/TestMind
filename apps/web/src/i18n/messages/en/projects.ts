@@ -192,6 +192,16 @@ export const enProjects: Record<string, string> = {
   密钥已删除: 'Secret deleted',
   全部环境: 'All environments',
   新建环境: 'New environment',
+  'AI 生成托管环境': 'Generate managed environment with AI',
+  'AI 将结合项目接口模型、源码上下文与依赖替身，自动生成可直接运行的托管环境配置（被测镜像、启动命令、端口、健康检查、环境变量、基础服务与数据策略），并直接创建环境；生成后仍可编辑调整。':
+    'AI uses the project endpoint model, source context and dependency doubles to generate a ready-to-run managed environment configuration (SUT image, start command, port, health check, environment variables, infrastructure and data policy) and creates it directly; you can still edit it afterwards.',
+  '例如：使用镜像 registry.example.com/order-service:test，端口 3000，连接 PostgreSQL 与 Redis，采用封闭网络；留空则由 AI 自动推断':
+    'e.g. use image registry.example.com/order-service:test, port 3000, connect PostgreSQL and Redis with hermetic isolation; leave empty to let AI infer',
+  '无需手写 JSON：让 AI 自动生成完整托管环境配置':
+    'No need to hand-write JSON: let AI generate the complete managed environment configuration',
+  'AI 会读取项目接口模型、源码与依赖，自动生成镜像、启动命令、端口、健康检查、基础设施与环境变量，并直接创建环境。':
+    'AI reads the project endpoint model, source code and dependencies to generate the image, start command, port, health check, infrastructure and environment variables, then creates the environment directly.',
+  'AI 一键生成': 'Generate with AI',
   '环境变量以 JSON 存储，非敏感配置；敏感信息请放入密钥':
     'Environment variables are stored as JSON and are non-sensitive; put sensitive values in secrets',
   环境名称: 'Environment name',

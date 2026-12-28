@@ -6,6 +6,7 @@ import {
   buildCaseDataRequirementsBackfillMessages,
   buildDataFixturesMessages,
   buildEndpointSchemasMessages,
+  buildManagedEnvironmentMessages,
   buildSystemContext,
   buildTestDataSetsMessages,
   buildTestPlanMessages,
@@ -13,7 +14,9 @@ import {
   buildTestSuitesMessages,
   generateFixtureApiCases,
   generateFixtureDataFixtures,
+  generateFixtureManagedEnvironment,
   generateFixtureTestPlan,
+  type ManagedEnvironmentDraft,
   type OutputLocale,
   PROMPT_VERSIONS,
   reviseFixtureTestPlan,
@@ -30,6 +33,7 @@ import {
   type GeneratedApiCase,
   isValidVariableName,
   type NormalizedEndpoint,
+  normalizeBlueprint,
   normalizeCaseVariables,
   normalizeDataRequirements,
   normalizeFixtureConfig,
@@ -62,6 +66,7 @@ import { DbService } from '../../db/db.service';
 import {
   dataFixtures,
   dataResources,
+  dependencyDoubles,
   environments,
   generationTasks,
   projects,
@@ -77,7 +82,11 @@ import {
 import { logger } from '../../logger';
 import { AiService } from '../ai/ai.service';
 import { findUncoveredPlanEndpoints, resolvePlanCoverageTarget } from '../runs/plan-criteria';
-import { buildFlowsFromEndpoints } from '../system-model/git-parser';
+import {
+  buildFlowsFromEndpoints,
+  isEnvironmentConfigFile,
+  type RepoFile,
+} from '../system-model/git-parser';
 import {
   type SystemModelDetail,
   SystemModelService,
@@ -118,7 +127,8 @@ export type GenerationTaskType =
   | 'endpoint_schemas'
   | 'data_fixtures'
   | 'data_binding_suggestions'
-  | 'case_data_requirements_backfill';
+  | 'case_data_requirements_backfill'
+  | 'managed_environment';
 
 const SUPPORTED_TASK_TYPES: GenerationTaskType[] = [
   'test_plan',
@@ -130,6 +140,7 @@ const SUPPORTED_TASK_TYPES: GenerationTaskType[] = [
   'data_fixtures',
   'data_binding_suggestions',
   'case_data_requirements_backfill',
+  'managed_environment',
 ];
 
 function normalizePrompt(value: unknown): string {
@@ -442,6 +453,55 @@ function buildFixtureDataSets(
   ];
 }
 
+function selectManagedEnvironmentSourceFiles(
+  files: RepoFile[],
+  maxFiles = 16,
+  maxChars = 80_000,
+): Array<{ path: string; content: string }> {
+  const ranked = [...files].sort((a, b) => {
+    const aScore = isEnvironmentConfigFile(a.path) ? 0 : 1;
+    const bScore = isEnvironmentConfigFile(b.path) ? 0 : 1;
+    return aScore - bScore;
+  });
+  const selected: Array<{ path: string; content: string }> = [];
+  let total = 0;
+  for (const file of ranked) {
+    if (selected.length >= maxFiles || total >= maxChars) break;
+    const remaining = maxChars - total;
+    const content =
+      file.content.length > remaining ? file.content.slice(0, remaining) : file.content;
+    if (!content) continue;
+    selected.push({ path: file.path, content });
+    total += content.length;
+  }
+  return selected;
+}
+
+function uniqueEnvironmentName(base: string, existing: Set<string>): string {
+  const root = (base.trim() || '托管环境').slice(0, 80);
+  if (!existing.has(root)) return root;
+  for (let index = 2; ; index += 1) {
+    const suffix = ` (${index})`;
+    const candidate = `${root.slice(0, Math.max(1, 80 - suffix.length))}${suffix}`;
+    if (!existing.has(candidate)) return candidate;
+  }
+}
+
+function normalizeEnvironmentVariables(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, string> = {};
+  let count = 0;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= 50) break;
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,100}$/.test(key)) continue;
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      result[key] = String(value).slice(0, 4000);
+      count += 1;
+    }
+  }
+  return result;
+}
+
 @Injectable()
 export class GenerationService {
   constructor(
@@ -685,6 +745,8 @@ export class GenerationService {
         await this.runDataBindingSuggestionsTask(task);
       } else if (task.type === 'case_data_requirements_backfill') {
         await this.runCaseDataRequirementsBackfillTask(task);
+      } else if (task.type === 'managed_environment') {
+        await this.runManagedEnvironmentTask(task, modelDetail);
       } else {
         throw new Error(`Unsupported task type: ${task.type}`);
       }
@@ -3658,5 +3720,203 @@ export class GenerationService {
           : 'application/json; charset=utf-8',
       content,
     };
+  }
+
+  private async runManagedEnvironmentTask(task: TaskRow, modelDetail: SystemModelDetail | null) {
+    const locale = await this.resolveTaskLocale(task);
+    const prompt = normalizePrompt(task.input.prompt);
+    await this.patchTask(task.id, { stage: 'loading_project_context', progress: 15 });
+
+    const [project] = await this.db.db
+      .select({
+        name: projects.name,
+        description: projects.description,
+        repoUrl: projects.repoUrl,
+        repoBranch: projects.repoBranch,
+      })
+      .from(projects)
+      .where(eq(projects.id, task.projectId))
+      .limit(1);
+    if (!project) {
+      throw new Error('项目不存在');
+    }
+    const existingEnvs = await this.db.db
+      .select({
+        name: environments.name,
+        kind: environments.kind,
+        isolation: environments.isolation,
+      })
+      .from(environments)
+      .where(eq(environments.projectId, task.projectId));
+    const approvedDoubles = await this.db.db
+      .select({
+        id: dependencyDoubles.id,
+        name: dependencyDoubles.name,
+        slug: dependencyDoubles.slug,
+        template: dependencyDoubles.template,
+        hosts: dependencyDoubles.hosts,
+      })
+      .from(dependencyDoubles)
+      .where(
+        and(
+          eq(dependencyDoubles.projectId, task.projectId),
+          eq(dependencyDoubles.status, 'approved'),
+        ),
+      );
+    const sourceFiles = selectManagedEnvironmentSourceFiles(modelDetail?.sourceContext ?? []);
+    const modelInput = modelDetail
+      ? {
+          title: modelDetail.title,
+          version: modelDetail.apiVersion || String(modelDetail.version),
+          summary: modelDetail.summary,
+          endpoints: modelDetail.endpoints.slice(0, 60).map((endpoint) => ({
+            method: endpoint.method,
+            path: endpoint.path,
+            summary: endpoint.summary,
+            tags: endpoint.tags,
+          })),
+          flows: modelDetail.flows.slice(0, 20).map((flow) => ({
+            name: flow.name,
+            description: flow.description,
+          })),
+        }
+      : null;
+    const promptInput = {
+      project: {
+        name: project.name,
+        ...(project.description ? { description: project.description } : {}),
+        ...(project.repoUrl ? { repoUrl: project.repoUrl } : {}),
+        ...(project.repoBranch ? { repoBranch: project.repoBranch } : {}),
+      },
+      model: modelInput,
+      sourceFiles,
+      existingEnvironments: existingEnvs.map((env) => ({
+        name: env.name,
+        kind: env.kind,
+        isolation: env.isolation,
+      })),
+      approvedDoubles: approvedDoubles.map((item) => ({
+        id: item.id,
+        name: item.name,
+        slug: item.slug,
+        template: item.template,
+        hosts: Array.isArray(item.hosts) ? item.hosts : [],
+      })),
+      ...(prompt ? { prompt } : {}),
+      locale,
+    };
+
+    const ai = await this.ai.createGateway(task.projectId, task.id);
+    await this.patchTask(task.id, { stage: 'generating_managed_environment', progress: 35 });
+    let draft: ManagedEnvironmentDraft;
+    let promptVersion: string;
+    if (ai.isFixture || !ai.gateway) {
+      draft = generateFixtureManagedEnvironment(promptInput);
+      promptVersion = 'fixture-v1';
+    } else {
+      const messages = buildManagedEnvironmentMessages(promptInput);
+      const response = await ai.gateway.completeJson<unknown>({
+        messages,
+        purpose: 'managed_environment',
+        temperature: 0.2,
+      });
+      draft =
+        response.data && typeof response.data === 'object' && !Array.isArray(response.data)
+          ? (response.data as ManagedEnvironmentDraft)
+          : {};
+      promptVersion = PROMPT_VERSIONS.managedEnvironment;
+    }
+    if (await this.isCancelled(task.id)) return;
+
+    await this.patchTask(task.id, { stage: 'validating_managed_environment', progress: 70 });
+    const { blueprint, issues } = normalizeBlueprint(draft.blueprint);
+    if (issues.length > 0) {
+      throw new Error(`托管环境配置校验失败：${issues.slice(0, 5).join('；')}`);
+    }
+    if (!blueprint.sut?.image) {
+      throw new Error('未生成有效的被测系统镜像（sut.image），请补充提示词后重试');
+    }
+    if (!blueprint.sut.port) {
+      throw new Error('未生成有效的服务端口（sut.port），请补充提示词后重试');
+    }
+    const isolation: 'ephemeral' | 'hermetic' =
+      draft.isolation === 'hermetic' ? 'hermetic' : 'ephemeral';
+    const fallbackName =
+      locale === 'en-US' ? `${project.name} managed environment` : `${project.name} 托管环境`;
+    const baseName =
+      typeof draft.name === 'string' && draft.name.trim() ? draft.name.trim() : fallbackName;
+    const name = uniqueEnvironmentName(baseName, new Set(existingEnvs.map((env) => env.name)));
+    const approvedIds = new Set(approvedDoubles.map((item) => item.id));
+    const doubleIds = Array.isArray(draft.doubleIds)
+      ? [
+          ...new Set(
+            draft.doubleIds.filter(
+              (item): item is string => typeof item === 'string' && approvedIds.has(item),
+            ),
+          ),
+        ]
+      : [];
+    const variables = normalizeEnvironmentVariables(draft.variables);
+    const rawPolicy =
+      draft.dataPolicy && typeof draft.dataPolicy === 'object' && !Array.isArray(draft.dataPolicy)
+        ? (draft.dataPolicy as Record<string, unknown>)
+        : {};
+    const dataPolicy: {
+      provisioningMode: 'allow' | 'read_only';
+      allowSeedScripts: boolean;
+      cleanupDelaySeconds?: number;
+    } = {
+      provisioningMode: rawPolicy.provisioningMode === 'read_only' ? 'read_only' : 'allow',
+      allowSeedScripts: rawPolicy.allowSeedScripts === true,
+    };
+    if (
+      typeof rawPolicy.cleanupDelaySeconds === 'number' &&
+      Number.isFinite(rawPolicy.cleanupDelaySeconds)
+    ) {
+      dataPolicy.cleanupDelaySeconds = Math.max(
+        0,
+        Math.min(86400, Math.round(rawPolicy.cleanupDelaySeconds)),
+      );
+    }
+
+    await this.patchTask(task.id, { stage: 'saving_managed_environment', progress: 85 });
+    if (await this.isCancelled(task.id)) return;
+    const environmentId = uuidv7();
+    const [created] = await this.db.db
+      .insert(environments)
+      .values({
+        id: environmentId,
+        projectId: task.projectId,
+        name,
+        baseUrl: '',
+        variables,
+        dataPolicy,
+        kind: 'managed',
+        isolation,
+        doubles: doubleIds,
+        blueprint: blueprint as unknown as Record<string, unknown>,
+      })
+      .returning();
+    if (await this.isCancelled(task.id)) return;
+    const summary = typeof draft.summary === 'string' ? draft.summary.trim().slice(0, 1000) : '';
+    await this.finishTask(task.id, {
+      status: 'succeeded',
+      stage: 'completed',
+      progress: 100,
+      provider: ai.provider,
+      model: ai.model,
+      promptVersion,
+      result: {
+        environmentId: created.id,
+        environmentName: created.name,
+        isolation: created.isolation,
+        infra: blueprint.infra ?? [],
+        summary,
+        provider: ai.provider,
+        model: ai.model,
+        promptVersion,
+      },
+      finishedAt: new Date(),
+    });
   }
 }

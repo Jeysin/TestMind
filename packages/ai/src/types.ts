@@ -1,3 +1,5 @@
+import type { ManagedBlueprint } from '@testmind/core';
+
 export type AiProviderKind = 'openai-compatible' | 'anthropic';
 
 export interface AiProviderConfig {
@@ -108,5 +110,15 @@ export interface TestPlanDraft {
 
 export interface ApiCasesGenerationResult {
   cases: Array<Record<string, unknown>>;
+  summary?: string;
+}
+
+export interface ManagedEnvironmentDraft {
+  name?: string;
+  isolation?: string;
+  blueprint?: ManagedBlueprint;
+  doubleIds?: string[];
+  variables?: Record<string, unknown>;
+  dataPolicy?: Record<string, unknown>;
   summary?: string;
 }

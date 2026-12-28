@@ -29,7 +29,12 @@ import { DbService } from '../../db/db.service';
 import { apiEndpoints, businessFlows, projects, systemModels } from '../../db/schema';
 import { NetworkProxyService } from '../network-proxy/network-proxy.service';
 import { SshKeysService } from '../ssh-keys/ssh-keys.service';
-import { isRouteSourceFile, type RepoFile, selectAnalysisContextFiles } from './git-parser';
+import {
+  isEnvironmentConfigFile,
+  isRouteSourceFile,
+  type RepoFile,
+  selectAnalysisContextFiles,
+} from './git-parser';
 import { analyzeRepository, finalizeEndpointSemantics, isOpenApiSpecFile } from './schema-analyzer';
 
 function repoHostLabel(repoUrl: string): string {
@@ -870,20 +875,17 @@ export class SystemModelService {
         }
         if (stats.isDirectory()) {
           walk(fullPath);
-        } else if (
-          stats.isFile() &&
-          stats.size <= 300_000 &&
-          (isRouteSourceFile(entry) || /\.(ya?ml|json)$/i.test(entry))
-        ) {
+        } else if (stats.isFile() && stats.size <= 300_000) {
           const relPath = relative(root, fullPath).replace(/\\/g, '/');
-          const content = readFileSync(fullPath, 'utf8');
-          if (!isRouteSourceFile(entry)) {
-            if (specCount >= maxSpecFiles || !isOpenApiSpecFile({ path: relPath, content })) {
-              continue;
+          if (isRouteSourceFile(entry) || isEnvironmentConfigFile(relPath)) {
+            files.push({ path: relPath, content: readFileSync(fullPath, 'utf8') });
+          } else if (/\.(ya?ml|json)$/i.test(entry) && specCount < maxSpecFiles) {
+            const content = readFileSync(fullPath, 'utf8');
+            if (isOpenApiSpecFile({ path: relPath, content })) {
+              specCount += 1;
+              files.push({ path: relPath, content });
             }
-            specCount += 1;
           }
-          files.push({ path: relPath, content });
         }
         if (files.length >= maxFiles) return;
       }

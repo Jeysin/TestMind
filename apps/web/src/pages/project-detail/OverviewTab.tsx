@@ -907,6 +907,13 @@ export function OverviewTab({
                       } else {
                         summary = String(result.message ?? t('接口模型已完整'));
                       }
+                    } else if (
+                      record.type === 'managed_environment' &&
+                      record.status === 'succeeded'
+                    ) {
+                      summary = t('已生成托管环境「{name}」', {
+                        name: String(result.environmentName ?? '-'),
+                      });
                     }
                   }
                   return (

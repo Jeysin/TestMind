@@ -1284,7 +1284,8 @@ export interface GenerationTask {
     | 'endpoint_schemas'
     | 'data_fixtures'
     | 'data_binding_suggestions'
-    | 'case_data_requirements_backfill';
+    | 'case_data_requirements_backfill'
+    | 'managed_environment';
   status: 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   progress: number;
   stage: string;

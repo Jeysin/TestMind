@@ -14,6 +14,7 @@ export const GENERATION_TASK_TYPE_LABELS: Record<GenerationTaskType, string> = {
   data_fixtures: '生成前置造数夹具',
   data_binding_suggestions: '分析数据绑定建议',
   case_data_requirements_backfill: '补齐用例数据需求',
+  managed_environment: 'AI 生成托管环境',
 };
 
 export const GENERATION_STATUS_META: Record<
@@ -37,6 +38,7 @@ const GENERATION_STEP_KEYS: Record<GenerationTaskType, string[]> = {
   data_fixtures: ['读取数据需求', '生成前置造数夹具', '校验与保存夹具'],
   data_binding_suggestions: ['加载测试用例', '匹配数据来源', '生成绑定建议'],
   case_data_requirements_backfill: ['加载测试用例', '分析数据依赖', '生成数据需求'],
+  managed_environment: ['读取项目上下文', '生成托管环境配置', '校验与保存环境'],
 };
 
 export function isActiveGenerationTask(task: GenerationTask): boolean {
@@ -164,6 +166,10 @@ export function resolveGenerationStage(task: GenerationTask, t: Translate): Gene
     validating_data_fixtures: { label: t('正在校验前置造数夹具'), stepIndex: 2 },
     matching_data_bindings: { label: t('正在匹配数据来源'), stepIndex: 1 },
     analyzing_existing_cases: { label: t('正在分析用例数据依赖'), stepIndex: 1 },
+    loading_project_context: { label: t('正在读取项目上下文'), stepIndex: 0 },
+    generating_managed_environment: { label: t('正在生成托管环境配置'), stepIndex: 1 },
+    validating_managed_environment: { label: t('正在校验托管环境配置'), stepIndex: 2 },
+    saving_managed_environment: { label: t('正在保存托管环境'), stepIndex: lastIndex },
     completed: { label: t('已完成'), stepIndex: steps.length },
   };
   const found = mapped[stage];
@@ -279,6 +285,11 @@ export function taskResultSummary(record: GenerationTask, t: Translate): string 
     return t('分析 {analyzed} 条用例，{count} 条需要补全数据需求', {
       analyzed: result.analyzedCount ?? 0,
       count: result.count ?? 0,
+    });
+  }
+  if (record.type === 'managed_environment') {
+    return t('已生成托管环境「{name}」', {
+      name: result.environmentName ?? '-',
     });
   }
   if (record.type === 'endpoint_schemas') {

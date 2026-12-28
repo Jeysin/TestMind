@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Alert,
   Button,
   Checkbox,
   Form,
@@ -14,6 +15,7 @@ import {
   Tag,
 } from 'antd';
 import { useState } from 'react';
+import { AiGenerationProgress } from '@/components/AiGenerationProgress';
 import { useI18n } from '@/i18n';
 import {
   doublesApi,
@@ -24,6 +26,8 @@ import {
   type SecretItem,
   secretsApi,
 } from '@/services/api';
+import { AiGenerateButton } from './AiGenerateButton';
+import { useCreateGenerationTask, useGenerationTasks } from './use-generation';
 
 interface EnvFormValues {
   name: string;
@@ -60,7 +64,9 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
 
   const [envModalOpen, setEnvModalOpen] = useState(false);
   const [editingEnv, setEditingEnv] = useState<Environment | null>(null);
+  const [aiGenOpen, setAiGenOpen] = useState(false);
   const [envForm] = Form.useForm<EnvFormValues>();
+  const envKind = Form.useWatch('kind', envForm);
 
   const [secretModalOpen, setSecretModalOpen] = useState(false);
   const [editingSecret, setEditingSecret] = useState<SecretItem | null>(null);
@@ -92,6 +98,11 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'isolation'] });
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'isolation-preflight'] });
   };
+
+  const { tasks, hasActiveTask } = useGenerationTasks(projectId, () => {
+    refresh();
+  });
+  const createTask = useCreateGenerationTask(projectId);
 
   const envMutation = useMutation({
     mutationFn: async (values: EnvFormValues) => {
@@ -196,7 +207,7 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
 
   return (
     <div>
-      <Space style={{ marginBottom: 16 }}>
+      <Space wrap style={{ marginBottom: 16 }}>
         <Button
           type="primary"
           disabled={!canEdit}
@@ -217,8 +228,32 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
         >
           {t('新建环境')}
         </Button>
+        <AiGenerateButton
+          projectId={projectId}
+          label={t('AI 生成托管环境')}
+          title={t('AI 生成托管环境')}
+          description={t(
+            'AI 将结合项目接口模型、源码上下文与依赖替身，自动生成可直接运行的托管环境配置（被测镜像、启动命令、端口、健康检查、环境变量、基础服务与数据策略），并直接创建环境；生成后仍可编辑调整。',
+          )}
+          placeholder={t(
+            '例如：使用镜像 registry.example.com/order-service:test，端口 3000，连接 PostgreSQL 与 Redis，采用封闭网络；留空则由 AI 自动推断',
+          )}
+          disabled={!canEdit || hasActiveTask}
+          loading={createTask.isPending}
+          open={aiGenOpen}
+          onOpenChange={setAiGenOpen}
+          onGenerate={(prompt, locale) =>
+            createTask.mutate({
+              type: 'managed_environment',
+              ...(prompt ? { prompt } : {}),
+              ...(locale ? { locale } : {}),
+            })
+          }
+        />
+        {hasActiveTask && <Tag color="processing">{t('生成中...')}</Tag>}
         <Tag>{t('环境变量以 JSON 存储，非敏感配置；敏感信息请放入密钥')}</Tag>
       </Space>
+      <AiGenerationProgress projectId={projectId} tasks={tasks} type="managed_environment" />
 
       <Table<Environment>
         rowKey="id"
@@ -464,6 +499,32 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
               }))}
             />
           </Form.Item>
+          {envKind === 'managed' && !editingEnv && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 12 }}
+              message={t('无需手写 JSON：让 AI 自动生成完整托管环境配置')}
+              description={t(
+                'AI 会读取项目接口模型、源码与依赖，自动生成镜像、启动命令、端口、健康检查、基础设施与环境变量，并直接创建环境。',
+              )}
+              action={
+                <Button
+                  size="small"
+                  type="primary"
+                  disabled={!canEdit || hasActiveTask}
+                  onClick={() => {
+                    setEnvModalOpen(false);
+                    setEditingEnv(null);
+                    envForm.resetFields();
+                    setAiGenOpen(true);
+                  }}
+                >
+                  {t('AI 一键生成')}
+                </Button>
+              }
+            />
+          )}
           <Form.Item
             label={t('托管环境蓝图 JSON（仅托管式需要）')}
             name="blueprintText"

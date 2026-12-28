@@ -6,7 +6,8 @@ import {
 } from '@testmind/core';
 import { defaultPlanPassCriteria } from '@testmind/shared';
 import { normalizeOutputLocale, type OutputLocale, pickLocale } from './locale';
-import type { SystemModelLike, TestPlanDraft } from './types';
+import type { ManagedEnvironmentPromptInput } from './prompts';
+import type { ManagedEnvironmentDraft, SystemModelLike, TestPlanDraft } from './types';
 
 type SampleMode = 'positive' | 'boundary' | 'exception';
 
@@ -476,5 +477,145 @@ export function generateFixtureDataFixtures(input: DataFixtureFallbackInput): {
       },
     ],
     unresolved: [],
+  };
+}
+
+type RuntimeStack = 'java' | 'python' | 'go' | 'rust' | 'dotnet' | 'php' | 'ruby' | 'node';
+
+const STACK_DEFAULTS: Record<RuntimeStack, { image: string; port: number; command: string[] }> = {
+  java: { image: 'eclipse-temurin:21-jre', port: 8080, command: ['java', '-jar', 'app.jar'] },
+  python: { image: 'python:3.12-slim', port: 8000, command: ['python', 'main.py'] },
+  go: { image: 'golang:1.23-alpine', port: 8080, command: ['./main'] },
+  rust: { image: 'debian:bookworm-slim', port: 8080, command: ['./app'] },
+  dotnet: {
+    image: 'mcr.microsoft.com/dotnet/aspnet:8.0',
+    port: 8080,
+    command: ['dotnet', 'app.dll'],
+  },
+  php: { image: 'php:8.3-cli', port: 8000, command: ['php', '-S', '0.0.0.0:8000'] },
+  ruby: { image: 'ruby:3.2-slim', port: 3000, command: ['ruby', 'app.rb'] },
+  node: { image: 'node:22-alpine', port: 3000, command: ['npm', 'start'] },
+};
+
+function detectRuntimeStack(paths: string[], contents: string, projectText: string): RuntimeStack {
+  const blob = `${paths.join('\n')}\n${contents}\n${projectText}`.toLowerCase();
+  if (/pom\.xml|build\.gradle|\.java\b|spring-boot|springframework/.test(blob)) return 'java';
+  if (/requirements[^/]*\.txt|pyproject\.toml|\.py\b|manage\.py|fastapi|flask|django/.test(blob))
+    return 'python';
+  if (/go\.mod|\.go\b|gin-gonic|gofiber/.test(blob)) return 'go';
+  if (/cargo\.toml|\.rs\b|actix-web|axum/.test(blob)) return 'rust';
+  if (/\.csproj|\.sln\b|dotnet|aspnetcore/.test(blob)) return 'dotnet';
+  if (/composer\.json|\.php\b|laravel/.test(blob)) return 'php';
+  if (/gemfile|\.rb\b|rails/.test(blob)) return 'ruby';
+  return 'node';
+}
+
+function splitShellArgs(text: string): string[] {
+  const matches = text.match(/"[^"]+"|'[^']+'|\S+/g) ?? [];
+  return matches
+    .map((item) => item.replace(/^["']|["']$/g, ''))
+    .filter(Boolean)
+    .slice(0, 50);
+}
+
+export function generateFixtureManagedEnvironment(
+  input: ManagedEnvironmentPromptInput,
+): ManagedEnvironmentDraft {
+  const prompt = (input.prompt ?? '').trim();
+  const sourceFiles = input.sourceFiles ?? [];
+  const paths = sourceFiles.map((file) => file.path);
+  const contents = sourceFiles.map((file) => file.content).join('\n');
+  const projectText = `${input.project.name} ${input.project.description ?? ''} ${input.project.repoUrl ?? ''}`;
+  const stack = detectRuntimeStack(paths, contents, projectText);
+  const defaults = STACK_DEFAULTS[stack];
+
+  const imageMatch =
+    /(?:image|docker\s*image|镜像)\s*[:：=]?\s*([A-Za-z0-9][A-Za-z0-9._/:@-]{0,200})/i.exec(prompt);
+  const image = imageMatch?.[1]?.replace(/[，,;；]+$/, '') || defaults.image;
+
+  const portMatch = /(?:port|端口)\s*[:：=]?\s*(\d{1,5})/i.exec(prompt);
+  const exposeMatch = /^\s*expose\s+(\d{1,5})/im.exec(contents);
+  const rawPort = Number(portMatch?.[1] ?? exposeMatch?.[1] ?? defaults.port);
+  const port =
+    Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : defaults.port;
+
+  const commandMatch = /(?:command|启动命令|运行命令)\s*[:：=]\s*([^\n]+)/i.exec(prompt);
+  const command = commandMatch?.[1]
+    ? splitShellArgs(commandMatch[1])
+    : stack === 'python' && /\bmanage\.py\b/.test(contents)
+      ? ['python', 'manage.py', 'runserver', `0.0.0.0:${port}`]
+      : defaults.command;
+
+  const healthMatch =
+    /(?:health\s*path|healthpath|健康检查(?:路径)?)\s*[:：=]?\s*(\/[A-Za-z0-9._/-]*)/i.exec(prompt);
+  const detectedHealthPath = ['/health', '/healthz', '/actuator/health', '/api/health'].find(
+    (candidate) => contents.includes(candidate),
+  );
+  const healthPath = healthMatch?.[1] || detectedHealthPath || '/';
+
+  const blob = `${contents}\n${projectText}\n${prompt}`.toLowerCase();
+  const infra: Array<'postgres' | 'redis' | 'minio'> = [];
+  if (
+    /\bpostgres(?:ql)?\b|jdbc:postgresql|postgresql:\/\/|org\.postgresql|["']pg["']|prisma|drizzle/.test(
+      blob,
+    )
+  ) {
+    infra.push('postgres');
+  }
+  if (/\bredis\b|ioredis|lettuce|jedis/.test(blob)) infra.push('redis');
+  if (/\bminio\b/.test(blob)) infra.push('minio');
+
+  const env: Record<string, string> = {};
+  if (['node', 'python', 'php', 'ruby'].includes(stack)) env.PORT = String(port);
+  if (infra.includes('postgres')) env.DATABASE_URL = '${infra.postgres.url}';
+  if (infra.includes('redis')) env.REDIS_URL = '${infra.redis.url}';
+  if (infra.includes('minio')) {
+    env.S3_ENDPOINT = '${infra.minio.endpoint}';
+    env.S3_ACCESS_KEY = '${infra.minio.accessKey}';
+    env.S3_SECRET_KEY = '${infra.minio.secretKey}';
+    env.S3_BUCKET = '${infra.minio.bucket}';
+  }
+
+  const isolation = /封闭|无外网|离线|hermetic|air[\s-]?gap|offline|no external network/i.test(
+    prompt,
+  )
+    ? 'hermetic'
+    : 'ephemeral';
+  const nameSuffix =
+    normalizeOutputLocale(input.locale) === 'en-US' ? 'managed environment' : '托管环境';
+  const name = `${input.project.name} ${nameSuffix}`.slice(0, 80);
+  const summary = pickLocale(
+    input.locale,
+    `未配置 AI 模型，已根据项目代码与依赖推断默认托管环境配置（${stack}）；请根据实际镜像与启动方式核对调整。`,
+    `No AI model is configured, so a default managed environment was inferred from project code and dependencies (${stack}); verify the image and start command before running.`,
+  );
+  const dataPolicy: Record<string, unknown> = {
+    provisioningMode: /只读|read[\s_-]?only/i.test(prompt) ? 'read_only' : 'allow',
+    allowSeedScripts: /允许.*seed|allowSeedScripts\s*[:=]?\s*true/i.test(prompt),
+  };
+  const cleanupMatch = /(?:cleanupDelaySeconds|清理延迟)\s*[:：=]?\s*(\d{1,5})/i.exec(prompt);
+  if (cleanupMatch?.[1]) {
+    dataPolicy.cleanupDelaySeconds = Math.max(0, Math.min(86400, Number(cleanupMatch[1])));
+  }
+
+  return {
+    name,
+    isolation,
+    blueprint: {
+      sut: {
+        image,
+        command,
+        ...(Object.keys(env).length > 0 ? { env } : {}),
+        port,
+        healthPath,
+        startTimeoutSec: 60,
+      },
+      ...(infra.length > 0 ? { infra } : {}),
+      keepAliveSeconds: 600,
+    },
+    doubleIds: [],
+    variables: {},
+    dataPolicy,
+    summary,
   };
 }
