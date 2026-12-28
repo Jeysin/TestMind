@@ -2,8 +2,10 @@ import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/com
 import { QUEUE_NAMES } from '@testmind/shared';
 import type { Worker } from 'bullmq';
 import { loadConfig } from '../../config';
+import { DbService } from '../../db/db.service';
 import { QueueService } from '../../infra/queue/queue.service';
 import { logger } from '../../logger';
+import { failInterruptedRuns } from './interrupted-runs';
 import { RunsService } from './runs.service';
 
 @Injectable()
@@ -15,9 +17,10 @@ export class RunWorkerService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly queue: QueueService,
     private readonly runs: RunsService,
+    private readonly db: DbService,
   ) {}
 
-  onModuleInit(): void {
+  async onModuleInit(): Promise<void> {
     const config = loadConfig();
     if (
       config.runnerInProcess ||
@@ -29,6 +32,9 @@ export class RunWorkerService implements OnModuleInit, OnModuleDestroy {
       );
       return;
     }
+    // Runs execute inside this worker process; anything still "running" is from a previous
+    // process that exited mid-run and would otherwise stay running forever.
+    await failInterruptedRuns(this.db.db);
     const concurrency = Number(process.env.RUNNER_WORKER_CONCURRENCY ?? 2);
     this.worker = this.queue.createWorker(
       QUEUE_NAMES.api,

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnModuleInit } from '@nestjs/common';
 import {
   type ApiCaseTargetCell,
   buildApiCasesMessages,
@@ -110,6 +110,7 @@ import {
   summarizeChanges,
 } from './case-versions';
 import { buildProjectEndpointCoverage } from './endpoint-coverage';
+import { failInterruptedGenerationTasks } from './interrupted-tasks';
 import { filterEndpointsByPlanScope } from './plan-scope';
 import { normalizePlanDraft, sanitizePlanFinalText } from './plan-text';
 import { runCasesInSandbox } from './sandbox-runner';
@@ -503,7 +504,7 @@ function normalizeEnvironmentVariables(raw: unknown): Record<string, string> {
 }
 
 @Injectable()
-export class GenerationService {
+export class GenerationService implements OnModuleInit {
   constructor(
     private readonly db: DbService,
     private readonly systemModel: SystemModelService,
@@ -511,6 +512,12 @@ export class GenerationService {
     private readonly dataFixtures: DataFixturesService,
     private readonly dataReadiness: DataReadinessService,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    // Standalone perf worker reuses AppModule but never executes generation tasks; skip there.
+    if (process.env.PERF_WORKER_ONLY === 'true') return;
+    await failInterruptedGenerationTasks(this.db.db);
+  }
 
   // ---------- Generation tasks ----------
 
