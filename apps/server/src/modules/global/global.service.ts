@@ -31,6 +31,7 @@ import {
   testRuns,
   testSuites,
 } from '../../db/schema';
+import { generationTaskPublicColumns } from '../generation/task-columns';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UI_CASE_TYPES = ['ui_web', 'ui_desktop'];
@@ -642,7 +643,7 @@ export class GlobalService {
       .where(where);
     const items = await this.db.db
       .select({
-        ...getTableColumns(generationTasks),
+        ...generationTaskPublicColumns,
         projectName: projects.name,
       })
       .from(generationTasks)
@@ -660,7 +661,7 @@ export class GlobalService {
     }
     const [task] = await this.db.db
       .select({
-        ...getTableColumns(generationTasks),
+        ...generationTaskPublicColumns,
         projectName: projects.name,
       })
       .from(generationTasks)

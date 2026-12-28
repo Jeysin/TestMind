@@ -905,6 +905,8 @@ export const generationTasks = pgTable(
     stage: text('stage').notNull().default(''),
     input: jsonb('input').$type<Record<string, unknown>>().notNull().default({}),
     result: jsonb('result').$type<Record<string, unknown>>().notNull().default({}),
+    checkpoint: jsonb('checkpoint').$type<Record<string, unknown>>().notNull().default({}),
+    attempts: integer('attempts').notNull().default(0),
     error: text('error'),
     provider: text('provider'),
     model: text('model'),

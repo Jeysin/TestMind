@@ -80,7 +80,7 @@ import {
   testSuites,
 } from '../../db/schema';
 import { logger } from '../../logger';
-import { AiService } from '../ai/ai.service';
+import { AiService, type ProjectGateway } from '../ai/ai.service';
 import { findUncoveredPlanEndpoints, resolvePlanCoverageTarget } from '../runs/plan-criteria';
 import {
   buildFlowsFromEndpoints,
@@ -110,10 +110,19 @@ import {
   summarizeChanges,
 } from './case-versions';
 import { buildProjectEndpointCoverage } from './endpoint-coverage';
-import { failInterruptedGenerationTasks } from './interrupted-tasks';
+import {
+  autoRetryDelayMs,
+  hasResumableCheckpoint,
+  isNonRetryableGenerationError,
+  MAX_GENERATION_ATTEMPTS,
+  normalizeGenerationCheckpoint,
+  wrapGatewayWithAiCache,
+} from './generation-checkpoint';
+import { resumeInterruptedGenerationTasks } from './interrupted-tasks';
 import { filterEndpointsByPlanScope } from './plan-scope';
 import { normalizePlanDraft, sanitizePlanFinalText } from './plan-text';
 import { runCasesInSandbox } from './sandbox-runner';
+import { generationTaskPublicColumns } from './task-columns';
 
 type TaskRow = typeof generationTasks.$inferSelect;
 type CaseRow = typeof testCases.$inferSelect;
@@ -516,7 +525,32 @@ export class GenerationService implements OnModuleInit {
   async onModuleInit(): Promise<void> {
     // Standalone perf worker reuses AppModule but never executes generation tasks; skip there.
     if (process.env.PERF_WORKER_ONLY === 'true') return;
-    await failInterruptedGenerationTasks(this.db.db);
+    const recovered = await resumeInterruptedGenerationTasks(this.db.db);
+    for (const taskId of recovered.resumedIds) {
+      setImmediate(() => {
+        void this.runTask(taskId).catch((error) => {
+          logger.error({ err: error, taskId }, 'resumed generation task crashed');
+        });
+      });
+    }
+  }
+
+  /** 为任务网关挂上持久化 AI 响应缓存，重试/恢复时复用已完成调用的结果，避免重复消耗 token。 */
+  private async createTaskGateway(task: TaskRow): Promise<ProjectGateway> {
+    const ai = await this.ai.createGateway(task.projectId, task.id);
+    if (!ai.gateway) return ai;
+    const checkpoint = normalizeGenerationCheckpoint(task.checkpoint);
+    const wrappedGateway = wrapGatewayWithAiCache(ai.gateway, checkpoint, async (next) => {
+      try {
+        await this.db.db
+          .update(generationTasks)
+          .set({ checkpoint: next as unknown as Record<string, unknown>, updatedAt: new Date() })
+          .where(eq(generationTasks.id, task.id));
+      } catch (error) {
+        logger.warn({ err: error, taskId: task.id }, 'failed to persist generation checkpoint');
+      }
+    });
+    return { ...ai, gateway: wrappedGateway };
   }
 
   // ---------- Generation tasks ----------
@@ -584,9 +618,9 @@ export class GenerationService implements OnModuleInit {
     return task;
   }
 
-  async getTask(projectId: string, taskId: string): Promise<TaskRow> {
+  async getTask(projectId: string, taskId: string) {
     const [task] = await this.db.db
-      .select()
+      .select(generationTaskPublicColumns)
       .from(generationTasks)
       .where(and(eq(generationTasks.id, taskId), eq(generationTasks.projectId, projectId)))
       .limit(1);
@@ -598,7 +632,7 @@ export class GenerationService implements OnModuleInit {
 
   async listTasks(projectId: string) {
     return this.db.db
-      .select()
+      .select(generationTaskPublicColumns)
       .from(generationTasks)
       .where(eq(generationTasks.projectId, projectId))
       .orderBy(desc(generationTasks.createdAt))
@@ -630,15 +664,28 @@ export class GenerationService implements OnModuleInit {
   }
 
   async retryTask(projectId: string, taskId: string) {
-    await this.getTask(projectId, taskId);
+    const [current] = await this.db.db
+      .select({
+        id: generationTasks.id,
+        progress: generationTasks.progress,
+        checkpoint: generationTasks.checkpoint,
+      })
+      .from(generationTasks)
+      .where(and(eq(generationTasks.id, taskId), eq(generationTasks.projectId, projectId)))
+      .limit(1);
+    if (!current) {
+      throw notFound('Generation task not found');
+    }
+    const resumable = hasResumableCheckpoint(current.checkpoint);
     const [updated] = await this.db.db
       .update(generationTasks)
       .set({
         status: 'pending',
-        progress: 0,
-        stage: 'queued',
+        progress: resumable ? current.progress : 0,
+        stage: resumable ? `resuming 1/${MAX_GENERATION_ATTEMPTS}` : 'queued',
         error: null,
         result: {},
+        attempts: 0,
         startedAt: null,
         finishedAt: null,
         updatedAt: new Date(),
@@ -646,10 +693,11 @@ export class GenerationService implements OnModuleInit {
       .where(
         and(
           eq(generationTasks.id, taskId),
+          eq(generationTasks.projectId, projectId),
           inArray(generationTasks.status, ['failed', 'cancelled']),
         ),
       )
-      .returning();
+      .returning({ id: generationTasks.id });
     if (!updated) {
       throw conflict('Only failed or cancelled tasks can be retried');
     }
@@ -658,7 +706,7 @@ export class GenerationService implements OnModuleInit {
         logger.error({ err: error, taskId }, 'generation retry crashed');
       });
     });
-    return updated;
+    return this.getTask(projectId, taskId);
   }
 
   private async patchTask(taskId: string, patch: Partial<typeof generationTasks.$inferInsert>) {
@@ -670,12 +718,42 @@ export class GenerationService implements OnModuleInit {
 
   /** 仅当任务未被取消时写入终态，避免取消后被并发完成覆盖。 */
   private async finishTask(taskId: string, patch: Partial<typeof generationTasks.$inferInsert>) {
+    const values =
+      patch.status === 'succeeded'
+        ? { ...patch, checkpoint: {}, error: null, updatedAt: new Date() }
+        : { ...patch, updatedAt: new Date() };
     const updated = await this.db.db
       .update(generationTasks)
-      .set({ ...patch, updatedAt: new Date() })
+      .set(values)
       .where(and(eq(generationTasks.id, taskId), ne(generationTasks.status, 'cancelled')))
       .returning({ id: generationTasks.id });
     return updated.length > 0;
+  }
+
+  private async scheduleAutoRetry(taskId: string, nextAttempt: number, lastError: string) {
+    const delayMs = autoRetryDelayMs(nextAttempt);
+    const updated = await this.db.db
+      .update(generationTasks)
+      .set({
+        status: 'pending',
+        stage: `retrying ${nextAttempt}/${MAX_GENERATION_ATTEMPTS}`,
+        error: lastError,
+        finishedAt: null,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(generationTasks.id, taskId), eq(generationTasks.status, 'running')))
+      .returning({ id: generationTasks.id });
+    if (updated.length === 0) return;
+    logger.warn(
+      { taskId, nextAttempt, delayMs, error: lastError },
+      'scheduling automatic retry for generation task',
+    );
+    const timer = setTimeout(() => {
+      void this.runTask(taskId).catch((error) => {
+        logger.error({ err: error, taskId }, 'generation auto retry crashed');
+      });
+    }, delayMs);
+    timer.unref?.();
   }
 
   private async isCancelled(taskId: string): Promise<boolean> {
@@ -712,11 +790,15 @@ export class GenerationService implements OnModuleInit {
       .limit(1);
     if (task?.status !== 'pending') return;
 
+    const nextAttempt = Math.max(0, Number(task.attempts ?? 0)) + 1;
+    const resuming = hasResumableCheckpoint(task.checkpoint);
     await this.patchTask(taskId, {
       status: 'running',
-      stage: 'loading_system_model',
-      progress: 5,
-      startedAt: new Date(),
+      stage: resuming ? task.stage || 'loading_system_model' : 'loading_system_model',
+      progress: resuming ? Math.max(task.progress, 5) : 5,
+      attempts: nextAttempt,
+      error: null,
+      startedAt: task.startedAt ?? new Date(),
     });
 
     try {
@@ -758,13 +840,23 @@ export class GenerationService implements OnModuleInit {
         throw new Error(`Unsupported task type: ${task.type}`);
       }
     } catch (error) {
-      logger.warn({ err: error, taskId }, 'generation task failed');
+      logger.warn({ err: error, taskId, attempt: nextAttempt }, 'generation task failed');
       if (await this.isCancelled(taskId)) return;
+      const message = error instanceof Error ? error.message : String(error);
+      const nonRetryable = isNonRetryableGenerationError(error);
+      if (!nonRetryable && nextAttempt < MAX_GENERATION_ATTEMPTS) {
+        await this.scheduleAutoRetry(taskId, nextAttempt + 1, message);
+        return;
+      }
+      const exhausted = !nonRetryable && nextAttempt >= MAX_GENERATION_ATTEMPTS;
       await this.finishTask(taskId, {
         status: 'failed',
         stage: 'failed',
-        error: error instanceof Error ? error.message : String(error),
+        error: exhausted
+          ? `${message}（已自动重试 ${MAX_GENERATION_ATTEMPTS - 1} 次仍失败，可手动重试）`
+          : message,
         finishedAt: new Date(),
+        ...(nonRetryable ? { checkpoint: {} } : {}),
       });
     }
   }
@@ -930,7 +1022,7 @@ export class GenerationService implements OnModuleInit {
       successCode: endpoint.successCode,
       requiresAuth: endpoint.requiresAuth,
     }));
-    const ai = await this.ai.createGateway(task.projectId, task.id);
+    const ai = await this.createTaskGateway(task);
     await this.patchTask(task.id, { stage: 'generating_data_fixtures', progress: 40 });
     let rawFixtures: unknown[] = [];
     let unresolved: Array<Record<string, unknown>> = [];
@@ -1169,7 +1261,7 @@ export class GenerationService implements OnModuleInit {
             .orderBy(desc(testCases.updatedAt))
             .limit(80);
     if (rows.length === 0) throw new Error('没有可补全数据需求的用例');
-    const ai = await this.ai.createGateway(task.projectId, task.id);
+    const ai = await this.createTaskGateway(task);
     const fallbackSuggestion = (row: CaseRow) => {
       const scenario = row.scenario;
       if (!['positive', 'boundary', 'idempotency'].includes(scenario)) {
@@ -1314,7 +1406,7 @@ export class GenerationService implements OnModuleInit {
   private async runTestPlanTask(task: TaskRow, modelDetail: SystemModelDetail) {
     const locale = await this.resolveTaskLocale(task);
     const modelLike = toSystemModelLike(modelDetail);
-    const ai = await this.ai.createGateway(task.projectId, task.id);
+    const ai = await this.createTaskGateway(task);
     const existingPlan = task.input.planId
       ? await this.getPlan(task.projectId, String(task.input.planId))
       : null;
@@ -1581,8 +1673,12 @@ export class GenerationService implements OnModuleInit {
       cellsToGenerate = requestedCells.filter((cell) => !linkedKeys.has(cell.cellKey));
     }
 
-    const ai = await this.ai.createGateway(task.projectId, task.id);
-    await this.patchTask(task.id, { stage: 'generating_api_cases', progress: 15 });
+    const ai = await this.createTaskGateway(task);
+    const progressFloor = hasResumableCheckpoint(task.checkpoint) ? task.progress : 0;
+    await this.patchTask(task.id, {
+      stage: 'generating_api_cases',
+      progress: Math.max(15, progressFloor),
+    });
 
     let rawCases: GeneratedApiCase[] = [];
     let promptVersion: string;
@@ -1610,14 +1706,20 @@ export class GenerationService implements OnModuleInit {
 
     if (plan && cellsToGenerate.length === 0) {
       promptVersion = ai.isFixture || !ai.gateway ? 'fixture-v1' : PROMPT_VERSIONS.apiCases;
-      await this.patchTask(task.id, { stage: 'validating_cases', progress: 60 });
+      await this.patchTask(task.id, {
+        stage: 'validating_cases',
+        progress: Math.max(60, progressFloor),
+      });
     } else if (ai.isFixture || !ai.gateway) {
       rawCases = generateFixtureApiCases(modelLike, {
         ...(plan || scopedEndpointRefs.length > 0 ? { endpointRefs: scopedEndpointRefs } : {}),
         locale,
       }) as unknown as GeneratedApiCase[];
       promptVersion = 'fixture-v1';
-      await this.patchTask(task.id, { stage: 'validating_cases', progress: 55 });
+      await this.patchTask(task.id, {
+        stage: 'validating_cases',
+        progress: Math.max(55, progressFloor),
+      });
     } else {
       promptVersion = PROMPT_VERSIONS.apiCases;
       const prompt = normalizePrompt(task.input.prompt);
@@ -1651,7 +1753,7 @@ export class GenerationService implements OnModuleInit {
           const done = Math.min(index + cellChunkSize, cellsToGenerate.length);
           const progress = 15 + Math.round((done / cellsToGenerate.length) * 40);
           await this.patchTask(task.id, {
-            progress,
+            progress: Math.max(progress, progressFloor),
             stage: `generated ${done}/${cellsToGenerate.length} cells`,
           });
         }
@@ -1686,12 +1788,15 @@ export class GenerationService implements OnModuleInit {
             15 +
             Math.round((Math.min(index + chunkSize, endpoints.length) / endpoints.length) * 40);
           await this.patchTask(task.id, {
-            progress,
+            progress: Math.max(progress, progressFloor),
             stage: `generated ${Math.min(index + chunkSize, endpoints.length)}/${endpoints.length} endpoints`,
           });
         }
       }
-      await this.patchTask(task.id, { stage: 'validating_cases', progress: 60 });
+      await this.patchTask(task.id, {
+        stage: 'validating_cases',
+        progress: Math.max(60, progressFloor),
+      });
     }
 
     if (await this.isCancelled(task.id)) return;
@@ -1724,7 +1829,10 @@ export class GenerationService implements OnModuleInit {
       const validKeys = new Set(processed.valid.map((item) => caseSignature(item.testCase)));
       const retryCells = cellsToGenerate.filter((cell) => !validKeys.has(cell.cellKey));
       if (retryCells.length > 0) {
-        await this.patchTask(task.id, { stage: 'repairing_api_cases', progress: 65 });
+        await this.patchTask(task.id, {
+          stage: 'repairing_api_cases',
+          progress: Math.max(65, progressFloor),
+        });
         const retryPrompt = normalizePrompt(task.input.prompt);
         const retryRaw: GeneratedApiCase[] = [];
         const retryChunkSize = 16;
@@ -1816,7 +1924,10 @@ export class GenerationService implements OnModuleInit {
       freshCandidates.push(testCase);
     }
 
-    await this.patchTask(task.id, { stage: 'sandbox_execution', progress: 75 });
+    await this.patchTask(task.id, {
+      stage: 'sandbox_execution',
+      progress: Math.max(75, progressFloor),
+    });
     const sandboxResults = await runCasesInSandbox(modelLike as SystemModelLike, freshCandidates);
 
     const savedIds: string[] = [];
@@ -1828,7 +1939,10 @@ export class GenerationService implements OnModuleInit {
     let confidenceSum = 0;
 
     if (freshCandidates.length > 0) {
-      await this.patchTask(task.id, { stage: 'saving_cases', progress: 90 });
+      await this.patchTask(task.id, {
+        stage: 'saving_cases',
+        progress: Math.max(90, progressFloor),
+      });
       await this.db.db.transaction(async (tx) => {
         for (const testCase of freshCandidates) {
           const signature = caseSignature(testCase);
@@ -2185,7 +2299,7 @@ export class GenerationService implements OnModuleInit {
     const prompt = normalizePrompt(task.input.prompt);
     await this.patchTask(task.id, { stage: 'loading_source_context', progress: 15 });
 
-    const ai = await this.ai.createGateway(task.projectId, task.id);
+    const ai = await this.createTaskGateway(task);
     await this.patchTask(task.id, { stage: 'generating_business_flows', progress: 35 });
 
     let drafts: FlowDraft[];
@@ -2339,7 +2453,7 @@ export class GenerationService implements OnModuleInit {
 
     const prompt = normalizePrompt(task.input.prompt);
     await this.patchTask(task.id, { stage: 'loading_source_context', progress: 15 });
-    const ai = await this.ai.createGateway(task.projectId, task.id);
+    const ai = await this.createTaskGateway(task);
     if (ai.isFixture || !ai.gateway) {
       throw new Error(
         '当前项目未配置可用的 AI 模型，请先在项目设置中关联模型配置后再使用 AI 补全接口模型',
@@ -2524,7 +2638,7 @@ export class GenerationService implements OnModuleInit {
     }
     if (await this.isCancelled(task.id)) return;
 
-    const ai = await this.ai.createGateway(task.projectId, task.id);
+    const ai = await this.createTaskGateway(task);
     await this.patchTask(task.id, { stage: 'generating_test_suites', progress: 35 });
 
     let drafts: SuiteDraft[];
@@ -2668,7 +2782,7 @@ export class GenerationService implements OnModuleInit {
     }
     if (await this.isCancelled(task.id)) return;
 
-    const ai = await this.ai.createGateway(task.projectId, task.id);
+    const ai = await this.createTaskGateway(task);
     await this.patchTask(task.id, { stage: 'generating_test_data_sets', progress: 35 });
 
     let drafts: DataSetDraft[];
@@ -3813,7 +3927,7 @@ export class GenerationService implements OnModuleInit {
       locale,
     };
 
-    const ai = await this.ai.createGateway(task.projectId, task.id);
+    const ai = await this.createTaskGateway(task);
     await this.patchTask(task.id, { stage: 'generating_managed_environment', progress: 35 });
     let draft: ManagedEnvironmentDraft;
     let promptVersion: string;

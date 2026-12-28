@@ -119,6 +119,17 @@ describe('AI generation progress helpers', () => {
     expect(cells.label).toBe('正在生成接口用例（12/40 个场景）');
     expect(cells.stepIndex).toBe(1);
 
+    const resuming = resolveGenerationStage(
+      makeTask({ type: 'api_cases', status: 'pending', stage: 'resuming 2/4', progress: 36 }),
+      zh,
+    );
+    expect(resuming.label).toBe('正在从上次进度恢复（第 2/4 次尝试）');
+    const retrying = resolveGenerationStage(
+      makeTask({ type: 'api_cases', status: 'pending', stage: 'retrying 3/4', progress: 36 }),
+      en,
+    );
+    expect(retrying.label).toBe('Network or service issue; auto-retrying (3/4)');
+
     const unknown = resolveGenerationStage(makeTask({ stage: 'brand_new_stage' }), zh);
     expect(unknown.label).toBe('正在执行...');
   });

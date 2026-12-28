@@ -1,49 +1,68 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { MAX_GENERATION_ATTEMPTS } from './generation-checkpoint';
 import {
-  failInterruptedGenerationTasks,
-  INTERRUPTED_GENERATION_TASK_ERROR,
+  INTERRUPTED_GENERATION_TASK_EXHAUSTED_ERROR,
+  resumeInterruptedGenerationTasks,
 } from './interrupted-tasks';
 
-function createDb(rows: Array<{ id: string }>) {
-  const returning = vi.fn(async () => rows);
-  const where = vi.fn(() => ({ returning }));
-  const set = vi.fn(() => ({ where }));
-  const update = vi.fn(() => ({ set }));
-  return { db: { update } as never, update, set, where, returning };
-}
-
-describe('failInterruptedGenerationTasks', () => {
-  it('marks pending and running tasks as retryable failures with an explicit reason', async () => {
-    const { db, update, set, returning } = createDb([{ id: 'task-1' }, { id: 'task-2' }]);
-
-    await expect(failInterruptedGenerationTasks(db)).resolves.toBe(2);
-
-    expect(update).toHaveBeenCalledTimes(1);
-    expect(set).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: 'failed',
-        stage: 'failed',
-        error: INTERRUPTED_GENERATION_TASK_ERROR,
-        finishedAt: expect.any(Date),
-        updatedAt: expect.any(Date),
-      }),
-    );
-    expect(returning).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not throw when the sweep query fails', async () => {
-    const db = {
-      update: () => ({
-        set: () => ({
-          where: () => ({
-            returning: async () => {
-              throw new Error('database unavailable');
-            },
-          }),
+function createDb(rows: Array<{ id: string; attempts: number }>, selectError?: Error) {
+  const sets: Array<Record<string, unknown>> = [];
+  return {
+    sets,
+    db: {
+      select: () => ({
+        from: () => ({
+          where: async () => {
+            if (selectError) throw selectError;
+            return rows;
+          },
         }),
       }),
-    } as never;
+      update: () => ({
+        set: (values: Record<string, unknown>) => {
+          sets.push(values);
+          return {
+            where: () => ({
+              returning: async () => [{ id: `updated-${sets.length}` }],
+            }),
+          };
+        },
+      }),
+    } as never,
+  };
+}
 
-    await expect(failInterruptedGenerationTasks(db)).resolves.toBe(0);
+describe('resumeInterruptedGenerationTasks', () => {
+  it('re-queues interrupted tasks with attempts left and fails exhausted ones', async () => {
+    const { db, sets } = createDb([
+      { id: 'task-a', attempts: 1 },
+      { id: 'task-exhausted', attempts: MAX_GENERATION_ATTEMPTS },
+    ]);
+
+    const result = await resumeInterruptedGenerationTasks(db);
+
+    expect(result.resumedIds).toEqual(['task-a']);
+    expect(result.failedIds).toEqual(['task-exhausted']);
+    expect(sets).toHaveLength(2);
+    expect(sets[0]).toMatchObject({
+      status: 'pending',
+      stage: `resuming 2/${MAX_GENERATION_ATTEMPTS}`,
+      error: null,
+      finishedAt: null,
+    });
+    expect(sets[1]).toMatchObject({
+      status: 'failed',
+      stage: 'failed',
+      error: INTERRUPTED_GENERATION_TASK_EXHAUSTED_ERROR,
+    });
+  });
+
+  it('does not throw when the recovery query fails', async () => {
+    const { db } = createDb([], new Error('database unavailable'));
+
+    await expect(resumeInterruptedGenerationTasks(db)).resolves.toEqual({
+      resumedIds: [],
+      failedIds: [],
+    });
   });
 });

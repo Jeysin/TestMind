@@ -111,11 +111,34 @@ export function resolveGenerationStage(task: GenerationTask, t: Translate): Gene
   if (task.status === 'cancelled') {
     return { label: t('任务已取消'), stepIndex: fallbackIndex, steps };
   }
+
+  const stage = task.stage || 'queued';
+  const resumingMatch = /^resuming (\d+)\/(\d+)$/.exec(stage);
+  if (resumingMatch) {
+    return {
+      label: t('正在从上次进度恢复（第 {attempt}/{max} 次尝试）', {
+        attempt: resumingMatch[1],
+        max: resumingMatch[2],
+      }),
+      stepIndex: fallbackIndex,
+      steps,
+    };
+  }
+  const retryingMatch = /^retrying (\d+)\/(\d+)$/.exec(stage);
+  if (retryingMatch) {
+    return {
+      label: t('网络或服务异常，正在自动重试（第 {attempt}/{max} 次）', {
+        attempt: retryingMatch[1],
+        max: retryingMatch[2],
+      }),
+      stepIndex: fallbackIndex,
+      steps,
+    };
+  }
   if (task.status === 'pending') {
     return { label: t('等待执行'), stepIndex: 0, steps };
   }
 
-  const stage = task.stage || 'queued';
   const generatedCellsMatch = /^generated (\d+)\/(\d+) cells$/.exec(stage);
   if (generatedCellsMatch) {
     return {
@@ -203,7 +226,12 @@ export function displayGenerationError(error: string | null | undefined, t: Tran
 }
 
 export function taskResultSummary(record: GenerationTask, t: Translate): string {
-  if (record.status === 'pending') return t('等待执行');
+  if (record.status === 'pending') {
+    if (/^(retrying|resuming) /.test(record.stage)) {
+      return resolveGenerationStage(record, t).label;
+    }
+    return t('等待执行');
+  }
   if (record.status === 'running') return record.stage || t('执行中');
   if (record.status === 'cancelled') return t('任务已取消');
   if (record.status === 'failed') return displayGenerationError(record.error, t);

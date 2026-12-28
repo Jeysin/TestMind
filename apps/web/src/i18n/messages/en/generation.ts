@@ -72,6 +72,10 @@ export const enGeneration: Record<string, string> = {
   '分析 {analyzed} 条用例，{count} 条需要补全数据需求':
     'Analyzed {analyzed} cases; {count} need data requirement backfill',
   '正在执行...': 'Running...',
+  '正在从上次进度恢复（第 {attempt}/{max} 次尝试）':
+    'Resuming from last checkpoint (attempt {attempt}/{max})',
+  '网络或服务异常，正在自动重试（第 {attempt}/{max} 次）':
+    'Network or service issue; auto-retrying ({attempt}/{max})',
 
   // Progress panel copy
   '生成在后台进行中，可继续处理当前页面其他操作，完成后数据会自动刷新。':

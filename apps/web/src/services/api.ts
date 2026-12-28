@@ -1291,6 +1291,7 @@ export interface GenerationTask {
   stage: string;
   input: Record<string, unknown>;
   result: Record<string, unknown>;
+  attempts?: number;
   error: string | null;
   provider: string | null;
   model: string | null;

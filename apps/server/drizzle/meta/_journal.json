@@ -127,6 +127,13 @@
       "when": 1798460000000,
       "tag": "0017_dependency_isolation",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798467000000,
+      "tag": "0018_generation_task_resume",
+      "breakpoints": true
     }
   ]
 }
