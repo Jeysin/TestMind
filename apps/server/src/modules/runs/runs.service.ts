@@ -778,6 +778,10 @@ export class RunsService {
       error: string;
     }> = [];
     let managedSessionId: string | null = null;
+    // Managed environments live on private container networks, so the run must be allowed to
+    // reach the session-managed SUT even when SSRF_ALLOW_PRIVATE_NETWORK is disabled.
+    // Cloud metadata endpoints stay blocked in the runner regardless of this flag.
+    let allowPrivateNetworkForRun = this.config.ssrfAllowPrivateNetwork;
     try {
       const [environmentRow] = await this.db.db
         .select()
@@ -801,6 +805,7 @@ export class RunsService {
           const endpoints = (session.endpoints ?? {}) as { baseUrl?: string };
           if (session.status === 'running' && endpoints.baseUrl) {
             managedSessionId = session.id;
+            allowPrivateNetworkForRun = true;
             environment = { ...environmentRow, baseUrl: endpoints.baseUrl };
           } else {
             envFailure = {
@@ -953,7 +958,7 @@ export class RunsService {
               builtins: runBuiltins,
               timeoutMs,
               retries,
-              allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
+              allowPrivateNetwork: allowPrivateNetworkForRun,
               actorId: run.createdBy,
               shouldCancel: () => this.isRunCancelled(runId),
             },
@@ -1065,7 +1070,7 @@ export class RunsService {
                   builtins: iterationBuiltins,
                   timeoutMs,
                   retries,
-                  allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
+                  allowPrivateNetwork: allowPrivateNetworkForRun,
                   actorId: run.createdBy,
                   shouldCancel: () => this.isRunCancelled(runId),
                 },
@@ -1141,7 +1146,7 @@ export class RunsService {
               datasetRow,
               builtins: iterationBuiltins,
               secrets: secretValues,
-              allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
+              allowPrivateNetwork: allowPrivateNetworkForRun,
               resourceCache,
               doubleExtractor: async (binding) => {
                 if (managedSessionId) {
@@ -1228,7 +1233,7 @@ export class RunsService {
                 builtins: iterationBuiltins,
                 timeoutMs,
                 retries,
-                allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
+                allowPrivateNetwork: allowPrivateNetworkForRun,
               });
               if (rendered.status === 'blocked') {
                 caseBlockedReason = {
@@ -1367,7 +1372,7 @@ export class RunsService {
                 builtins: iterationBuiltins,
                 timeoutMs,
                 retries,
-                allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
+                allowPrivateNetwork: allowPrivateNetworkForRun,
                 actorId: run.createdBy,
               },
               runId,
@@ -1449,7 +1454,7 @@ export class RunsService {
               builtins: runBuiltins,
               timeoutMs,
               retries,
-              allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
+              allowPrivateNetwork: allowPrivateNetworkForRun,
               actorId: run.createdBy,
             },
             runId,
@@ -1595,7 +1600,7 @@ export class RunsService {
                       this.config.runnerTimeoutMs,
                   ),
                   retries: 0,
-                  allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
+                  allowPrivateNetwork: allowPrivateNetworkForRun,
                 },
                 runId,
               })
