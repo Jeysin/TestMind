@@ -79,8 +79,6 @@ export const enGeneration: Record<string, string> = {
   '不到 1 秒': 'Less than 1s',
   '{seconds} 秒': '{seconds}s',
   '{minutes} 分 {seconds} 秒': '{minutes}m {seconds}s',
-  '生成任务已创建，进度将在当前页面实时展示':
-    'Generation task created. Progress is shown live on this page.',
   按测试计划补齐测试用例: 'Generate missing test cases for test plan',
   'AI 补齐缺失场景（{count}）': 'Fill missing scenarios with AI ({count})',
   所有场景已覆盖: 'All scenarios covered',

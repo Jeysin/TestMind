@@ -530,21 +530,6 @@ export function EndpointsTab({
         .map((item) => `${item.method.toUpperCase()} ${item.path}`),
     [endpoints, coverageByRef],
   );
-  const uncoveredRefs = useMemo(
-    () =>
-      (model?.endpoints ?? [])
-        .filter((item) => {
-          const coverage = coverageByRef.get(`${item.method.toUpperCase()} ${item.path}`);
-          return coverage?.coverageStatus === 'uncovered';
-        })
-        .map((item) => `${item.method.toUpperCase()} ${item.path}`),
-    [model, coverageByRef],
-  );
-  const openAiGenerate = (refs?: string[]) => {
-    setApiGenEndpointRefs(refs && refs.length > 0 ? refs : suggestedGenerateRefs);
-    setApiGenEndpointSearch('');
-    setAiGenOpen(true);
-  };
   const detailCoverage = detail
     ? (coverageByRef.get(`${detail.method.toUpperCase()} ${detail.path}`) ?? null)
     : null;
@@ -842,16 +827,6 @@ export function EndpointsTab({
                     {t('高风险未覆盖（{count}）', { count: coverageSummary.highRiskUncovered })}
                   </Button>
                 )}
-                <Button
-                  size="small"
-                  type="primary"
-                  ghost
-                  disabled={!canEdit || hasActiveTask || uncoveredRefs.length === 0}
-                  loading={createTask.isPending}
-                  onClick={() => openAiGenerate(uncoveredRefs)}
-                >
-                  {t('AI 为未覆盖接口生成用例（{count}）', { count: uncoveredRefs.length })}
-                </Button>
               </Space>
             }
           />

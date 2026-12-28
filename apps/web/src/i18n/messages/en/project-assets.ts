@@ -502,7 +502,6 @@ export const enProjectAssets: Record<string, string> = {
 
   // Coverage matrix & endpoint coverage
   已评审: 'Reviewed',
-  'AI 为未覆盖接口生成用例（{count}）': 'Generate cases for uncovered endpoints with AI ({count})',
   'AI 为该接口生成用例': 'Generate cases for this endpoint with AI',
   'AI 生成测试用例': 'Generate test cases with AI',
   'AI 补齐': 'Fill with AI',

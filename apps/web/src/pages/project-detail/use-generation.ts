@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { message } from 'antd';
 import { useEffect, useRef } from 'react';
-import { useI18n } from '@/i18n';
 import { type GenerationTask, generationApi } from '@/services/api';
 
 export type GenerationTaskType = GenerationTask['type'];
@@ -41,7 +40,6 @@ export function useGenerationTasks(projectId: string, onCompleted?: () => void) 
 }
 
 export function useCreateGenerationTask(projectId: string) {
-  const { t } = useI18n();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: {
@@ -59,7 +57,6 @@ export function useCreateGenerationTask(projectId: string) {
       endpointRefs?: string[];
     }) => generationApi.createTask(projectId, body),
     onSuccess: () => {
-      message.success(t('生成任务已创建，进度将在当前页面实时展示'));
       queryClient.invalidateQueries({ queryKey: ['project', projectId, 'generation-tasks'] });
       queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
     },
