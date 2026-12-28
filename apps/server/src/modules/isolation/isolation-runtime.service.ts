@@ -66,7 +66,7 @@ export class IsolationRuntimeService {
     candidates.push(resolve(__dirname, '../../../../../packages/stub-gateway/dist'));
     candidates.push(resolve(process.cwd(), 'packages/stub-gateway/dist'));
     for (const candidate of candidates) {
-      if (existsSync(join(candidate, 'bin', 'gateway.js'))) return candidate;
+      if (existsSync(join(candidate, 'cli', 'gateway.js'))) return candidate;
     }
     return null;
   }

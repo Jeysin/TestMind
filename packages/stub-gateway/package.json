@@ -5,7 +5,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "testmind-gateway": "./dist/bin/gateway.js"
+    "testmind-gateway": "./dist/cli/gateway.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

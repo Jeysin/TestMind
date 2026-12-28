@@ -369,7 +369,7 @@ export class ManagedEnvironmentService implements OnModuleInit, OnModuleDestroy 
         'GATEWAY_SPOOL_FILE=/gateway/spool/invocations.jsonl',
         this.runtime.config.isolationGatewayImage,
         'node',
-        '/gateway/app/bin/gateway.js',
+        '/gateway/app/cli/gateway.js',
       ]);
       createdContainers.push(names.gateway);
       const gatewayIp = (
