@@ -141,6 +141,14 @@ export const environments = pgTable(
       .$type<{ provisioningMode?: string; allowSeedScripts?: boolean }>()
       .notNull()
       .default({}),
+    /** attached: TestMind only calls an existing baseUrl; managed: TestMind boots SUT + infra per run. */
+    kind: text('kind').notNull().default('attached'),
+    /** shared | ephemeral | hermetic (must be shared for attached environments). */
+    isolation: text('isolation').notNull().default('shared'),
+    /** Linked dependency double ids for this environment. */
+    doubles: jsonb('doubles').$type<string[]>().notNull().default([]),
+    /** Managed runtime blueprint (sut image/command/env/port, infra list). */
+    blueprint: jsonb('blueprint').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1183,5 +1191,120 @@ export const dataCleanupJobs = pgTable(
   (table) => [
     index('data_cleanup_jobs_status_scheduled_idx').on(table.status, table.scheduledAt),
     index('data_cleanup_jobs_project_id_idx').on(table.projectId),
+  ],
+);
+
+export const dependencyDoubles = pgTable(
+  'dependency_doubles',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    template: text('template').notNull().default('http_stub'),
+    description: text('description').notNull().default(''),
+    hosts: jsonb('hosts').$type<string[]>().notNull().default([]),
+    config: jsonb('config').$type<Record<string, unknown>>().notNull().default({}),
+    status: text('status').notNull().default('draft'),
+    version: integer('version').notNull().default(1),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('dependency_doubles_project_slug_idx').on(table.projectId, table.slug),
+    index('dependency_doubles_project_id_idx').on(table.projectId),
+  ],
+);
+
+export const doubleInvocations = pgTable(
+  'double_invocations',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    doubleId: uuid('double_id').references(() => dependencyDoubles.id, { onDelete: 'set null' }),
+    doubleSlug: text('double_slug').notNull().default(''),
+    environmentId: uuid('environment_id').references(() => environments.id, {
+      onDelete: 'set null',
+    }),
+    runId: uuid('run_id').references(() => testRuns.id, { onDelete: 'set null' }),
+    /** stub | recorded | egress_blocked */
+    kind: text('kind').notNull().default('stub'),
+    host: text('host').notNull().default(''),
+    method: text('method').notNull().default(''),
+    path: text('path').notNull().default(''),
+    scenario: text('scenario').notNull().default(''),
+    fault: text('fault').notNull().default(''),
+    statusCode: integer('status_code'),
+    durationMs: integer('duration_ms').notNull().default(0),
+    request: jsonb('request').$type<Record<string, unknown>>().notNull().default({}),
+    response: jsonb('response').$type<Record<string, unknown>>().notNull().default({}),
+    result: jsonb('result').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('double_invocations_project_created_idx').on(table.projectId, table.createdAt),
+    index('double_invocations_double_created_idx').on(table.doubleId, table.createdAt),
+    index('double_invocations_run_idx').on(table.runId),
+  ],
+);
+
+export const doubleDriftEvents = pgTable(
+  'double_drift_events',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    doubleId: uuid('double_id')
+      .notNull()
+      .references(() => dependencyDoubles.id, { onDelete: 'cascade' }),
+    method: text('method').notNull().default(''),
+    path: text('path').notNull().default(''),
+    expected: text('expected').notNull().default(''),
+    actual: text('actual').notNull().default(''),
+    sample: jsonb('sample').$type<Record<string, unknown>>().notNull().default({}),
+    resolved: boolean('resolved').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('double_drift_events_project_created_idx').on(table.projectId, table.createdAt),
+    index('double_drift_events_double_idx').on(table.doubleId),
+  ],
+);
+
+export const environmentSessions = pgTable(
+  'environment_sessions',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    environmentId: uuid('environment_id')
+      .notNull()
+      .references(() => environments.id, { onDelete: 'cascade' }),
+    runId: uuid('run_id').references(() => testRuns.id, { onDelete: 'set null' }),
+    /** starting | running | failed | stopped */
+    status: text('status').notNull().default('starting'),
+    isolation: text('isolation').notNull().default('ephemeral'),
+    trigger: text('trigger').notNull().default('run'),
+    network: text('network').notNull().default(''),
+    containers: jsonb('containers').$type<Array<Record<string, unknown>>>().notNull().default([]),
+    endpoints: jsonb('endpoints').$type<Record<string, unknown>>().notNull().default({}),
+    error: text('error').notNull().default(''),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    stoppedAt: timestamp('stopped_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('environment_sessions_project_created_idx').on(table.projectId, table.createdAt),
+    index('environment_sessions_env_idx').on(table.environmentId),
+    index('environment_sessions_status_idx').on(table.status),
   ],
 );

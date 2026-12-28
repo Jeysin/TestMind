@@ -18,6 +18,7 @@ import { DefectsTab } from './DefectsTab';
 import styles from './detail.module.css';
 import { EndpointsTab } from './EndpointsTab';
 import { FlowsTab } from './FlowsTab';
+import { IsolationTab } from './IsolationTab';
 import { OverviewTab } from './OverviewTab';
 import { PerfTab } from './PerfTab';
 import { RunsTab } from './RunsTab';
@@ -36,6 +37,7 @@ const TAB_KEYS = [
   'data-sets',
   'perf',
   'ui',
+  'isolation',
   'runs',
   'defects',
   'audit',
@@ -219,6 +221,11 @@ export default function ProjectDetailPage() {
               key: 'ui',
               label: t('UI 自动化'),
               children: <UiTab projectId={projectId} role={role} />,
+            },
+            {
+              key: 'isolation',
+              label: t('依赖隔离'),
+              children: <IsolationTab projectId={projectId} role={role} />,
             },
             {
               key: 'runs',

@@ -40,6 +40,7 @@ export const VARIABLE_BINDING_TYPES = [
   'extraction',
   'generator',
   'builtin',
+  'double',
 ] as const;
 export type VariableBindingType = (typeof VARIABLE_BINDING_TYPES)[number];
 
@@ -60,6 +61,12 @@ export interface VariableBinding {
   fixtureId?: string;
   variable?: string;
   generator?: string;
+  /** Dependency double slug or id (binding type `double`). */
+  double?: string;
+  /** Field extracted from the double side channel, e.g. code, link, openid, accessToken. */
+  field?: string;
+  /** Optional filter value (e.g. phone number) matched against the double result. */
+  match?: string;
 }
 
 export interface CaseVariableDefinition {
@@ -170,6 +177,8 @@ export interface ReadinessSourceSnapshot {
   resources: Record<string, { enabled: boolean; lastStatus?: string }>;
   fixtures: Record<string, { status: string; provides: string[] }>;
   builtinNames?: string[];
+  /** Approved dependency doubles keyed by id and slug. */
+  doubles?: Record<string, { status: string }>;
 }
 
 export interface CaseReadinessResult {
@@ -235,7 +244,7 @@ export function normalizeVariableBinding(input: unknown): VariableBinding | unde
   const type = typeof record.type === 'string' ? record.type : '';
   if (!(VARIABLE_BINDING_TYPES as readonly string[]).includes(type)) return undefined;
   const binding: VariableBinding = { type: type as VariableBindingType };
-  for (const key of ['key', 'value', 'fixtureId', 'variable', 'generator'] as const) {
+  for (const key of ['key', 'value', 'fixtureId', 'variable', 'generator', 'double', 'field', 'match'] as const) {
     if (typeof record[key] === 'string' && (record[key] as string).trim()) {
       binding[key] = (record[key] as string).trim().slice(0, 200);
     }
@@ -659,6 +668,27 @@ export function evaluateCaseReadiness(
           }
           return true;
         }
+        case 'double': {
+          const ref = binding.double ?? binding.key;
+          const doubleInfo = ref ? sources.doubles?.[ref] : undefined;
+          if (ref) provider = { type: 'double', key: ref };
+          if (!doubleInfo) {
+            status = 'source_missing';
+            code = BLOCKED_REASON_CODES.DOUBLE_UNAVAILABLE;
+            message = `依赖替身 ${ref ?? ''} 不存在或未关联到当前项目`;
+          } else if (doubleInfo.status === 'archived') {
+            status = 'source_missing';
+            code = BLOCKED_REASON_CODES.DOUBLE_ARCHIVED;
+            message = `依赖替身 ${ref} 已归档`;
+          } else if (doubleInfo.status !== 'approved') {
+            status = 'source_missing';
+            code = BLOCKED_REASON_CODES.DOUBLE_NOT_APPROVED;
+            message = `依赖替身 ${ref} 尚未批准`;
+          } else {
+            status = 'resolvable_runtime';
+          }
+          return true;
+        }
         default:
           return false;
       }
@@ -721,6 +751,9 @@ export function evaluateCaseReadiness(
       BLOCKED_REASON_CODES.RESOURCE_DISABLED,
       BLOCKED_REASON_CODES.READ_ONLY_ENVIRONMENT,
       BLOCKED_REASON_CODES.RESOURCE_ERROR,
+      BLOCKED_REASON_CODES.DOUBLE_UNAVAILABLE,
+      BLOCKED_REASON_CODES.DOUBLE_NOT_APPROVED,
+      BLOCKED_REASON_CODES.DOUBLE_ARCHIVED,
     ]);
     const hasError = unsatisfied.some(
       (item) =>

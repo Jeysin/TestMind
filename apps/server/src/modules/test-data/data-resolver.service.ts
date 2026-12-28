@@ -46,6 +46,10 @@ export interface ResolveCaseDataInput {
   secrets: Record<string, string>;
   allowPrivateNetwork?: boolean;
   resourceCache?: Map<string, Promise<Awaited<ReturnType<DataProviderService['resolve']>>>>;
+  /** Resolves a `double` binding by reading the dependency double side channel. */
+  doubleExtractor?: (
+    binding: VariableBinding,
+  ) => Promise<{ ok: true; value: string } | { ok: false; code: string; message: string }>;
 }
 
 export interface ResolveCaseDataOutput {
@@ -355,6 +359,36 @@ export class DataResolverService {
             key: name,
             maskedValue: maskResolvedValue(value),
             provider,
+          };
+        }
+        case 'double': {
+          const ref = binding.double ?? binding.key ?? variable;
+          const field = binding.field ?? 'code';
+          const doubleProvider = { type: 'double', key: ref };
+          if (!input.doubleExtractor) {
+            return {
+              ok: false,
+              code: BLOCKED_REASON_CODES.DOUBLE_UNAVAILABLE,
+              message: `依赖替身 ${ref} 不可用（当前执行上下文未启用依赖替身解析）`,
+              provider: doubleProvider,
+            };
+          }
+          const outcome = await input.doubleExtractor(binding);
+          if (!outcome.ok) {
+            return {
+              ok: false,
+              code: outcome.code,
+              message: outcome.message,
+              provider: doubleProvider,
+            };
+          }
+          return {
+            ok: true,
+            value: outcome.value,
+            source: 'double',
+            key: `${ref}.${field}`,
+            maskedValue: maskResolvedValue(outcome.value),
+            provider: doubleProvider,
           };
         }
         default:

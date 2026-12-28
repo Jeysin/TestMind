@@ -26,6 +26,7 @@
     "@testmind/runner-ui-desktop": "workspace:*",
     "@testmind/runner-ui-web": "workspace:*",
     "@testmind/shared": "workspace:*",
+    "@testmind/stub-gateway": "workspace:*",
     "bullmq": "^6.9.0",
     "drizzle-orm": "^0.45.4",
     "ioredis": "^6.2.0",

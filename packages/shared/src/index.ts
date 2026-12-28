@@ -92,6 +92,10 @@ export const ERROR_CODES = {
   DATA_SOURCE_IN_USE: 'DATA_SOURCE_IN_USE',
   DATA_QUERY_REJECTED: 'DATA_QUERY_REJECTED',
   NO_BLOCKED_RESULTS: 'NO_BLOCKED_RESULTS',
+  DOUBLE_NOT_APPROVED: 'DOUBLE_NOT_APPROVED',
+  DOUBLE_ARCHIVED: 'DOUBLE_ARCHIVED',
+  DOUBLE_HOST_IN_USE: 'DOUBLE_HOST_IN_USE',
+  ISOLATION_RUNTIME_FAILED: 'ISOLATION_RUNTIME_FAILED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
@@ -125,8 +129,30 @@ export const BLOCKED_REASON_CODES = {
   FIXTURE_ARCHIVED: 'fixture_archived',
   FIXTURE_NOT_ATTACHED: 'fixture_not_attached',
   READ_ONLY_ENVIRONMENT: 'read_only_environment',
+  DOUBLE_UNAVAILABLE: 'double_unavailable',
+  DOUBLE_NOT_APPROVED: 'double_not_approved',
+  DOUBLE_ARCHIVED: 'double_archived',
+  DOUBLE_FIELD_MISSING: 'double_field_missing',
+  EGRESS_BLOCKED: 'egress_blocked',
+  ENV_NOT_READY: 'env_not_ready',
 } as const;
 export type BlockedReasonCode = (typeof BLOCKED_REASON_CODES)[keyof typeof BLOCKED_REASON_CODES];
+
+export const ISOLATION = {
+  environmentKinds: ['attached', 'managed'] as const,
+  levels: ['shared', 'ephemeral', 'hermetic'] as const,
+  doubleTemplates: ['http_stub', 'sms', 'email', 'wechat'] as const,
+  doubleStatuses: ['draft', 'approved', 'archived'] as const,
+  invocationKinds: ['stub', 'recorded', 'egress_blocked'] as const,
+  maxScenariosPerDouble: 40,
+  maxHostsPerDouble: 20,
+  maxInvocationsPerDoublePerRun: 2000,
+} as const;
+export type EnvironmentKind = (typeof ISOLATION.environmentKinds)[number];
+export type IsolationLevel = (typeof ISOLATION.levels)[number];
+export type DoubleTemplate = (typeof ISOLATION.doubleTemplates)[number];
+export type DoubleStatus = (typeof ISOLATION.doubleStatuses)[number];
+export type InvocationKind = (typeof ISOLATION.invocationKinds)[number];
 
 export const DATA_PROVISIONING_MODES = ['allow', 'read_only'] as const;
 export type DataProvisioningMode = (typeof DATA_PROVISIONING_MODES)[number];

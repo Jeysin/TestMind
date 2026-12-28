@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { normalizeDataPolicy } from '@testmind/core';
+import { normalizeBlueprint, normalizeDataPolicy, normalizeIsolationFields } from '@testmind/core';
 import { uuidv7 } from '@testmind/shared';
 import { and, eq } from 'drizzle-orm';
-import { conflict, notFound } from '../../common/errors';
+import { conflict, notFound, validationError } from '../../common/errors';
 import { DbService } from '../../db/db.service';
 import { environments } from '../../db/schema';
 
@@ -10,6 +10,20 @@ export interface DataPolicyInput {
   provisioningMode?: 'allow' | 'read_only';
   allowSeedScripts?: boolean;
   cleanupDelaySeconds?: number;
+}
+
+export interface IsolationInput {
+  kind?: 'attached' | 'managed';
+  isolation?: 'shared' | 'ephemeral' | 'hermetic';
+  doubles?: string[];
+  blueprint?: Record<string, unknown>;
+}
+
+function validateBlueprint(input: Record<string, unknown> | undefined) {
+  if (input === undefined) return undefined;
+  const { blueprint, issues } = normalizeBlueprint(input);
+  if (issues.length > 0) throw validationError(undefined, issues.join('；'));
+  return blueprint;
 }
 
 @Injectable()
@@ -27,6 +41,10 @@ export class EnvironmentsService {
       baseUrl?: string;
       variables?: Record<string, string>;
       dataPolicy?: DataPolicyInput;
+      kind?: 'attached' | 'managed';
+      isolation?: 'shared' | 'ephemeral' | 'hermetic';
+      doubles?: string[];
+      blueprint?: Record<string, unknown>;
     },
   ) {
     const [existing] = await this.db.db
@@ -38,6 +56,13 @@ export class EnvironmentsService {
       throw conflict('Environment name already exists in this project');
     }
     const policy = normalizeDataPolicy(input.dataPolicy);
+    const blueprint = validateBlueprint(input.blueprint);
+    const isolationFields = normalizeIsolationFields({
+      kind: input.kind,
+      isolation: input.isolation,
+      doubles: input.doubles,
+      blueprint,
+    });
     const [created] = await this.db.db
       .insert(environments)
       .values({
@@ -46,6 +71,10 @@ export class EnvironmentsService {
         name: input.name,
         baseUrl: input.baseUrl ?? '',
         variables: input.variables ?? {},
+        kind: isolationFields.kind,
+        isolation: isolationFields.isolation,
+        doubles: isolationFields.doubles,
+        blueprint: isolationFields.blueprint as unknown as Record<string, unknown>,
         dataPolicy: {
           provisioningMode: policy.provisioningMode,
           allowSeedScripts: policy.allowSeedScripts,
@@ -71,6 +100,10 @@ export class EnvironmentsService {
       baseUrl?: string;
       variables?: Record<string, string>;
       dataPolicy?: DataPolicyInput;
+      kind?: 'attached' | 'managed';
+      isolation?: 'shared' | 'ephemeral' | 'hermetic';
+      doubles?: string[];
+      blueprint?: Record<string, unknown>;
     },
   ) {
     const [existing] = await this.db.db
@@ -113,6 +146,14 @@ export class EnvironmentsService {
               : {}),
         }
       : existing.dataPolicy;
+    const blueprint = validateBlueprint(input.blueprint);
+    const existingIsolation = normalizeIsolationFields(existing);
+    const nextIsolation = normalizeIsolationFields({
+      kind: input.kind ?? existingIsolation.kind,
+      isolation: input.isolation ?? existingIsolation.isolation,
+      doubles: input.doubles ?? existingIsolation.doubles,
+      blueprint: blueprint ?? existingIsolation.blueprint,
+    });
     const [updated] = await this.db.db
       .update(environments)
       .set({
@@ -120,6 +161,17 @@ export class EnvironmentsService {
         ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl } : {}),
         ...(input.variables !== undefined ? { variables: input.variables } : {}),
         ...(input.dataPolicy !== undefined ? { dataPolicy: nextPolicy } : {}),
+        ...(input.kind !== undefined ||
+        input.isolation !== undefined ||
+        input.doubles !== undefined ||
+        input.blueprint !== undefined
+          ? {
+              kind: nextIsolation.kind,
+              isolation: nextIsolation.isolation,
+              doubles: nextIsolation.doubles,
+              blueprint: nextIsolation.blueprint as unknown as Record<string, unknown>,
+            }
+          : {}),
         updatedAt: new Date(),
       })
       .where(eq(environments.id, environmentId))

@@ -120,6 +120,13 @@
       "when": 1798450000000,
       "tag": "0016_test_data_provisioning",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798460000000,
+      "tag": "0017_dependency_isolation",
+      "breakpoints": true
     }
   ]
 }

@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DEFAULT_LOCALE, resolveLocale, type SupportedLocale } from '@testmind/shared';
 
 export interface StorageConfig {
@@ -49,6 +51,18 @@ export interface AppConfig {
   electronPath: string;
   /** Instance-wide fallback language for UI and project content. */
   defaultLocale: SupportedLocale;
+  /** Dependency isolation: in-process stub gateway port (0 disables the listener). */
+  isolationGatewayPort: number;
+  /** Directory holding the local test CA and per-session runtime workspaces. */
+  isolationCaDir: string;
+  /** Image used to run the standalone stub gateway container for managed environments. */
+  isolationGatewayImage: string;
+  /** Optional override for the built stub-gateway dist/bin directory on the host. */
+  isolationGatewayDistDir: string;
+  /** Max time to wait for a managed environment to become ready. */
+  isolationStartTimeoutSec: number;
+  /** Public base URL used when rendering stub endpoint overrides (optional). */
+  isolationPublicUrl: string;
 }
 
 export function getDatabaseUrl(): string {
@@ -114,5 +128,13 @@ export function loadConfig(): AppConfig {
     windowsAgentToken: process.env.WINDOWS_AGENT_TOKEN ?? '',
     electronPath: process.env.ELECTRON_PATH ?? '',
     defaultLocale: resolveLocale(process.env.INSTANCE_DEFAULT_LOCALE, DEFAULT_LOCALE),
+    isolationGatewayPort: Number.isFinite(Number(process.env.ISOLATION_GATEWAY_PORT))
+      ? Number(process.env.ISOLATION_GATEWAY_PORT)
+      : 18085,
+    isolationCaDir: process.env.ISOLATION_CA_DIR ?? join(tmpdir(), 'testmind-isolation'),
+    isolationGatewayImage: process.env.ISOLATION_GATEWAY_IMAGE ?? 'node:22-alpine',
+    isolationGatewayDistDir: process.env.ISOLATION_GATEWAY_DIST_DIR ?? '',
+    isolationStartTimeoutSec: Number(process.env.ISOLATION_START_TIMEOUT_SEC ?? 60),
+    isolationPublicUrl: (process.env.ISOLATION_PUBLIC_URL ?? '').replace(/\/$/, ''),
   };
 }

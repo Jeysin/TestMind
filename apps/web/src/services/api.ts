@@ -138,6 +138,23 @@ export interface EnvironmentDataPolicy {
   cleanupDelaySeconds?: number;
 }
 
+export type IsolationLevel = 'shared' | 'ephemeral' | 'hermetic';
+export type EnvironmentKind = 'attached' | 'managed';
+
+export interface EnvironmentBlueprint {
+  sut?: {
+    image: string;
+    command?: string[];
+    env?: Record<string, string>;
+    port?: number;
+    healthPath?: string;
+    startTimeoutSec?: number;
+    volumes?: Array<{ hostPath: string; containerPath: string; readOnly?: boolean }>;
+  };
+  infra?: Array<'postgres' | 'redis' | 'minio'>;
+  keepAliveSeconds?: number;
+}
+
 export interface Environment {
   id: string;
   projectId: string;
@@ -145,8 +162,19 @@ export interface Environment {
   baseUrl: string;
   variables: Record<string, string>;
   dataPolicy?: EnvironmentDataPolicy | null;
+  kind?: EnvironmentKind;
+  isolation?: IsolationLevel;
+  doubles?: string[];
+  blueprint?: EnvironmentBlueprint | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface EnvironmentIsolationInput {
+  kind?: EnvironmentKind;
+  isolation?: IsolationLevel;
+  doubles?: string[];
+  blueprint?: EnvironmentBlueprint;
 }
 
 export interface SecretItem {
@@ -339,7 +367,7 @@ export const environmentsApi = {
       baseUrl?: string;
       variables?: Record<string, string>;
       dataPolicy?: Partial<EnvironmentDataPolicy>;
-    },
+    } & EnvironmentIsolationInput,
   ) =>
     apiRequest<Environment>(`/projects/${projectId}/environments`, {
       method: 'POST',
@@ -353,7 +381,7 @@ export const environmentsApi = {
       baseUrl?: string;
       variables?: Record<string, string>;
       dataPolicy?: Partial<EnvironmentDataPolicy>;
-    },
+    } & EnvironmentIsolationInput,
   ) =>
     apiRequest<Environment>(`/projects/${projectId}/environments/${id}`, {
       method: 'PATCH',
@@ -3841,4 +3869,327 @@ export const globalApi = {
   tasks: (params: GlobalListParams = {}) => globalList<GlobalGenerationTask>('tasks', params),
   task: (taskId: string) => apiRequest<GlobalGenerationTask>(`/global/tasks/${taskId}`),
   auditLogs: (params: GlobalListParams = {}) => globalList<GlobalAuditLog>('audit-logs', params),
+};
+
+export type DoubleTemplate = 'http_stub' | 'sms' | 'email' | 'wechat';
+export type DoubleStatus = 'draft' | 'approved' | 'archived';
+
+export interface DoubleScenario {
+  id: string;
+  name?: string;
+  fault?: 'none' | 'timeout' | 'error_5xx' | 'rate_limit' | 'invalid';
+  delayMs?: number;
+  status?: number;
+  body?: unknown;
+  when?: {
+    jsCode?: string;
+    contains?: string;
+    header?: string;
+    headerValue?: string;
+    query?: string;
+    queryValue?: string;
+    method?: string;
+    path?: string;
+  };
+  times?: number;
+  default?: boolean;
+}
+
+export interface DoubleConfig {
+  scenarios: DoubleScenario[];
+  defaultCode?: string;
+  upstream?: string;
+  record?: boolean;
+  users?: Array<{ jsCode: string; openid: string; unionid?: string }>;
+}
+
+export interface DoubleItem {
+  id: string;
+  projectId?: string;
+  name: string;
+  slug: string;
+  template: DoubleTemplate;
+  description?: string;
+  hosts: string[];
+  config: DoubleConfig;
+  status: DoubleStatus;
+  version: number;
+  stubPath?: string;
+  invocationCount?: number;
+  lastInvocationAt?: string | null;
+}
+
+export interface DoubleInvocation {
+  id: string;
+  kind: 'stub' | 'recorded' | 'egress_blocked';
+  host: string;
+  method: string;
+  path: string;
+  scenario: string;
+  fault: string;
+  statusCode: number | null;
+  durationMs: number;
+  request: Record<string, unknown>;
+  response: Record<string, unknown>;
+  result: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface DoubleInboxItem {
+  id: string;
+  createdAt: string;
+  kind: string;
+  to: string;
+  code: string;
+  subject: string;
+  content: string;
+  links: string[];
+  result: Record<string, unknown>;
+}
+
+export interface IsolationCheck {
+  key: string;
+  label: string;
+  status: 'pass' | 'warn' | 'fail';
+  message: string;
+  hint?: string;
+}
+
+export interface IsolationEndpointOverride {
+  doubleId: string;
+  slug: string;
+  name: string;
+  template: DoubleTemplate;
+  status: DoubleStatus;
+  hosts: string[];
+  stubPath: string;
+  stubUrl: string;
+  suggestedEnvKey: string;
+}
+
+export interface IsolationPreflight {
+  found: boolean;
+  environmentId?: string;
+  environmentName?: string;
+  kind?: EnvironmentKind;
+  isolation?: IsolationLevel;
+  canRun?: boolean;
+  checks: IsolationCheck[];
+  endpoints: IsolationEndpointOverride[];
+  doubles: Array<{
+    id: string;
+    name: string;
+    slug: string;
+    template: DoubleTemplate;
+    status: DoubleStatus;
+    hosts: string[];
+  }>;
+}
+
+export interface EnvironmentSession {
+  id: string;
+  projectId: string;
+  environmentId: string;
+  runId: string | null;
+  status: 'starting' | 'running' | 'failed' | 'stopped';
+  isolation: IsolationLevel;
+  trigger: string;
+  network: string;
+  containers: Array<{ name?: string; role?: string; image?: string; ip?: string }>;
+  endpoints: Record<string, unknown>;
+  error: string;
+  startedAt: string;
+  stoppedAt: string | null;
+  expiresAt: string | null;
+}
+
+export interface IsolationDrift {
+  id: string;
+  doubleId: string;
+  doubleName: string;
+  doubleSlug: string;
+  method: string;
+  path: string;
+  expected: string;
+  actual: string;
+  sample: Record<string, unknown>;
+  resolved: boolean;
+  createdAt: string;
+}
+
+export interface IsolationOverview {
+  gateway: {
+    stubBasePath: string;
+    publicBaseUrl: string;
+    listenerPort: number;
+    managedSupported: boolean;
+    dockerVersion: string | null;
+    gatewayImage: string;
+  };
+  environments: Array<{
+    id: string;
+    name: string;
+    baseUrl: string;
+    kind: EnvironmentKind;
+    isolation: IsolationLevel;
+    doubles: string[];
+    blueprint: EnvironmentBlueprint;
+    linkedDoubles: Array<{
+      id: string;
+      name: string;
+      slug: string;
+      status: DoubleStatus;
+      template: DoubleTemplate;
+    }>;
+    missingDoubleIds: string[];
+  }>;
+  doubles: Array<{
+    id: string;
+    name: string;
+    slug: string;
+    template: DoubleTemplate;
+    status: DoubleStatus;
+    hosts: string[];
+    version: number;
+    stubUrl: string;
+    invocationCount: number;
+    lastInvocationAt: string | null;
+  }>;
+  counts: {
+    doubles: number;
+    approved: number;
+    invocations24h: number;
+    egressBlocked24h: number;
+    drifts: number;
+  };
+  sessions: EnvironmentSession[];
+  drifts: IsolationDrift[];
+  templates: Array<{
+    template: DoubleTemplate;
+    label: string;
+    summary: string;
+    defaultHosts: string[];
+    defaultPathHint: string;
+  }>;
+}
+
+export interface RunExternalDependencies {
+  runId: string;
+  totalInvocations: number;
+  doubles: Array<{
+    doubleId: string | null;
+    slug: string;
+    name: string;
+    template: string;
+    calls: number;
+    faults: number;
+    scenarios: Record<string, number>;
+    lastAt: string;
+  }>;
+  egressBlocked: Array<{
+    host: string;
+    method: string;
+    path: string;
+    count: number;
+    lastAt: string;
+  }>;
+  drifts: IsolationDrift[];
+}
+
+export const doublesApi = {
+  templates: (projectId: string) =>
+    apiRequest<{ items: Array<{ template: DoubleTemplate; label: string; summary: string }> }>(
+      `/projects/${projectId}/doubles/templates`,
+    ),
+  list: (projectId: string) =>
+    apiRequest<{ items: DoubleItem[] }>(`/projects/${projectId}/doubles`),
+  create: (
+    projectId: string,
+    body: {
+      name: string;
+      slug?: string;
+      template: DoubleTemplate;
+      description?: string;
+      hosts?: string[];
+      config?: unknown;
+    },
+  ) =>
+    apiRequest<DoubleItem>(`/projects/${projectId}/doubles`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  update: (
+    projectId: string,
+    id: string,
+    body: { name?: string; description?: string; hosts?: string[]; config?: unknown },
+  ) =>
+    apiRequest<DoubleItem>(`/projects/${projectId}/doubles/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  approve: (projectId: string, id: string) =>
+    apiRequest<DoubleItem>(`/projects/${projectId}/doubles/${id}/approve`, { method: 'POST' }),
+  archive: (projectId: string, id: string) =>
+    apiRequest<DoubleItem>(`/projects/${projectId}/doubles/${id}/archive`, { method: 'POST' }),
+  restore: (projectId: string, id: string) =>
+    apiRequest<DoubleItem>(`/projects/${projectId}/doubles/${id}/restore`, { method: 'POST' }),
+  remove: (projectId: string, id: string) =>
+    apiRequest<{ ok: boolean }>(`/projects/${projectId}/doubles/${id}`, { method: 'DELETE' }),
+  invocations: (projectId: string, id: string, params?: { runId?: string; kind?: string; limit?: number }) => {
+    const query = new URLSearchParams();
+    if (params?.runId) query.set('runId', params.runId);
+    if (params?.kind) query.set('kind', params.kind);
+    if (params?.limit) query.set('limit', String(params.limit));
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return apiRequest<{ items: DoubleInvocation[] }>(
+      `/projects/${projectId}/doubles/${id}/invocations${suffix}`,
+    );
+  },
+  inbox: (projectId: string, id: string, params?: { to?: string; runId?: string; limit?: number }) => {
+    const query = new URLSearchParams();
+    if (params?.to) query.set('to', params.to);
+    if (params?.runId) query.set('runId', params.runId);
+    if (params?.limit) query.set('limit', String(params.limit));
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return apiRequest<{ items: DoubleInboxItem[] }>(
+      `/projects/${projectId}/doubles/${id}/inbox${suffix}`,
+    );
+  },
+  promote: (projectId: string, id: string, invocationIds: string[]) =>
+    apiRequest<DoubleItem>(`/projects/${projectId}/doubles/${id}/promote`, {
+      method: 'POST',
+      body: JSON.stringify({ invocationIds }),
+    }),
+};
+
+export const isolationApi = {
+  overview: (projectId: string) =>
+    apiRequest<IsolationOverview>(`/projects/${projectId}/isolation/overview`),
+  preflight: (projectId: string, environmentId?: string) =>
+    apiRequest<IsolationPreflight>(
+      `/projects/${projectId}/isolation/preflight${environmentId ? `?environmentId=${environmentId}` : ''}`,
+    ),
+  sessions: (projectId: string) =>
+    apiRequest<{ items: EnvironmentSession[]; gatewayListenerPort: number }>(
+      `/projects/${projectId}/isolation/sessions`,
+    ),
+  startSession: (projectId: string, environmentId: string) =>
+    apiRequest<EnvironmentSession>(
+      `/projects/${projectId}/isolation/environments/${environmentId}/sessions`,
+      { method: 'POST' },
+    ),
+  stopSession: (projectId: string, sessionId: string) =>
+    apiRequest<EnvironmentSession>(
+      `/projects/${projectId}/isolation/sessions/${sessionId}/stop`,
+      { method: 'POST' },
+    ),
+  runExternal: (projectId: string, runId: string) =>
+    apiRequest<RunExternalDependencies>(
+      `/projects/${projectId}/isolation/runs/${runId}/external`,
+    ),
+  resolveDrift: (projectId: string, driftId: string) =>
+    apiRequest<{ ok: boolean }>(
+      `/projects/${projectId}/isolation/drifts/${driftId}/resolve`,
+      { method: 'POST' },
+    ),
 };

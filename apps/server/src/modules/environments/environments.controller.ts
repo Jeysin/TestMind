@@ -16,11 +16,19 @@ const dataPolicySchema = z
   })
   .optional();
 
+const isolationSchema = {
+  kind: z.enum(['attached', 'managed']).optional(),
+  isolation: z.enum(['shared', 'ephemeral', 'hermetic']).optional(),
+  doubles: z.array(z.string().min(1).max(64)).max(50).optional(),
+  blueprint: z.record(z.string(), z.unknown()).optional(),
+};
+
 const createSchema = z.object({
   name: z.string().min(1).max(80),
   baseUrl: z.string().max(500).optional(),
   variables: variablesSchema.optional(),
   dataPolicy: dataPolicySchema,
+  ...isolationSchema,
 });
 
 const updateSchema = z.object({
@@ -28,6 +36,7 @@ const updateSchema = z.object({
   baseUrl: z.string().max(500).optional(),
   variables: variablesSchema.optional(),
   dataPolicy: dataPolicySchema,
+  ...isolationSchema,
 });
 
 @ApiTags('environments')

@@ -15,7 +15,15 @@ import {
 } from 'antd';
 import { useState } from 'react';
 import { useI18n } from '@/i18n';
-import { type Environment, environmentsApi, type SecretItem, secretsApi } from '@/services/api';
+import {
+  doublesApi,
+  type Environment,
+  type EnvironmentKind,
+  environmentsApi,
+  type IsolationLevel,
+  type SecretItem,
+  secretsApi,
+} from '@/services/api';
 
 interface EnvFormValues {
   name: string;
@@ -24,7 +32,25 @@ interface EnvFormValues {
   provisioningMode?: 'allow' | 'read_only';
   allowSeedScripts?: boolean;
   cleanupDelaySeconds?: number;
+  kind?: EnvironmentKind;
+  isolation?: IsolationLevel;
+  doubles?: string[];
+  blueprintText?: string;
 }
+
+const BLUEPRINT_PLACEHOLDER = `{
+  "sut": {
+    "image": "node:22-alpine",
+    "command": ["node", "server.js"],
+    "port": 3000,
+    "healthPath": "/health",
+    "env": {
+      "DATABASE_URL": "\${infra.postgres.url}",
+      "REDIS_URL": "\${infra.redis.url}"
+    }
+  },
+  "infra": ["postgres", "redis"]
+}`;
 
 export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; role: string }) {
   const { t } = useI18n();
@@ -53,11 +79,18 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
     queryKey: ['project', projectId, 'secrets'],
     queryFn: () => secretsApi.list(projectId),
   });
+  const doublesQuery = useQuery({
+    queryKey: ['project', projectId, 'doubles'],
+    queryFn: () => doublesApi.list(projectId),
+  });
+  const doubles = doublesQuery.data?.items ?? [];
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'environments'] });
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'secrets'] });
     queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'isolation'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'isolation-preflight'] });
   };
 
   const envMutation = useMutation({
@@ -70,10 +103,22 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
           throw new Error(t('环境变量必须是合法 JSON 对象，例如 {"base":"value"}'));
         }
       }
+      let blueprint: Record<string, unknown> | undefined;
+      if (values.blueprintText?.trim()) {
+        try {
+          blueprint = JSON.parse(values.blueprintText) as Record<string, unknown>;
+        } catch {
+          throw new Error(t('环境蓝图必须是合法 JSON 对象'));
+        }
+      }
       const body = {
         name: values.name,
         baseUrl: values.baseUrl ?? '',
         variables,
+        kind: values.kind ?? 'attached',
+        isolation: values.kind === 'managed' ? (values.isolation ?? 'ephemeral') : 'shared',
+        doubles: values.doubles ?? [],
+        ...(blueprint ? { blueprint } : {}),
         dataPolicy: {
           provisioningMode: values.provisioningMode ?? 'allow',
           allowSeedScripts: values.allowSeedScripts === true,
@@ -162,6 +207,10 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
               provisioningMode: 'allow',
               allowSeedScripts: false,
               cleanupDelaySeconds: undefined,
+              kind: 'attached',
+              isolation: 'shared',
+              doubles: [],
+              blueprintText: '',
             });
             setEnvModalOpen(true);
           }}
@@ -179,6 +228,29 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
         columns={[
           { title: t('环境名称'), dataIndex: 'name' },
           { title: 'Base URL', dataIndex: 'baseUrl', render: (value: string) => value || '-' },
+          {
+            title: t('隔离形态'),
+            width: 220,
+            render: (_, record) => (
+              <Space wrap size={4}>
+                <Tag color={record.kind === 'managed' ? 'purple' : 'blue'}>
+                  {record.kind === 'managed' ? t('托管式') : t('接入式')}
+                </Tag>
+                <Tag>
+                  {record.isolation === 'hermetic'
+                    ? t('封闭')
+                    : record.isolation === 'ephemeral'
+                      ? t('一次性')
+                      : t('共享')}
+                </Tag>
+                {(record.doubles ?? []).length > 0 && (
+                  <Tag color="cyan">
+                    {t('{count} 个替身', { count: (record.doubles ?? []).length })}
+                  </Tag>
+                )}
+              </Space>
+            ),
+          },
           {
             title: t('变量数'),
             dataIndex: 'variables',
@@ -222,6 +294,13 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
                       provisioningMode: record.dataPolicy?.provisioningMode ?? 'allow',
                       allowSeedScripts: record.dataPolicy?.allowSeedScripts ?? false,
                       cleanupDelaySeconds: record.dataPolicy?.cleanupDelaySeconds,
+                      kind: record.kind ?? 'attached',
+                      isolation: record.isolation ?? 'shared',
+                      doubles: record.doubles ?? [],
+                      blueprintText:
+                        record.blueprint && Object.keys(record.blueprint).length > 0
+                          ? JSON.stringify(record.blueprint, null, 2)
+                          : '',
                     });
                     setEnvModalOpen(true);
                   }}
@@ -319,6 +398,7 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
         onCancel={() => setEnvModalOpen(false)}
         onOk={() => envForm.submit()}
         confirmLoading={envMutation.isPending}
+        width={680}
         destroyOnHidden
       >
         <Form
@@ -337,6 +417,67 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
           <Form.Item label="Base URL" name="baseUrl">
             <Input placeholder="https://api.example.com" maxLength={500} />
           </Form.Item>
+          <div style={{ fontWeight: 600, marginBottom: 8 }}>{t('隔离与依赖替身')}</div>
+          <Form.Item
+            label={t('环境形态')}
+            name="kind"
+            tooltip={t(
+              '接入式：TestMind 只调用已有 baseUrl；托管式：每次运行由 TestMind 拉起被测系统与一次性依赖容器',
+            )}
+          >
+            <Select
+              onChange={(value: EnvironmentKind) => {
+                if (value === 'attached') envForm.setFieldValue('isolation', 'shared');
+                else if ((envForm.getFieldValue('isolation') ?? 'shared') === 'shared') {
+                  envForm.setFieldValue('isolation', 'ephemeral');
+                }
+              }}
+              options={[
+                { value: 'attached', label: t('接入式（attached）') },
+                { value: 'managed', label: t('托管式（managed）') },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item
+            label={t('隔离等级')}
+            name="isolation"
+            tooltip={t(
+              '共享：使用现有环境；一次性：每次运行独立容器/网络；封闭：一次性 + 无外网，出站只允许替身网关',
+            )}
+          >
+            <Select
+              options={[
+                { value: 'shared', label: t('共享（shared，接入式默认）') },
+                { value: 'ephemeral', label: t('一次性（ephemeral，托管式默认）') },
+                { value: 'hermetic', label: t('封闭（hermetic）') },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item label={t('关联依赖替身（不选则使用项目全部已批准替身）')} name="doubles">
+            <Select
+              mode="multiple"
+              allowClear
+              placeholder={t('选择该环境启用的依赖替身')}
+              options={doubles.map((item) => ({
+                value: item.id,
+                label: `${item.name}（${item.status === 'approved' ? t('已批准') : item.status === 'draft' ? t('草稿') : t('已归档')}）`,
+              }))}
+            />
+          </Form.Item>
+          <Form.Item
+            label={t('托管环境蓝图 JSON（仅托管式需要）')}
+            name="blueprintText"
+            tooltip={t(
+              '声明被测系统镜像、启动命令、端口、健康检查与环境变量；infra 可选 postgres / redis / minio，用 ${infra.postgres.url} 等占位符引用',
+            )}
+          >
+            <Input.TextArea
+              rows={8}
+              placeholder={BLUEPRINT_PLACEHOLDER}
+              style={{ fontFamily: 'monospace', fontSize: 12 }}
+            />
+          </Form.Item>
+          <div style={{ fontWeight: 600, marginBottom: 8 }}>{t('数据策略')}</div>
           <Form.Item
             label={t('环境变量（JSON 对象）')}
             name="variablesText"

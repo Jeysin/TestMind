@@ -31,7 +31,9 @@ import {
   type DefectReportItem,
   type DefectSeverity,
   defectsApi,
+  isolationApi,
   membersApi,
+  type RunExternalDependencies,
   type RunReport,
   type RunResult,
   runsApi,
@@ -298,6 +300,72 @@ interface DefectFormValues {
   priority: DefectPriority;
   assigneeId?: string;
   foundVersion?: string;
+}
+
+function RunExternalDependenciesCard({ projectId, runId }: { projectId: string; runId: string }) {
+  const { t } = useI18n();
+  const query = useQuery({
+    queryKey: ['project', projectId, 'run-external', runId],
+    queryFn: () => isolationApi.runExternal(projectId, runId),
+  });
+  const data: RunExternalDependencies | undefined = query.data;
+  if (!data || (data.totalInvocations === 0 && data.egressBlocked.length === 0)) return null;
+  return (
+    <Card size="small" title={t('外部依赖（依赖替身与出站守卫）')} style={{ marginBottom: 12 }}>
+      {data.doubles.length > 0 && (
+        <Table
+          size="small"
+          rowKey={(row) => row.slug || row.doubleId || 'unknown'}
+          pagination={false}
+          dataSource={data.doubles}
+          columns={[
+            {
+              title: t('依赖替身'),
+              dataIndex: 'name',
+              render: (value: string, row) => (
+                <Space size={4}>
+                  <span>{value}</span>
+                  <Tag>{row.slug}</Tag>
+                  {row.template && <Tag color="blue">{row.template}</Tag>}
+                </Space>
+              ),
+            },
+            { title: t('调用次数'), dataIndex: 'calls', width: 90 },
+            {
+              title: t('场景分布'),
+              render: (_value: unknown, row) =>
+                Object.entries(row.scenarios).length > 0 ? (
+                  <Space wrap size={4}>
+                    {Object.entries(row.scenarios).map(([key, count]) => (
+                      <Tag key={key}>
+                        {key} × {count}
+                      </Tag>
+                    ))}
+                  </Space>
+                ) : (
+                  '-'
+                ),
+            },
+            { title: t('故障注入次数'), dataIndex: 'faults', width: 110 },
+          ]}
+        />
+      )}
+      {data.egressBlocked.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginTop: 8 }}
+          message={t('存在被出站守卫阻断的未声明外部调用，请补充对应依赖替身')}
+          description={data.egressBlocked.map((item) => (
+            <div key={`${item.host}|${item.method}|${item.path}`}>
+              {item.method} {item.host}
+              {item.path} × {item.count}
+            </div>
+          ))}
+        />
+      )}
+    </Card>
+  );
 }
 
 export function RunsTab({ projectId, role }: { projectId: string; role: string }) {
@@ -743,6 +811,8 @@ export function RunsTab({ projectId, role }: { projectId: string; role: string }
                 {enumLabel('runTrigger', report.run.trigger, t)}
               </Descriptions.Item>
             </Descriptions>
+
+            <RunExternalDependenciesCard projectId={projectId} runId={report.run.id} />
 
             {report.summary.planEvaluation && (
               <Alert

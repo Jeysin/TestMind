@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { IsolationModule } from '../isolation/isolation.module';
 import { SystemModelModule } from '../system-model/system-model.module';
 import { TestDataModule } from '../test-data/test-data.module';
 import { UiModule } from '../ui/ui.module';
@@ -13,7 +14,7 @@ import {
 import { RunsService } from './runs.service';
 
 @Module({
-  imports: [SystemModelModule, UiModule, TestDataModule],
+  imports: [SystemModelModule, UiModule, TestDataModule, IsolationModule],
   controllers: [
     SuitesController,
     DataSetsController,

@@ -5,6 +5,7 @@ import {
   normalizeCaseVariables,
   normalizeDataPolicy,
   normalizeDataRequirements,
+  normalizeIsolationFields,
   type ReadinessSourceSnapshot,
   type RequirementEvaluation,
 } from '@testmind/core';
@@ -14,6 +15,7 @@ import { DbService } from '../../db/db.service';
 import {
   dataFixtures,
   dataResources,
+  dependencyDoubles,
   environments,
   secrets,
   testCases,
@@ -208,7 +210,7 @@ export class DataReadinessService {
       runFixtureIds = [...new Set(suite?.fixtureIds ?? [])];
     }
 
-    const [fixtureRows, resourceRows, datasetList, secretRows] = await Promise.all([
+    const [fixtureRows, resourceRows, datasetList, secretRows, doubleRows] = await Promise.all([
       this.db.db.select().from(dataFixtures).where(eq(dataFixtures.projectId, projectId)),
       this.db.db
         .select()
@@ -232,7 +234,25 @@ export class DataReadinessService {
             or(isNull(secrets.environmentId), eq(secrets.environmentId, environment.id)),
           ),
         ),
+      this.db.db
+        .select({
+          id: dependencyDoubles.id,
+          slug: dependencyDoubles.slug,
+          status: dependencyDoubles.status,
+        })
+        .from(dependencyDoubles)
+        .where(eq(dependencyDoubles.projectId, projectId)),
     ]);
+    const linkedDoubleIds = new Set(
+      normalizeIsolationFields(environment as Parameters<typeof normalizeIsolationFields>[0])
+        .doubles,
+    );
+    const doubles: Record<string, { status: string }> = {};
+    for (const row of doubleRows) {
+      if (linkedDoubleIds.size > 0 && !linkedDoubleIds.has(row.id)) continue;
+      doubles[row.id] = { status: row.status };
+      doubles[row.slug] = { status: row.status };
+    }
     const fixtureById = new Map<string, FixtureRow>(fixtureRows.map((row) => [row.id, row]));
     const policy = normalizeDataPolicy(environment.dataPolicy);
     const envKeys = [
@@ -283,6 +303,7 @@ export class DataReadinessService {
         datasetPartialFields: fields.datasetPartialFields,
         resources,
         fixtures: caseFixtureMap,
+        doubles,
       };
       const caseInput: CaseReadinessInput = {
         id: row.id,

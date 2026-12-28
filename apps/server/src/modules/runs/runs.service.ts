@@ -6,6 +6,7 @@ import {
   createRunBuiltins,
   type DataTrace,
   normalizeDataPolicy,
+  normalizeIsolationFields,
 } from '@testmind/core';
 import {
   type ExecutionResult,
@@ -48,6 +49,8 @@ import { QueueService } from '../../infra/queue/queue.service';
 import { OBJECT_STORAGE, type ObjectStorage } from '../../infra/storage/object-storage';
 import { logger } from '../../logger';
 import { buildCaseSnapshot } from '../generation/case-versions';
+import { DoublesService } from '../isolation/doubles.service';
+import { ManagedEnvironmentService } from '../isolation/managed-environment.service';
 import { SystemModelService } from '../system-model/system-model.service';
 import { DataFixturesService } from '../test-data/data-fixtures.service';
 import { DataLifecycleService } from '../test-data/data-lifecycle.service';
@@ -154,6 +157,8 @@ export class RunsService {
     private readonly resolver: DataResolverService,
     private readonly fixtureExecutor: FixtureExecutorService,
     private readonly lifecycle: DataLifecycleService,
+    private readonly doubles: DoublesService,
+    private readonly managedEnv: ManagedEnvironmentService,
   ) {}
 
   // ---------- Suites ----------
@@ -459,7 +464,12 @@ export class RunsService {
         );
       }
     }
-    if (!environment.baseUrl && requiresBaseUrl) {
+    const createIsolation = normalizeIsolationFields(
+      environment as Parameters<typeof normalizeIsolationFields>[0],
+    );
+    const managedWithPort =
+      createIsolation.kind === 'managed' && Boolean(createIsolation.blueprint.sut?.port);
+    if (!environment.baseUrl && requiresBaseUrl && !managedWithPort) {
       throw validationError(
         undefined,
         `Environment "${environment.name}" has no baseUrl configured`,
@@ -767,14 +777,45 @@ export class RunsService {
       scope: string;
       error: string;
     }> = [];
+    let managedSessionId: string | null = null;
     try {
-      const [environment] = await this.db.db
+      const [environmentRow] = await this.db.db
         .select()
         .from(environments)
         .where(eq(environments.id, run.environmentId ?? ''))
         .limit(1);
-      if (!environment) {
+      if (!environmentRow) {
         throw new Error('Environment not found for this run');
+      }
+      let environment = environmentRow;
+      let envFailure: BlockedReason | null = null;
+      const isolationFields = normalizeIsolationFields(environmentRow);
+      if (isolationFields.kind === 'managed') {
+        try {
+          const session = await this.managedEnv.startSession({
+            projectId: run.projectId,
+            environment: environmentRow,
+            runId,
+            trigger: 'run',
+          });
+          const endpoints = (session.endpoints ?? {}) as { baseUrl?: string };
+          if (session.status === 'running' && endpoints.baseUrl) {
+            managedSessionId = session.id;
+            environment = { ...environmentRow, baseUrl: endpoints.baseUrl };
+          } else {
+            envFailure = {
+              code: BLOCKED_REASON_CODES.ENV_NOT_READY,
+              message: `托管环境启动失败：${session.error || '未知错误'}`,
+              suggestion: '检查环境蓝图（镜像、启动命令、健康检查）与容器运行时后重试',
+            };
+          }
+        } catch (error) {
+          envFailure = {
+            code: BLOCKED_REASON_CODES.ENV_NOT_READY,
+            message: `托管环境启动失败：${error instanceof Error ? error.message : String(error)}`,
+            suggestion: '检查环境蓝图（镜像、启动命令、健康检查）与容器运行时后重试',
+          };
+        }
       }
       const secretValues = await this.loadSecrets(run.projectId, environment.id);
       const caseRows = await this.db.db
@@ -866,8 +907,8 @@ export class RunsService {
         if (found) runFixtureRows.push(found);
       }
       const missingRunFixtureIds = runFixtureIds.filter((id) => !fixtureById.has(id));
-      let runFixtureFailureReason: BlockedReason | null = null;
-      if (missingRunFixtureIds.length > 0) {
+      let runFixtureFailureReason: BlockedReason | null = envFailure;
+      if (!runFixtureFailureReason && missingRunFixtureIds.length > 0) {
         runFixtureFailureReason = {
           code: BLOCKED_REASON_CODES.SETUP_FAILED,
           message: `运行级前置夹具不存在或已删除：${missingRunFixtureIds.join(', ')}`,
@@ -1102,6 +1143,13 @@ export class RunsService {
               secrets: secretValues,
               allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
               resourceCache,
+              doubleExtractor: (binding) =>
+                this.doubles.extractValue({
+                  projectId: run.projectId,
+                  binding,
+                  runId,
+                  ...(run.startedAt ? { runStartedAt: run.startedAt } : {}),
+                }),
             });
             dataTrace = resolved.trace;
             if (resolved.blockedReason) {
@@ -1583,6 +1631,17 @@ export class RunsService {
           finishedAt: new Date(),
         })
         .where(and(eq(testRuns.id, runId), ne(testRuns.status, 'cancelled')));
+    } finally {
+      if (managedSessionId) {
+        await this.managedEnv
+          .stopSession(run.projectId, managedSessionId, { skipFetch: true })
+          .catch((error) => {
+            logger.warn(
+              { err: error, runId, managedSessionId },
+              'failed to stop managed environment session',
+            );
+          });
+      }
     }
   }
 
