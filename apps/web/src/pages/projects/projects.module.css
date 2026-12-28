@@ -129,7 +129,7 @@
 
 .cardShell .cardDelete {
   position: absolute;
-  top: 20px;
+  top: 22px;
   right: 11px;
   z-index: 1;
   display: inline-flex;
