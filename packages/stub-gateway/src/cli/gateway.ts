@@ -36,6 +36,18 @@ async function main(): Promise<void> {
       ? { certPath: config.caCertPath, keyPath: config.caKeyPath }
       : null;
 
+  const preloadedCerts: Record<string, { key: string; cert: string }> = {};
+  for (const item of config.tlsCerts ?? []) {
+    try {
+      preloadedCerts[item.host.toLowerCase()] = {
+        key: readFileSync(item.keyPath, 'utf8'),
+        cert: readFileSync(item.certPath, 'utf8'),
+      };
+    } catch (error) {
+      console.error(`[testmind-gateway] failed to read tls cert for ${item.host}:`, error);
+    }
+  }
+
   const report = (event: InvocationEvent): void => {
     if (spoolFile) {
       appendFileSync(spoolFile, `${JSON.stringify(event)}\n`);
@@ -61,6 +73,7 @@ async function main(): Promise<void> {
     report,
     state: createGatewayState(),
     ca,
+    preloadedCerts,
     log: (message, meta) => {
       console.error(`[testmind-gateway] ${message}`, meta ?? '');
     },

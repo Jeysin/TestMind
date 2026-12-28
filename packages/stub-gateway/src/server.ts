@@ -23,6 +23,8 @@ export interface GatewayServerOptions {
   report?: (event: InvocationEvent) => void | Promise<void>;
   state?: GatewayState;
   ca?: CertificateAuthority | null;
+  /** Leaf certificates issued on the host, keyed by lower-cased mocked host. */
+  preloadedCerts?: Record<string, PreloadedCertificate>;
   tlsWorkDir?: string;
   opensslBin?: string;
   log?: (message: string, meta?: Record<string, unknown>) => void;
@@ -131,6 +133,7 @@ export function startGatewayServer(options: GatewayServerOptions): Promise<Runni
         options.ca,
         options.tlsWorkDir ?? join(tmpdir(), 'testmind-gateway-certs'),
         options.opensslBin ?? 'openssl',
+        options.preloadedCerts ?? {},
       )
     : null;
 

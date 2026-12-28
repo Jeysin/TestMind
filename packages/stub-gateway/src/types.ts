@@ -42,11 +42,19 @@ export interface GatewayDouble {
   config: GatewayDoubleConfig;
 }
 
+export interface GatewayTlsCertRef {
+  host: string;
+  certPath: string;
+  keyPath: string;
+}
+
 export interface GatewayConfig {
   doubles: GatewayDouble[];
   caCertPath?: string;
   caKeyPath?: string;
   caCertPem?: string;
+  /** Leaf certificates pre-issued on the host (avoids requiring openssl inside the gateway container). */
+  tlsCerts?: GatewayTlsCertRef[];
 }
 
 export interface GatewayRequest {

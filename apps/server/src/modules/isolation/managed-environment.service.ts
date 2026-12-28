@@ -16,7 +16,11 @@ import {
   resolveBlueprintEnv,
 } from '@testmind/core';
 import { ERROR_CODES, type IsolationLevel, uuidv7 } from '@testmind/shared';
-import type { GatewayConfig, InvocationEvent } from '@testmind/stub-gateway';
+import {
+  type GatewayConfig,
+  type InvocationEvent,
+  issueLeafCertificateFiles,
+} from '@testmind/stub-gateway';
 import { and, desc, eq, inArray, isNotNull, lte, or } from 'drizzle-orm';
 import { AppError, notFound, validationError } from '../../common/errors';
 import { DbService } from '../../db/db.service';
@@ -321,10 +325,24 @@ export class ManagedEnvironmentService implements OnModuleInit, OnModuleDestroy 
       mkdirSync(spoolDir, { recursive: true });
       const publicCaDir = this.runtime.writePublicCa(sessionId);
       const compiledDoubles = await this.compileDoubles(input.projectId, fields.doubles ?? []);
+      const certsDir = join(workDir, 'certs');
+      const tlsHosts = [
+        'localhost',
+        ...new Set(compiledDoubles.flatMap((item) => item.hosts ?? [])),
+      ];
+      const tlsCerts = tlsHosts.map((host) => {
+        const issued = issueLeafCertificateFiles(ca, host, certsDir);
+        return {
+          host,
+          certPath: `/gateway/config/certs/${issued.certPath.split(/[\\/]/).pop() ?? ''}`,
+          keyPath: `/gateway/config/certs/${issued.keyPath.split(/[\\/]/).pop() ?? ''}`,
+        };
+      });
       const gatewayConfig: GatewayConfig = {
         doubles: compiledDoubles,
         caCertPath: '/gateway/ca/ca.pem',
         caKeyPath: '/gateway/ca/ca-key.pem',
+        tlsCerts,
       };
       writeFileSync(join(workDir, 'gateway-config.json'), JSON.stringify(gatewayConfig), {
         mode: 0o644,
