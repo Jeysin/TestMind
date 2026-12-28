@@ -1,8 +1,9 @@
 import {
-  ArrowRightOutlined,
   BranchesOutlined,
   DeleteOutlined,
+  EyeOutlined,
   LinkOutlined,
+  MoreOutlined,
   PlusOutlined,
   RocketOutlined,
   SearchOutlined,
@@ -10,7 +11,7 @@ import {
 import { PageContainer } from '@ant-design/pro-components';
 import { useQuery } from '@tanstack/react-query';
 import { history, useLocation } from '@umijs/max';
-import { Alert, Button, Empty, Input, Pagination, Segmented, Skeleton, Tooltip } from 'antd';
+import { Alert, Button, Dropdown, Empty, Input, Pagination, Segmented, Skeleton } from 'antd';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { CreateProjectModal } from '@/components/CreateProjectModal';
 import { DeleteProjectModal } from '@/components/DeleteProjectModal';
@@ -298,9 +299,7 @@ export default function ProjectsPage() {
                 <div key={project.id} className={styles.cardShell}>
                   <a
                     href={`/projects/${project.id}`}
-                    className={`${styles.card} ${
-                      project.role === 'owner' ? styles.cardWithAction : ''
-                    }`}
+                    className={`${styles.card} ${styles.cardWithMenu}`}
                     data-project-card
                     style={{ animationDelay: `${Math.min(index, 11) * 25}ms` }}
                     onClick={(event) => {
@@ -325,7 +324,6 @@ export default function ProjectsPage() {
                           </span>
                         </span>
                       </span>
-                      <ArrowRightOutlined className={styles.cardArrow} />
                     </div>
 
                     <p className={styles.cardDesc}>
@@ -349,19 +347,44 @@ export default function ProjectsPage() {
                       <ProjectSyncTag status={project.syncStatus} sync={project.sync} />
                     </div>
                   </a>
-                  {project.role === 'owner' && (
-                    <Tooltip title={t('删除项目')}>
-                      <Button
-                        type="text"
-                        size="small"
-                        danger
-                        className={styles.cardDelete}
-                        icon={<DeleteOutlined />}
-                        aria-label={t('删除项目')}
-                        onClick={() => setDeleteTarget(project)}
-                      />
-                    </Tooltip>
-                  )}
+                  <Dropdown
+                    trigger={['click']}
+                    placement="bottomRight"
+                    menu={{
+                      items: [
+                        {
+                          key: 'detail',
+                          icon: <EyeOutlined />,
+                          label: t('查看详情'),
+                        },
+                        ...(project.role === 'owner'
+                          ? [
+                              {
+                                key: 'delete',
+                                icon: <DeleteOutlined />,
+                                label: t('删除项目'),
+                                danger: true,
+                              },
+                            ]
+                          : []),
+                      ],
+                      onClick: ({ key }) => {
+                        if (key === 'detail') {
+                          history.push(`/projects/${project.id}`);
+                        } else if (key === 'delete') {
+                          setDeleteTarget(project);
+                        }
+                      },
+                    }}
+                  >
+                    <Button
+                      type="text"
+                      size="small"
+                      className={styles.cardMore}
+                      icon={<MoreOutlined />}
+                      aria-label={t('更多操作')}
+                    />
+                  </Dropdown>
                 </div>
               ))}
             </div>

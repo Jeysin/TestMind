@@ -30,6 +30,7 @@ export const enProjects: Record<string, string> = {
   '管理被测系统、代码同步状态与测试资产':
     'Manage systems under test, code sync status and test assets',
   删除项目: 'Delete project',
+  更多操作: 'More actions',
   永久删除: 'Delete permanently',
   项目已删除: 'Project deleted',
   此操作不可恢复: 'This action cannot be undone',

@@ -123,13 +123,13 @@
   flex: 1;
 }
 
-.cardWithAction .cardTop {
+.cardWithMenu .cardTop {
   padding-right: 28px;
 }
 
-.cardShell .cardDelete {
+.cardShell .cardMore {
   position: absolute;
-  top: 22px;
+  top: 11px;
   right: 11px;
   z-index: 1;
   display: inline-flex;
@@ -141,22 +141,23 @@
   padding: 0;
   border-radius: 6px;
   color: var(--tm-text-tertiary);
-  opacity: 0.55;
+  opacity: 0.7;
   transition:
     opacity 0.2s ease,
     color 0.2s ease,
     background-color 0.2s ease;
 }
 
-.cardShell .cardDelete:hover,
-.cardShell .cardDelete:focus-visible {
-  background: rgba(229, 64, 66, 0.12);
-  color: var(--tm-danger);
+.cardShell .cardMore:hover,
+.cardShell .cardMore:focus-visible,
+.cardShell .cardMore:global(.ant-dropdown-open) {
+  background: var(--tm-brand-soft);
+  color: var(--tm-brand);
   opacity: 1;
 }
 
-.cardShell:hover .cardDelete {
-  opacity: 0.85;
+.cardShell:hover .cardMore {
+  opacity: 0.9;
 }
 
 .card {
@@ -306,24 +307,6 @@
   font-weight: 600;
   line-height: 17px;
   letter-spacing: 0.02em;
-}
-
-.cardArrow {
-  flex: none;
-  color: var(--tm-text-tertiary);
-  font-size: 12px;
-  opacity: 0.55;
-  transition:
-    transform 0.2s ease,
-    color 0.2s ease,
-    opacity 0.2s ease;
-}
-
-.card:hover .cardArrow,
-.card:focus-visible .cardArrow {
-  color: var(--tm-brand);
-  opacity: 1;
-  transform: translateX(2px);
 }
 
 .cardDesc {
