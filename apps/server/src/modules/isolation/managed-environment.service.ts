@@ -461,9 +461,6 @@ export class ManagedEnvironmentService implements OnModuleInit, OnModuleDestroy 
           `${volume.hostPath}:${volume.containerPath}${volume.readOnly ? ':ro' : ''}`,
         );
       }
-      if (blueprint.sut.port) {
-        runArgs.push('-p', `127.0.0.1::${blueprint.sut.port}`);
-      }
       for (const [key, value] of Object.entries(finalEnv)) {
         runArgs.push('-e', `${key}=${value}`);
       }
@@ -484,40 +481,38 @@ export class ManagedEnvironmentService implements OnModuleInit, OnModuleDestroy 
 
       let baseUrl = environment.baseUrl ?? '';
       if (blueprint.sut.port) {
-        let hostPort = '';
-        let lastPortError = '';
-        const portDeadline = Date.now() + 8000;
-        while (Date.now() < portDeadline) {
+        let sutIp = '';
+        let lastError = '';
+        const ipDeadline = Date.now() + 8000;
+        while (Date.now() < ipDeadline) {
           try {
-            const state = (
-              await this.docker(['inspect', '-f', '{{.State.Status}}', names.sut], 5000)
+            const ip = (
+              await this.docker(
+                [
+                  'inspect',
+                  '-f',
+                  '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',
+                  names.sut,
+                ],
+                5000,
+              )
             ).trim();
-            if (state === 'exited' || state === 'dead') {
-              throw new Error(
-                `被测系统容器已退出（${state}）：${await this.dockerLogs(names.sut)}`,
-              );
-            }
-            const mapped = await this.docker(
-              ['port', names.sut, `${blueprint.sut.port}/tcp`],
-              5000,
-            );
-            const match = /:(\d+)\s*$/.exec(mapped.trim());
-            if (match?.[1]) {
-              hostPort = match[1];
+            if (ip) {
+              sutIp = ip;
               break;
             }
-            lastPortError = `docker port 输出异常：${mapped.trim().slice(0, 200)}`;
+            lastError = '容器尚未分配网络地址';
           } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            if (message.includes('容器已退出')) throw error;
-            lastPortError = message;
+            lastError = error instanceof Error ? error.message : String(error);
           }
-          await sleep(300);
+          await sleep(200);
         }
-        if (!hostPort) {
-          throw new Error(`无法获取被测系统容器的映射端口（${lastPortError.slice(0, 300)}）`);
+        if (!sutIp) {
+          throw new Error(
+            `无法获取被测系统容器 IP（${lastError.slice(0, 300)}）：${await this.dockerLogs(names.sut)}`,
+          );
         }
-        baseUrl = `http://127.0.0.1:${hostPort}`;
+        baseUrl = `http://${sutIp}:${blueprint.sut.port}`;
         const timeoutSec = Math.min(
           600,
           Math.max(
@@ -528,7 +523,6 @@ export class ManagedEnvironmentService implements OnModuleInit, OnModuleDestroy 
         const healthUrl = `${baseUrl}${blueprint.sut.healthPath ?? '/'}`;
         const deadline = Date.now() + timeoutSec * 1000;
         let ready = false;
-        let lastError = '';
         while (Date.now() < deadline) {
           try {
             const state = (
