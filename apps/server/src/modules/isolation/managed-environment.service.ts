@@ -485,9 +485,18 @@ export class ManagedEnvironmentService implements OnModuleInit, OnModuleDestroy 
       let baseUrl = environment.baseUrl ?? '';
       if (blueprint.sut.port) {
         let hostPort = '';
+        let lastPortError = '';
         const portDeadline = Date.now() + 8000;
         while (Date.now() < portDeadline) {
           try {
+            const state = (
+              await this.docker(['inspect', '-f', '{{.State.Status}}', names.sut], 5000)
+            ).trim();
+            if (state === 'exited' || state === 'dead') {
+              throw new Error(
+                `被测系统容器已退出（${state}）：${await this.dockerLogs(names.sut)}`,
+              );
+            }
             const mapped = await this.docker(
               ['port', names.sut, `${blueprint.sut.port}/tcp`],
               5000,
@@ -497,12 +506,17 @@ export class ManagedEnvironmentService implements OnModuleInit, OnModuleDestroy 
               hostPort = match[1];
               break;
             }
-          } catch {
-            // port not ready yet
+            lastPortError = `docker port 输出异常：${mapped.trim().slice(0, 200)}`;
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            if (message.includes('容器已退出')) throw error;
+            lastPortError = message;
           }
           await sleep(300);
         }
-        if (!hostPort) throw new Error('无法获取被测系统容器的映射端口');
+        if (!hostPort) {
+          throw new Error(`无法获取被测系统容器的映射端口（${lastPortError.slice(0, 300)}）`);
+        }
         baseUrl = `http://127.0.0.1:${hostPort}`;
         const timeoutSec = Math.min(
           600,
