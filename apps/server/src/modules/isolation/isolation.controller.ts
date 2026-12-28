@@ -35,14 +35,30 @@ export class IsolationController {
 
   private publicBaseUrl(req: Request): string {
     if (this.config.isolationPublicUrl) return this.config.isolationPublicUrl;
+    // Prefer the browser-provided origin so reverse proxies that strip the port (Host: $host)
+    // still yield a usable stub endpoint URL for the console.
+    const origin = String(req.headers.origin ?? '');
+    if (/^https?:\/\/[^/]+$/i.test(origin)) return origin;
+    const referer = String(req.headers.referer ?? '');
+    if (referer) {
+      try {
+        return new URL(referer).origin;
+      } catch {
+        // ignore malformed referer
+      }
+    }
     const forwardedProto = String(req.headers['x-forwarded-proto'] ?? '')
       .split(',')[0]
       .trim();
     const forwardedHost = String(req.headers['x-forwarded-host'] ?? '')
       .split(',')[0]
       .trim();
+    const forwardedPort = String(req.headers['x-forwarded-port'] ?? '')
+      .split(',')[0]
+      .trim();
     const proto = forwardedProto || req.protocol || 'http';
-    const host = forwardedHost || req.headers.host || 'localhost';
+    let host = forwardedHost || req.headers.host || 'localhost';
+    if (forwardedPort && !host.includes(':')) host = `${host}:${forwardedPort}`;
     return `${proto}://${host}`;
   }
 
