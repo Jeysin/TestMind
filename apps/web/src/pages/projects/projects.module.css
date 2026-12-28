@@ -124,22 +124,39 @@
 }
 
 .cardWithAction .cardTop {
-  padding-right: 26px;
+  padding-right: 28px;
 }
 
-.cardDelete {
+.cardShell .cardDelete {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 20px;
+  right: 11px;
   z-index: 1;
-  opacity: 0.75;
-  transition: opacity 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--tm-text-tertiary);
+  opacity: 0.55;
+  transition:
+    opacity 0.2s ease,
+    color 0.2s ease,
+    background-color 0.2s ease;
 }
 
-.cardDelete:hover,
-.cardShell:hover .cardDelete,
-.cardDelete:focus-visible {
+.cardShell .cardDelete:hover,
+.cardShell .cardDelete:focus-visible {
+  background: rgba(229, 64, 66, 0.12);
+  color: var(--tm-danger);
   opacity: 1;
+}
+
+.cardShell:hover .cardDelete {
+  opacity: 0.85;
 }
 
 .card {
