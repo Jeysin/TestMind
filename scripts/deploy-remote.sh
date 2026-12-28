@@ -36,7 +36,8 @@ ssh -o BatchMode=yes "$HOST" "set -e
   chmod -R a+rX '${REMOTE_DIR}/app/apps/web/dist'
   cd '${REMOTE_DIR}/app'
   pnpm install --frozen-lockfile --store-dir '${REMOTE_DIR}/.pnpm-store' --cache-dir '${REMOTE_DIR}/.pnpm-cache' >/tmp/testmind-install.log 2>&1 || pnpm install --no-frozen-lockfile --store-dir '${REMOTE_DIR}/.pnpm-store' --cache-dir '${REMOTE_DIR}/.pnpm-cache' >/tmp/testmind-install.log 2>&1
-  pnpm --filter @testmind/server... build >/tmp/testmind-build.log 2>&1
+  # 低内存自托管主机并行 tsc 容易被 OOM 杀掉，这里串行构建
+  NODE_OPTIONS='--max-old-space-size=1024' pnpm --workspace-concurrency=1 --filter @testmind/server... build >/tmp/testmind-build.log 2>&1
   if [ -f '${REMOTE_DIR}/.env' ]; then
     /opt/node/bin/node --env-file='${REMOTE_DIR}/.env' apps/server/dist/db/migrate-cli.js >/tmp/testmind-migrate.log 2>&1 || { echo '[deploy] migration failed' >&2; cat /tmp/testmind-migrate.log >&2; exit 1; }
   fi
