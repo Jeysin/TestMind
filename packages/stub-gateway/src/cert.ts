@@ -66,10 +66,20 @@ export class CertificateIssuer {
     mkdirSync(workDir, { recursive: true });
   }
 
-  getContext(host: string): SecureContext {
+  /** Ensures a leaf certificate exists for the host and returns its PEM contents. */
+  getKeyCert(host: string): { key: Buffer; cert: Buffer } {
     const key = host.toLowerCase();
-    const cached = this.contexts.get(key);
-    if (cached) return cached;
+    this.ensureLeafFiles(key);
+    const safe = key.replace(/[^a-z0-9.-]/g, '_').slice(0, 80);
+    const hash = createHash('sha256').update(key).digest('hex').slice(0, 10);
+    const base = join(this.workDir, `${safe}-${hash}`);
+    return {
+      key: readFileSync(`${base}.key.pem`),
+      cert: readFileSync(`${base}.pem`),
+    };
+  }
+
+  private ensureLeafFiles(key: string): void {
     const safe = key.replace(/[^a-z0-9.-]/g, '_').slice(0, 80);
     const hash = createHash('sha256').update(key).digest('hex').slice(0, 10);
     const base = join(this.workDir, `${safe}-${hash}`);
@@ -126,9 +136,19 @@ export class CertificateIssuer {
       );
       chmodSync(keyPath, 0o600);
     }
+  }
+
+  getContext(host: string): SecureContext {
+    const key = host.toLowerCase();
+    const cached = this.contexts.get(key);
+    if (cached) return cached;
+    this.ensureLeafFiles(key);
+    const safe = key.replace(/[^a-z0-9.-]/g, '_').slice(0, 80);
+    const hash = createHash('sha256').update(key).digest('hex').slice(0, 10);
+    const base = join(this.workDir, `${safe}-${hash}`);
     const context = createSecureContext({
-      key: readFileSync(keyPath),
-      cert: readFileSync(certPath),
+      key: readFileSync(`${base}.key.pem`),
+      cert: readFileSync(`${base}.pem`),
     });
     this.contexts.set(key, context);
     return context;

@@ -360,6 +360,8 @@ export class ManagedEnvironmentService implements OnModuleInit, OnModuleDestroy 
         '-e',
         'GATEWAY_PORT=8080',
         '-e',
+        'GATEWAY_TLS_PORT=443',
+        '-e',
         'GATEWAY_CONFIG_FILE=/gateway/config/gateway-config.json',
         '-e',
         'GATEWAY_CA_CERT=/gateway/ca/ca.pem',

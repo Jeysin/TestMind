@@ -1,4 +1,5 @@
 import http from 'node:http';
+import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Duplex } from 'node:stream';
@@ -15,6 +16,8 @@ import {
 
 export interface GatewayServerOptions {
   port: number;
+  /** Optional direct HTTPS listener (e.g. 443) used when /etc/hosts points mocked domains at the gateway. */
+  tlsPort?: number;
   host?: string;
   getConfig: () => GatewayConfig | Promise<GatewayConfig>;
   report?: (event: InvocationEvent) => void | Promise<void>;
@@ -27,6 +30,7 @@ export interface GatewayServerOptions {
 
 export interface RunningGateway {
   port: number;
+  tlsPort?: number;
   server: http.Server;
   close(): Promise<void>;
 }
@@ -314,22 +318,85 @@ export function startGatewayServer(options: GatewayServerOptions): Promise<Runni
     })();
   });
 
+  let directTlsServer: https.Server | null = null;
+  if (options.tlsPort !== undefined && options.tlsPort >= 0 && options.ca && issuer) {
+    const fallback = issuer.getKeyCert('localhost');
+    directTlsServer = https.createServer(
+      {
+        key: fallback.key,
+        cert: fallback.cert,
+        SNICallback: (servername, callback) => {
+          void Promise.resolve(options.getConfig())
+            .then((config) => {
+              const host = String(servername ?? '').toLowerCase();
+              const allowed = (config.doubles ?? []).some((item) =>
+                item.hosts.some((itemHost) => itemHost.toLowerCase() === host),
+              );
+              if (!allowed) {
+                callback(new Error(`host ${host} is not mocked by this gateway`));
+                return;
+              }
+              try {
+                callback(null, issuer.getContext(host));
+              } catch (error) {
+                callback(error as Error);
+              }
+            })
+            .catch((error) => callback(error as Error));
+        },
+      },
+      (req, res) => {
+        void handleRequest(req, res);
+      },
+    );
+    directTlsServer.on('tlsClientError', (error) => {
+      options.log?.('direct tls client error', { error: String(error) });
+    });
+    directTlsServer.on('clientError', (_error, socket) => {
+      try {
+        socket.destroy();
+      } catch {
+        // ignore
+      }
+    });
+  }
+
   return new Promise((resolve, reject) => {
+    const startTls = (): Promise<number | undefined> => {
+      if (!directTlsServer) return Promise.resolve(undefined);
+      return new Promise((done, fail) => {
+        directTlsServer?.once('error', fail);
+        directTlsServer?.listen(options.tlsPort as number, options.host ?? '0.0.0.0', () => {
+          directTlsServer?.removeListener('error', fail);
+          const address = directTlsServer?.address();
+          done(typeof address === 'object' && address ? address.port : options.tlsPort);
+        });
+      });
+    };
     server.once('error', reject);
     server.listen(options.port, options.host ?? '0.0.0.0', () => {
       server.removeListener('error', reject);
       const address = server.address();
       const port = typeof address === 'object' && address ? address.port : options.port;
-      resolve({
-        port,
-        server,
-        close: () =>
-          new Promise<void>((done) => {
-            tlsHttpServer.close();
-            server.close(() => done());
-            server.closeAllConnections?.();
-          }),
-      });
+      void startTls()
+        .then((tlsPort) => {
+          resolve({
+            port,
+            ...(tlsPort !== undefined ? { tlsPort } : {}),
+            server,
+            close: () =>
+              new Promise<void>((done) => {
+                tlsHttpServer.close();
+                if (directTlsServer) {
+                  directTlsServer.close();
+                  directTlsServer.closeAllConnections?.();
+                }
+                server.close(() => done());
+                server.closeAllConnections?.();
+              }),
+          });
+        })
+        .catch(reject);
     });
   });
 }

@@ -371,6 +371,62 @@ describe('stub gateway server', () => {
   });
 
   it.skipIf(!hasOpenssl())(
+    'serves mocked domains on a direct TLS listener with an SNI allowlist',
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'tm-gateway-tls-'));
+      const ca = ensureCertificateAuthority(join(dir, 'ca'));
+      const gateway = await startGatewayServer({
+        port: 0,
+        tlsPort: 0,
+        host: '127.0.0.1',
+        getConfig: () => ({ doubles: doubles() }),
+        ca,
+        tlsWorkDir: join(dir, 'certs'),
+      });
+      try {
+        const response = await new Promise<string>((resolve, reject) => {
+          const socket = tls.connect(
+            {
+              port: gateway.tlsPort,
+              host: '127.0.0.1',
+              servername: 'api.weixin.qq.com',
+              ca: readFileSync(ca.certPath),
+            },
+            () => {
+              socket.write(
+                'GET /sns/jscode2session?js_code=good-code HTTP/1.1\r\nHost: api.weixin.qq.com\r\nConnection: close\r\n\r\n',
+              );
+            },
+          );
+          socket.on('error', reject);
+          const chunks: Buffer[] = [];
+          socket.on('data', (chunk: Buffer) => chunks.push(chunk));
+          socket.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+        });
+        expect(response).toContain('200');
+        expect(response).toContain('openid-alice');
+
+        const rejected = await new Promise<boolean>((resolve) => {
+          const socket = tls.connect(
+            {
+              port: gateway.tlsPort,
+              host: '127.0.0.1',
+              servername: 'evil.example.net',
+              ca: readFileSync(ca.certPath),
+            },
+            () => socket.end(),
+          );
+          socket.on('error', () => resolve(true));
+          socket.on('close', () => resolve(true));
+        });
+        expect(rejected).toBe(true);
+      } finally {
+        await gateway.close();
+      }
+    },
+  );
+
+  it.skipIf(!hasOpenssl())(
     'terminates TLS for declared hosts (CONNECT interception with local CA)',
     async () => {
       const dir = mkdtempSync(join(tmpdir(), 'tm-gateway-test-'));

@@ -26,6 +26,7 @@ function loadConfig(): GatewayConfig {
 
 async function main(): Promise<void> {
   const port = Number(process.env.GATEWAY_PORT ?? 18085);
+  const tlsPort = process.env.GATEWAY_TLS_PORT ? Number(process.env.GATEWAY_TLS_PORT) : undefined;
   const spoolFile = process.env.GATEWAY_SPOOL_FILE ?? '';
   const serverUrl = process.env.GATEWAY_SERVER_URL ?? '';
   const token = process.env.GATEWAY_TOKEN ?? '';
@@ -54,6 +55,7 @@ async function main(): Promise<void> {
 
   const running = await startGatewayServer({
     port,
+    ...(tlsPort !== undefined && Number.isFinite(tlsPort) ? { tlsPort } : {}),
     host: '0.0.0.0',
     getConfig: () => config,
     report,
@@ -64,7 +66,7 @@ async function main(): Promise<void> {
     },
   });
   console.log(
-    `[testmind-gateway] listening on :${running.port} with ${config.doubles.length} double(s)${
+    `[testmind-gateway] listening on :${running.port}${running.tlsPort ? ` (https :${running.tlsPort})` : ''} with ${config.doubles.length} double(s)${
       ca ? ', tls interception enabled' : ''
     }`,
   );
