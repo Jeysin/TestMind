@@ -228,7 +228,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const canEdit = role === 'owner' || role === 'admin' || role === 'member';
-  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [detailPlanId, setDetailPlanId] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState('basic');
   const [fieldEditor, setFieldEditor] = useState<FieldEditorState | null>(null);
@@ -384,7 +384,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
       }),
     onSuccess: () => {
       message.success(t('测试计划已创建'));
-      setCreateOpen(false);
+      closeDrawer();
       refresh();
     },
     onError: (error: Error) => message.error(error.message),
@@ -610,6 +610,11 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
     onError: (error: Error) => message.error(error.message),
   });
 
+  const closeDrawer = () => {
+    setCreating(false);
+    setDetailPlanId(null);
+  };
+
   const openCreate = () => {
     const defaults = defaultPlanPassCriteria();
     form.resetFields();
@@ -628,10 +633,12 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
       fixtureIds: [],
       defaultDataSetId: undefined,
     });
-    setCreateOpen(true);
+    setDetailPlanId(null);
+    setCreating(true);
   };
 
   const openDetail = (plan: TestPlan) => {
+    setCreating(false);
     setDetailPlanId(plan.id);
     setDetailTab('basic');
   };
@@ -1194,6 +1201,109 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
     );
   };
 
+  const renderCreateForm = () => (
+    <Form
+      form={form}
+      layout="vertical"
+      requiredMark={false}
+      onFinish={(values) => createMutation.mutate(values)}
+    >
+      <Form.Item
+        label={t('计划名称')}
+        name="name"
+        rules={[{ required: true, message: t('请输入名称') }]}
+      >
+        <Input maxLength={200} />
+      </Form.Item>
+      <Form.Item label={t('摘要')} name="summary">
+        <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} />
+      </Form.Item>
+      <Space size={16} wrap style={{ width: '100%' }}>
+        <Form.Item label={t('风险等级')} name="riskLevel" rules={[{ required: true }]}>
+          <Select style={{ width: 140 }} options={riskOptions} />
+        </Form.Item>
+        <Form.Item label={t('最低通过率')} name="minPassRatePercent">
+          <InputNumber min={0} max={100} step={5} addonAfter="%" />
+        </Form.Item>
+        <Form.Item label={t('最低覆盖率')} name="minCoveragePercent">
+          <InputNumber min={0} max={100} step={5} addonAfter="%" />
+        </Form.Item>
+        <Form.Item label={t('高风险最大失败数')} name="maxHighRiskFailures">
+          <InputNumber min={0} />
+        </Form.Item>
+      </Space>
+      <PlanCriteriaHelp style={{ marginBottom: 12 }} />
+      <Form.Item label={t('测试策略')} name="approach" rules={[{ required: true }]}>
+        <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} />
+      </Form.Item>
+      <Form.Item
+        label={t('覆盖场景类型')}
+        name="scenarios"
+        extra={t(
+          '选择测试计划需要覆盖的场景类型（测试维度），用于生成用例、去重与筛选；不是业务流程或自由描述。',
+        )}
+      >
+        <Select
+          mode="multiple"
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          style={{ width: '100%' }}
+          placeholder={t('请选择要覆盖的场景类型')}
+          options={createScenarioOptions}
+          optionRender={scenarioOptionRender}
+        />
+      </Form.Item>
+      <Form.Item label={t('策略说明（每行一条）')} name="notesText">
+        <Input.TextArea
+          autoSize={{ minRows: 3, maxRows: 10 }}
+          placeholder={t('可选：补充测试策略注意事项')}
+        />
+      </Form.Item>
+      <Form.Item label={t('覆盖接口（每行一个，METHOD /path）')} name="endpointsText">
+        <Input.TextArea
+          autoSize={{ minRows: 6, maxRows: 16 }}
+          placeholder={t('例如：GET /api/todos')}
+        />
+      </Form.Item>
+      <Form.Item label={t('排除接口（每行一个，METHOD /path）')} name="excludedText">
+        <Input.TextArea
+          autoSize={{ minRows: 4, maxRows: 12 }}
+          placeholder={t('可选：不纳入本次测试计划的接口')}
+        />
+      </Form.Item>
+      <Form.Item label={t('默认数据集（可选）')} name="defaultDataSetId">
+        <Select
+          allowClear
+          style={{ width: '100%' }}
+          placeholder={t('计划执行时默认使用的数据集')}
+          options={dataSets.map((item) => ({
+            value: item.id,
+            label: t('{name}（{count} 行）', { name: item.name, count: item.rows.length }),
+          }))}
+        />
+      </Form.Item>
+      <Form.Item label={t('前置造数夹具（可选，仅已批准夹具）')} name="fixtureIds">
+        <Select
+          mode="multiple"
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          style={{ width: '100%' }}
+          placeholder={t('计划执行时自动执行 Setup / Teardown 的夹具')}
+          loading={fixturesQuery.isLoading}
+          options={approvedFixtures.map((fixture) => ({
+            value: fixture.id,
+            label:
+              (fixture.provides ?? []).length > 0
+                ? `${fixture.name}（${t('提供')}：${fixture.provides.join(', ')}）`
+                : fixture.name,
+          }))}
+        />
+      </Form.Item>
+    </Form>
+  );
+
   return (
     <div>
       <Space wrap style={{ marginBottom: 16 }}>
@@ -1359,123 +1469,14 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
         ]}
       />
 
-      <Modal
-        title={t('新建测试计划')}
-        open={createOpen}
-        onCancel={() => setCreateOpen(false)}
-        onOk={() => form.submit()}
-        confirmLoading={createMutation.isPending}
-        width={900}
-        destroyOnHidden
-      >
-        <Form
-          form={form}
-          layout="vertical"
-          requiredMark={false}
-          onFinish={(values) => createMutation.mutate(values)}
-        >
-          <Form.Item
-            label={t('计划名称')}
-            name="name"
-            rules={[{ required: true, message: t('请输入名称') }]}
-          >
-            <Input maxLength={200} />
-          </Form.Item>
-          <Form.Item label={t('摘要')} name="summary">
-            <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} />
-          </Form.Item>
-          <Space size={16} wrap style={{ width: '100%' }}>
-            <Form.Item label={t('风险等级')} name="riskLevel" rules={[{ required: true }]}>
-              <Select style={{ width: 140 }} options={riskOptions} />
-            </Form.Item>
-            <Form.Item label={t('最低通过率')} name="minPassRatePercent">
-              <InputNumber min={0} max={100} step={5} addonAfter="%" />
-            </Form.Item>
-            <Form.Item label={t('最低覆盖率')} name="minCoveragePercent">
-              <InputNumber min={0} max={100} step={5} addonAfter="%" />
-            </Form.Item>
-            <Form.Item label={t('高风险最大失败数')} name="maxHighRiskFailures">
-              <InputNumber min={0} />
-            </Form.Item>
-          </Space>
-          <PlanCriteriaHelp style={{ marginBottom: 12 }} />
-          <Form.Item label={t('测试策略')} name="approach" rules={[{ required: true }]}>
-            <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} />
-          </Form.Item>
-          <Form.Item
-            label={t('覆盖场景类型')}
-            name="scenarios"
-            extra={t(
-              '选择测试计划需要覆盖的场景类型（测试维度），用于生成用例、去重与筛选；不是业务流程或自由描述。',
-            )}
-          >
-            <Select
-              mode="multiple"
-              allowClear
-              showSearch
-              optionFilterProp="label"
-              style={{ width: '100%' }}
-              placeholder={t('请选择要覆盖的场景类型')}
-              options={createScenarioOptions}
-              optionRender={scenarioOptionRender}
-            />
-          </Form.Item>
-          <Form.Item label={t('策略说明（每行一条）')} name="notesText">
-            <Input.TextArea
-              autoSize={{ minRows: 3, maxRows: 10 }}
-              placeholder={t('可选：补充测试策略注意事项')}
-            />
-          </Form.Item>
-          <Form.Item label={t('覆盖接口（每行一个，METHOD /path）')} name="endpointsText">
-            <Input.TextArea
-              autoSize={{ minRows: 6, maxRows: 16 }}
-              placeholder={t('例如：GET /api/todos')}
-            />
-          </Form.Item>
-          <Form.Item label={t('排除接口（每行一个，METHOD /path）')} name="excludedText">
-            <Input.TextArea
-              autoSize={{ minRows: 4, maxRows: 12 }}
-              placeholder={t('可选：不纳入本次测试计划的接口')}
-            />
-          </Form.Item>
-          <Form.Item label={t('默认数据集（可选）')} name="defaultDataSetId">
-            <Select
-              allowClear
-              style={{ width: '100%' }}
-              placeholder={t('计划执行时默认使用的数据集')}
-              options={dataSets.map((item) => ({
-                value: item.id,
-                label: t('{name}（{count} 行）', { name: item.name, count: item.rows.length }),
-              }))}
-            />
-          </Form.Item>
-          <Form.Item label={t('前置造数夹具（可选，仅已批准夹具）')} name="fixtureIds">
-            <Select
-              mode="multiple"
-              allowClear
-              showSearch
-              optionFilterProp="label"
-              style={{ width: '100%' }}
-              placeholder={t('计划执行时自动执行 Setup / Teardown 的夹具')}
-              loading={fixturesQuery.isLoading}
-              options={approvedFixtures.map((fixture) => ({
-                value: fixture.id,
-                label:
-                  (fixture.provides ?? []).length > 0
-                    ? `${fixture.name}（${t('提供')}：${fixture.provides.join(', ')}）`
-                    : fixture.name,
-              }))}
-            />
-          </Form.Item>
-        </Form>
-      </Modal>
-
       <Drawer
-        open={Boolean(detailPlanId)}
-        onClose={() => setDetailPlanId(null)}
+        open={creating || Boolean(detailPlanId)}
+        onClose={closeDrawer}
         width={980}
         title={
-          detailPlan ? (
+          creating ? (
+            t('新建测试计划')
+          ) : detailPlan ? (
             <Space wrap size={8}>
               <EllipsisText title={detailPlan.name} style={{ maxWidth: 420 }}>
                 {detailPlan.name}
@@ -1497,7 +1498,7 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
           )
         }
         extra={
-          detailPlan ? (
+          !creating && detailPlan ? (
             <Space wrap>
               <AiGenerateButton
                 projectId={projectId}
@@ -1529,9 +1530,26 @@ export function TestPlansTab({ projectId, role }: { projectId: string; role: str
             </Space>
           ) : null
         }
+        footer={
+          creating ? (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button onClick={closeDrawer}>{t('取消')}</Button>
+              <Button
+                type="primary"
+                loading={createMutation.isPending}
+                disabled={!canEdit}
+                onClick={() => form.submit()}
+              >
+                {t('创建测试计划')}
+              </Button>
+            </div>
+          ) : undefined
+        }
         destroyOnHidden
       >
-        {!detailPlan ? (
+        {creating ? (
+          renderCreateForm()
+        ) : !detailPlan ? (
           <div style={{ padding: 32, textAlign: 'center' }}>
             <Spin />
           </div>

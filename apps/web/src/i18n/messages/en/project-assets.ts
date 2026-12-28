@@ -168,6 +168,7 @@ export const enProjectAssets: Record<string, string> = {
   测试计划状态已更新: 'Test plan status updated',
   手工创建: 'Manually created',
   新建测试计划: 'New test plan',
+  创建测试计划: 'Create test plan',
   'AI 生成测试计划': 'Generate test plans with AI',
   'AI 将基于当前系统模型生成风险驱动的接口测试计划；你可以补充关注重点或约束。':
     'AI generates a risk-driven API test plan based on the current system model; you can add focus points or constraints.',
