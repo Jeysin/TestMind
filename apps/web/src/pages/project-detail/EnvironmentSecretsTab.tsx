@@ -14,7 +14,7 @@ import {
   Table,
   Tag,
 } from 'antd';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AiGenerationProgress } from '@/components/AiGenerationProgress';
 import { useI18n } from '@/i18n';
 import {
@@ -67,6 +67,7 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
   const [aiGenOpen, setAiGenOpen] = useState(false);
   const [envForm] = Form.useForm<EnvFormValues>();
   const envKind = Form.useWatch('kind', envForm);
+  const refreshedEnvTaskRef = useRef<string | null>(null);
 
   const [secretModalOpen, setSecretModalOpen] = useState(false);
   const [editingSecret, setEditingSecret] = useState<SecretItem | null>(null);
@@ -103,6 +104,20 @@ export function EnvironmentSecretsTab({ projectId, role }: { projectId: string; 
     refresh();
   });
   const createTask = useCreateGenerationTask(projectId);
+
+  // Fast tasks may finish between polls (active state never observed), so refresh on any
+  // newly succeeded managed_environment task as well.
+  useEffect(() => {
+    const latestSucceeded = tasks.find(
+      (task) => task.type === 'managed_environment' && task.status === 'succeeded',
+    );
+    if (!latestSucceeded || latestSucceeded.id === refreshedEnvTaskRef.current) return;
+    refreshedEnvTaskRef.current = latestSucceeded.id;
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'environments'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'overview'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'isolation'] });
+    queryClient.invalidateQueries({ queryKey: ['project', projectId, 'isolation-preflight'] });
+  }, [tasks, projectId, queryClient]);
 
   const envMutation = useMutation({
     mutationFn: async (values: EnvFormValues) => {
