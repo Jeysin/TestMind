@@ -37,6 +37,9 @@ ssh -o BatchMode=yes "$HOST" "set -e
   cd '${REMOTE_DIR}/app'
   pnpm install --frozen-lockfile --store-dir '${REMOTE_DIR}/.pnpm-store' --cache-dir '${REMOTE_DIR}/.pnpm-cache' >/tmp/testmind-install.log 2>&1 || pnpm install --no-frozen-lockfile --store-dir '${REMOTE_DIR}/.pnpm-store' --cache-dir '${REMOTE_DIR}/.pnpm-cache' >/tmp/testmind-install.log 2>&1
   pnpm --filter @testmind/server... build >/tmp/testmind-build.log 2>&1
+  if [ -f '${REMOTE_DIR}/.env' ]; then
+    /opt/node/bin/node --env-file='${REMOTE_DIR}/.env' apps/server/dist/db/migrate-cli.js >/tmp/testmind-migrate.log 2>&1 || { echo '[deploy] migration failed' >&2; cat /tmp/testmind-migrate.log >&2; exit 1; }
+  fi
   systemctl restart testmind
   for i in \$(seq 1 30); do
     if systemctl is-active --quiet testmind && curl -fsS -m 5 http://127.0.0.1:3100/api/readyz >/tmp/testmind-readyz.json 2>/dev/null; then

@@ -1143,13 +1143,19 @@ export class RunsService {
               secrets: secretValues,
               allowPrivateNetwork: this.config.ssrfAllowPrivateNetwork,
               resourceCache,
-              doubleExtractor: (binding) =>
-                this.doubles.extractValue({
+              doubleExtractor: async (binding) => {
+                if (managedSessionId) {
+                  await this.managedEnv
+                    .flushSpool(managedSessionId)
+                    .catch(() => undefined);
+                }
+                return this.doubles.extractValue({
                   projectId: run.projectId,
                   binding,
                   runId,
                   ...(run.startedAt ? { runStartedAt: run.startedAt } : {}),
-                }),
+                });
+              },
             });
             dataTrace = resolved.trace;
             if (resolved.blockedReason) {
