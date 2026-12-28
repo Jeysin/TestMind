@@ -21,6 +21,7 @@ function loadConfig(): GatewayConfig {
     doubles: Array.isArray(config.doubles) ? config.doubles : [],
     ...(caCertPath ? { caCertPath } : {}),
     ...(caKeyPath ? { caKeyPath } : {}),
+    tlsCerts: Array.isArray(config.tlsCerts) ? config.tlsCerts : [],
   };
 }
 
