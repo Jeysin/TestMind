@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Duplex } from 'node:stream';
 import tls from 'node:tls';
-import { type CertificateAuthority, CertificateIssuer } from './cert';
+import {
+  type CertificateAuthority,
+  CertificateIssuer,
+  type PreloadedCertificate,
+} from './cert';
 import { dispatchRequest, parseRequestTarget } from './dispatch';
 import {
   createGatewayState,

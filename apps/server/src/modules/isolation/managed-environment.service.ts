@@ -315,7 +315,7 @@ export class ManagedEnvironmentService implements OnModuleInit, OnModuleDestroy 
     const createdContainers: string[] = [];
     const startedAt = Date.now();
     try {
-      this.runtime.ensureCa();
+      const ca = this.runtime.ensureCa();
       const gatewayDist = this.runtime.resolveGatewayDistDir();
       if (!gatewayDist) {
         throw new Error('未找到 stub-gateway 构建产物（packages/stub-gateway/dist），请先执行构建');
